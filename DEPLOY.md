@@ -1,0 +1,91 @@
+# ⚔️ 삼국의 서막 — Render 배포 체크리스트 (초간단)
+
+서버 주소: `https://samguk-bot-1.onrender.com`
+카카오 스킬 URL: `https://samguk-bot-1.onrender.com/webhook`
+웹 지도: `https://samguk-bot-1.onrender.com/지도`
+
+저장소에 올릴 파일은 딱 4개입니다.
+`app.py` · `requirements.txt` · `Procfile` · `DEPLOY.md`(이 파일, 안 올려도 됨)
+
+---
+
+## 1단계 — GitHub에 파일 올리기 (폰 브라우저로 가능)
+
+1. GitHub → 저장소 `samguk-bot-1` (또는 쓰고 있는 저장소) → **`Add file` → `Upload files`**
+2. `app.py`, `requirements.txt`, `Procfile` 세 개를 한 번에 올리기
+   - 이미 있는 파일은 같은 이름으로 덮어쓰기 됩니다.
+3. 아래로 스크롤 → **`Commit changes`**
+
+> 💡 저장소 루트에 `app.py`가 있어야 합니다. 폴더 `samguk-bot/app.py` 안에 넣지 마세요!
+
+---
+
+## 2단계 — Render 자동 재배포 확인
+
+1. Render 대시보드 → 서비스 `samguk-bot-1` 클릭
+2. GitHub에 커밋하면 자동으로 새 배포가 시작됩니다. (안 되면 **Manual Deploy → Deploy latest commit**)
+3. 상단 상태가 **`Live`**가 될 때까지 기다리기 (1~3분)
+
+---
+
+## 3단계 — Render Environment(환경 변수) — 선택
+
+**Render → 서비스 → Environment → Add Environment Variable**
+
+| Key | Value | 설명 |
+| --- | --- | --- |
+| `PUBLIC_BASE_URL` | `https://samguk-bot-1.onrender.com` | 넣으면 이미지·지도 링크가 확실히 잡힘 (비어 있어도 자동 생성) |
+| `SWORD_IMAGE_URL` | (비워 두기) | 넣으면 내가 만든 대표 검 이미지로 고정 |
+| `MAP_IMAGE_URL` | (비워 두기) | 넣으면 내 지도 배너 이미지로 고정 |
+| `IMG_TER_UPSEONG` 등 15개 | (비워 두기) | 넣으면 해당 영지 이미지만 내 이미지로 교체 |
+
+- **비워 두면 서버가 직접 PNG/SVG 이미지를 그려서 보여 줍니다.** (Pillow 내장 이미지 서버)
+- 영지 이미지 환경 변수 키 (15개):
+  `IMG_TER_UPSEONG`(업성) `IMG_TER_SEONGDO`(성도) `IMG_TER_GEONEOP`(건업)
+  `IMG_TER_NAKYANG`(낙양) `IMG_TER_HEOCHANG`(허창) `IMG_TER_JANGAN`(장안)
+  `IMG_TER_HYEONGJU`(형주) `IMG_TER_GANGNEUNG`(강릉) `IMG_TER_YEONAM`(여남)
+  `IMG_TER_SEORYANG`(서량) `IMG_TER_TAESAN`(태산) `IMG_TER_MUREUNG`(무릉산)
+  `IMG_TER_HOEGYE`(회계산) `IMG_TER_HAMGOK`(함곡관) `IMG_TER_JEOKBYEOK`(적벽산)
+
+---
+
+## 4단계 — 카카오 오픈빌더(챗봇 관리자센터) 확인
+
+1. **스킬(웹훅)** URL이 정확히 `https://samguk-bot-1.onrender.com/webhook` 인지 확인 → 저장
+2. **시나리오 → 블록**에서 자주 쓰는 명령어에 `스킬 데이터 사용`이 켜져 있는지 확인
+   - `튜토리얼` `내정보` `검강화` `검판매` `진급` `모병` `영지목록` `영지점령` `영지강화` `보급` `보급로` `약탈` `전쟁` `미션` `확률표` `랭킹` `/지도`
+   - **폴백 블록**도 `스킬 데이터 사용`으로 연결해 두면 어떤 말을 넣어도 안내가 나옵니다.
+3. **봇 테스트**에서 순서대로 확인:
+   - `튜토리얼` → 3개 말풍선으로 군사 브리핑이 나오면 성공
+   - `보급` → "기본 500만 골드" 문구 확인
+   - `검강화` → 카드(검 이미지 + 무기 설명) 확인
+   - `/지도` → 카드의 **지도 열기** 버튼을 눌러 웹 지도 확인
+   - `확률표` → +19→+20 이 `5% / 75% / 20%` 인지 확인
+4. 확인 후 **배포하기**를 눌러 카카오톡 채널에 반영
+
+---
+
+## 5단계 — 브라우저로 서버 상태 점검
+
+아래 주소를 폰 브라우저에서 열어 보세요.
+
+| 주소 | 정상이면 |
+| --- | --- |
+| `/` | `Samguk Bot Server is running!` |
+| `/health` | `{"status":"ok", ...}` JSON |
+| `/지도` | 15개 영지 카드 + 위·촉·오 세력 현황 |
+| `/img/map.png` | 천하 지도 PNG |
+| `/img/sword.png?tier=1&weapon=청룡언월도&lv=5` | 무기 PNG |
+| `/img/territory/형주.png?lv=3` | 영지 PNG |
+| `/territory-img/형주.svg` | 영지 SVG |
+
+---
+
+## ⚠️ 꼭 알아 둘 점
+
+1. **Procfile은 `--workers 1 --threads 4` 고정** — `game_save.json`을 스레드 락 + 원자적 저장으로 지키기 위해서입니다. workers를 2 이상으로 늘리면 동시 저장 시 데이터가 유실될 수 있습니다.
+2. **무료 플랜은 디스크가 영속적이지 않습니다.** 재배포·재시작 시 `game_save.json`이 초기화될 수 있습니다. (지금은 그대로 두어도 되고, 나중에 영구 보존이 필요하면 Render Persistent Disk(유료)나 외부 DB를 붙이면 됩니다.)
+3. **무료 인스턴스는 15분쯤 놀면 잠듭니다.** 첫 메시지가 50초 정도 늦게 올 수 있고, 이후엔 빨라집니다. (계속 깨워 두려면 UptimeRobot 같은 무료 모니터로 5분마다 `/health`를 찔러 주면 됩니다.)
+4. **한글 폰트**: Render에 한글 폰트가 없으면 서버가 첫 이미지 요청 때 NanumGothic을 자동으로 내려받아(`/tmp`) PNG에 한글을 그립니다. 다운로드가 실패해도 이미지가 깨지지 않도록 영문(로마자) 라벨로 안전하게 그립니다. (SVG는 폰트와 무관하게 한글이 정상 표시됩니다.)
+5. **기존 세이브가 구버전 형식이어도** 서버가 자동으로 필드를 보충합니다.
+6. `SWORD_IMAGE_URL`·`MAP_IMAGE_URL`을 넣는 경우 반드시 `https://` 로 시작하는 공개 이미지 링크여야 합니다. (아니면 카드 대신 텍스트로 안전하게 대체됩니다.)
