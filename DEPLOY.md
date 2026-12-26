@@ -4,8 +4,11 @@
 카카오 스킬 URL: `https://samguk-bot-1.onrender.com/webhook`
 웹 지도: `https://samguk-bot-1.onrender.com/지도`
 
-저장소에 올릴 파일은 딱 4개입니다.
+저장소에 올릴 파일:
 `app.py` · `requirements.txt` · `Procfile` · `DEPLOY.md`(이 파일, 안 올려도 됨)
++ `static/` 폴더(무기 5종×20강 `static/weapons/cheongryong|jangpal|bangcheon|cheolcheok|samcheom/01.jpg~20.jpg`(+`00.jpg`), 영지 15장 `static/territories/*.jpg`)
+
+> `static/` 폴더는 저장소 루트(`app.py` 옆)에 그대로 올라가야 `/img/sword.png` · `/img/territory/<영지>.png`가 실사 이미지를 합성합니다. 폴더가 없으면 자동으로 기존 벡터 이미지로 대체됩니다.
 
 ---
 
@@ -37,15 +40,17 @@
 | `PUBLIC_BASE_URL` | `https://samguk-bot-1.onrender.com` | 넣으면 이미지·지도 링크가 확실히 잡힘 (비어 있어도 자동 생성) |
 | `SWORD_IMAGE_URL` | (비워 두기) | 넣으면 내가 만든 대표 검 이미지로 고정 |
 | `MAP_IMAGE_URL` | (비워 두기) | 넣으면 내 지도 배너 이미지로 고정 |
-| `IMG_TER_UPSEONG` 등 15개 | (비워 두기) | 넣으면 해당 영지 이미지만 내 이미지로 교체 |
+| `IMG_TER_UPSEONGGUNG` 등 15개 | (비워 두기) | 넣으면 해당 영지 이미지만 내 이미지로 교체 |
 
-- **비워 두면 서버가 직접 PNG/SVG 이미지를 그려서 보여 줍니다.** (Pillow 내장 이미지 서버)
-- 영지 이미지 환경 변수 키 (15개):
-  `IMG_TER_UPSEONG`(업성) `IMG_TER_SEONGDO`(성도) `IMG_TER_GEONEOP`(건업)
-  `IMG_TER_NAKYANG`(낙양) `IMG_TER_HEOCHANG`(허창) `IMG_TER_JANGAN`(장안)
-  `IMG_TER_HYEONGJU`(형주) `IMG_TER_GANGNEUNG`(강릉) `IMG_TER_YEONAM`(여남)
-  `IMG_TER_SEORYANG`(서량) `IMG_TER_TAESAN`(태산) `IMG_TER_MUREUNG`(무릉산)
-  `IMG_TER_HOEGYE`(회계산) `IMG_TER_HAMGOK`(함곡관) `IMG_TER_JEOKBYEOK`(적벽산)
+- **비워 두면 서버가 직접 `static/` 실사 이미지 + Pillow 합성 PNG로 보여 줍니다.** (Pillow 내장 이미지 서버)
+- 새 15개 영지 (산 5 · 일반영지 8 · 궁 2)와 환경 변수 키:
+  `IMG_TER_TAEHANGSAN`(태항산·산) `IMG_TER_MUREUNGSAN`(무릉산·산) `IMG_TER_GEOMGAKSAN`(검각산·산)
+  `IMG_TER_WANGOKSAN`(왕옥산·산) `IMG_TER_HOEGYESAN`(회계산·산)
+  `IMG_TER_HYEONGJU`(형주) `IMG_TER_IKJU`(익주) `IMG_TER_YEONAM`(여남) `IMG_TER_NAMYANG`(남양)
+  `IMG_TER_GANGHA`(강하) `IMG_TER_JANGAN`(장안) `IMG_TER_SUCHUN`(수춘) `IMG_TER_BUKPYEONG`(북평)
+  `IMG_TER_NAKYANGGUNG`(낙양궁·궁) `IMG_TER_UPSEONGGUNG`(업성궁·궁)
+- 보급로: 위 15개 영지를 모두 잇는 20개 노선 (예: 장안↔낙양궁, 낙양궁↔남양, 형주↔강하, 수춘↔회계산 …)
+- 구버전 `game_save.json`의 옛 영지 이름(업성·낙양·성도·태산·함곡관·적벽산·허창·건업·강릉·서량)은 자동으로 새 영지 이름으로 이전됩니다.
 
 ---
 

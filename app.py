@@ -56,7 +56,7 @@ from urllib.request import Request, urlopen
 from flask import Flask, Response, jsonify, render_template_string, request, send_file
 
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
     PIL_AVAILABLE = True
 except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지는 SVG 폴백)
@@ -117,26 +117,40 @@ FACTION_COLORS = {"위(魏)": "#2563eb", "촉(蜀)": "#16a34a", "오(吳)": "#dc
 # 영지 위계: 산 < 일반영지 < 궁
 RANK_ORDER = {"산": 1, "일반영지": 2, "궁": 3}
 
-# 최종 15개 영지 (턴 141·154·163·171 — 사용자 영지 이미지 15장 기준 목록)
+# 최종 15개 영지 — 은우님이 보내 주신 실제 영지 풍경 15장(산 5 < 일반영지 8 < 궁 2) 기준
 TERRITORIES = [
-    {"name": "업성", "rank": "궁", "color": "#2563eb", "roman": "UPSEONG", "env_key": "IMG_TER_UPSEONG"},
-    {"name": "성도", "rank": "궁", "color": "#16a34a", "roman": "SEONGDO", "env_key": "IMG_TER_SEONGDO"},
-    {"name": "건업", "rank": "궁", "color": "#dc2626", "roman": "GEONEOP", "env_key": "IMG_TER_GEONEOP"},
-    {"name": "낙양", "rank": "일반영지", "color": "#d97706", "roman": "NAKYANG", "env_key": "IMG_TER_NAKYANG"},
-    {"name": "허창", "rank": "일반영지", "color": "#4f46e5", "roman": "HEOCHANG", "env_key": "IMG_TER_HEOCHANG"},
-    {"name": "장안", "rank": "일반영지", "color": "#9333ea", "roman": "JANGAN", "env_key": "IMG_TER_JANGAN"},
-    {"name": "형주", "rank": "일반영지", "color": "#0891b2", "roman": "HYEONGJU", "env_key": "IMG_TER_HYEONGJU"},
-    {"name": "강릉", "rank": "일반영지", "color": "#0284c7", "roman": "GANGNEUNG", "env_key": "IMG_TER_GANGNEUNG"},
-    {"name": "여남", "rank": "일반영지", "color": "#65a30d", "roman": "YEONAM", "env_key": "IMG_TER_YEONAM"},
-    {"name": "서량", "rank": "일반영지", "color": "#b45309", "roman": "SEORYANG", "env_key": "IMG_TER_SEORYANG"},
-    {"name": "태산", "rank": "산", "color": "#475569", "roman": "TAESAN", "env_key": "IMG_TER_TAESAN"},
-    {"name": "무릉산", "rank": "산", "color": "#0f766e", "roman": "MUREUNG", "env_key": "IMG_TER_MUREUNG"},
-    {"name": "회계산", "rank": "산", "color": "#3f6212", "roman": "HOEGYE", "env_key": "IMG_TER_HOEGYE"},
-    {"name": "함곡관", "rank": "산", "color": "#7c2d12", "roman": "HAMGOK", "env_key": "IMG_TER_HAMGOK"},
-    {"name": "적벽산", "rank": "산", "color": "#be123c", "roman": "JEOKBYEOK", "env_key": "IMG_TER_JEOKBYEOK"},
+    {"name": "태항산", "rank": "산", "color": "#64748b", "roman": "TAEHANGSAN", "img": "taehangsan", "env_key": "IMG_TER_TAEHANGSAN"},
+    {"name": "무릉산", "rank": "산", "color": "#0f766e", "roman": "MUREUNGSAN", "img": "mureungsan", "env_key": "IMG_TER_MUREUNGSAN"},
+    {"name": "검각산", "rank": "산", "color": "#7c2d12", "roman": "GEOMGAKSAN", "img": "geomgaksan", "env_key": "IMG_TER_GEOMGAKSAN"},
+    {"name": "왕옥산", "rank": "산", "color": "#334155", "roman": "WANGOKSAN", "img": "wangoksan", "env_key": "IMG_TER_WANGOKSAN"},
+    {"name": "회계산", "rank": "산", "color": "#3f6212", "roman": "HOEGYESAN", "img": "hoegyesan", "env_key": "IMG_TER_HOEGYESAN"},
+    {"name": "형주", "rank": "일반영지", "color": "#0891b2", "roman": "HYEONGJU", "img": "hyeongju", "env_key": "IMG_TER_HYEONGJU"},
+    {"name": "익주", "rank": "일반영지", "color": "#16a34a", "roman": "IKJU", "img": "ikju", "env_key": "IMG_TER_IKJU"},
+    {"name": "여남", "rank": "일반영지", "color": "#65a30d", "roman": "YEONAM", "img": "yeonam", "env_key": "IMG_TER_YEONAM"},
+    {"name": "남양", "rank": "일반영지", "color": "#9333ea", "roman": "NAMYANG", "img": "namyang", "env_key": "IMG_TER_NAMYANG"},
+    {"name": "강하", "rank": "일반영지", "color": "#0284c7", "roman": "GANGHA", "img": "gangha", "env_key": "IMG_TER_GANGHA"},
+    {"name": "장안", "rank": "일반영지", "color": "#d97706", "roman": "JANGAN", "img": "jangan", "env_key": "IMG_TER_JANGAN"},
+    {"name": "수춘", "rank": "일반영지", "color": "#4f46e5", "roman": "SUCHUN", "img": "suchun", "env_key": "IMG_TER_SUCHUN"},
+    {"name": "북평", "rank": "일반영지", "color": "#b45309", "roman": "BUKPYEONG", "img": "bukpyeong", "env_key": "IMG_TER_BUKPYEONG"},
+    {"name": "낙양궁", "rank": "궁", "color": "#e11d48", "roman": "NAKYANGGUNG", "img": "nakyanggung", "env_key": "IMG_TER_NAKYANGGUNG"},
+    {"name": "업성궁", "rank": "궁", "color": "#2563eb", "roman": "UPSEONGGUNG", "img": "upseonggung", "env_key": "IMG_TER_UPSEONGGUNG"},
 ]
 TERRITORY_MAP = {t["name"]: t for t in TERRITORIES}
 TERRITORY_NAMES = [t["name"] for t in TERRITORIES]
+
+# 구버전 game_save.json 호환: 이전 15영지 이름 → 새 15영지 이름 (2026-12-26 실제 영지 사진 기준)
+LEGACY_TERRITORY_ALIASES = {
+    "업성": "업성궁",
+    "낙양": "낙양궁",
+    "성도": "익주",
+    "태산": "태항산",
+    "함곡관": "검각산",
+    "적벽산": "강하",
+    "허창": "여남",
+    "건업": "수춘",
+    "강릉": "형주",
+    "서량": "장안",
+}
 
 # 영지 점령 조건 (DEFAULT — 턴 27·28·40 기준 기본값, 조정 가능)
 TERRITORY_CAPTURE_COST = {"산": 10_000_000, "일반영지": 30_000_000, "궁": 80_000_000}
@@ -150,27 +164,28 @@ TERRITORY_UPGRADE_COST = 10_000_000
 TERRITORY_SUPPLY_BASE = {"산": 1_000_000, "일반영지": 2_000_000, "궁": 4_000_000}
 TERRITORY_SUPPLY_STEP = {"산": 300_000, "일반영지": 500_000, "궁": 1_000_000}
 
-# 삼국지 보급로 연결망 (최종 15개 영지 기준, 19개 노선 — 턴 52 "삼국지 보급로" 개념 반영, DEFAULT)
+# 삼국지 보급로 연결망 (실제 15개 영지 기준, 20개 노선 — 지리 기반, 전 노드 BFS 연결)
 SUPPLY_ROUTES = [
-    {"id": 1, "a": "서량", "b": "장안"},
-    {"id": 2, "a": "장안", "b": "함곡관"},
-    {"id": 3, "a": "함곡관", "b": "낙양"},
-    {"id": 4, "a": "낙양", "b": "허창"},
-    {"id": 5, "a": "낙양", "b": "태산"},
-    {"id": 6, "a": "태산", "b": "업성"},
-    {"id": 7, "a": "업성", "b": "허창"},
-    {"id": 8, "a": "허창", "b": "여남"},
-    {"id": 9, "a": "허창", "b": "건업"},
-    {"id": 10, "a": "여남", "b": "형주"},
-    {"id": 11, "a": "형주", "b": "강릉"},
-    {"id": 12, "a": "형주", "b": "무릉산"},
-    {"id": 13, "a": "강릉", "b": "무릉산"},
-    {"id": 14, "a": "강릉", "b": "적벽산"},
-    {"id": 15, "a": "적벽산", "b": "건업"},
-    {"id": 16, "a": "건업", "b": "회계산"},
-    {"id": 17, "a": "회계산", "b": "적벽산"},
-    {"id": 18, "a": "장안", "b": "성도"},
-    {"id": 19, "a": "성도", "b": "무릉산"},
+    {"id": 1, "a": "장안", "b": "낙양궁"},
+    {"id": 2, "a": "낙양궁", "b": "업성궁"},
+    {"id": 3, "a": "낙양궁", "b": "남양"},
+    {"id": 4, "a": "남양", "b": "여남"},
+    {"id": 5, "a": "여남", "b": "수춘"},
+    {"id": 6, "a": "남양", "b": "형주"},
+    {"id": 7, "a": "형주", "b": "강하"},
+    {"id": 8, "a": "강하", "b": "무릉산"},
+    {"id": 9, "a": "무릉산", "b": "익주"},
+    {"id": 10, "a": "익주", "b": "검각산"},
+    {"id": 11, "a": "검각산", "b": "장안"},
+    {"id": 12, "a": "업성궁", "b": "북평"},
+    {"id": 13, "a": "업성궁", "b": "태항산"},
+    {"id": 14, "a": "태항산", "b": "낙양궁"},
+    {"id": 15, "a": "태항산", "b": "왕옥산"},
+    {"id": 16, "a": "왕옥산", "b": "낙양궁"},
+    {"id": 17, "a": "수춘", "b": "회계산"},
+    {"id": 18, "a": "강하", "b": "회계산"},
+    {"id": 19, "a": "형주", "b": "무릉산"},
+    {"id": 20, "a": "북평", "b": "태항산"},
 ]
 SUPPLY_ROUTE_MAP = {r["id"]: r for r in SUPPLY_ROUTES}
 RANK_ROUTE_WEIGHT = {"산": 1, "일반영지": 2, "궁": 3}
@@ -641,12 +656,27 @@ def normalize_player(p: dict, now: int) -> dict:
     p.setdefault("enhance_level", 0)
     p["enhance_level"] = max(0, min(MAX_ENHANCE_LEVEL, int(p.get("enhance_level", 0) or 0)))
     ters = p.get("territories", {})
+
+    def _migrate_territories(items):
+        """구버전 영지 이름을 새 15영지 이름으로 매핑(중복 매핑 시 강화단계는 더 높은 쪽 유지)"""
+        out: dict = {}
+        for raw_name, raw_lv in items:
+            t_name = LEGACY_TERRITORY_ALIASES.get(str(raw_name), str(raw_name))
+            if t_name not in TERRITORY_MAP:
+                continue
+            try:
+                lv = max(1, int(raw_lv))
+            except Exception:
+                lv = 1
+            out[t_name] = max(out.get(t_name, 0), lv)
+        return out
+
     if isinstance(ters, list):  # 구버전: [영지명, ...]
-        p["territories"] = {n: 1 for n in ters if n in TERRITORY_MAP}
+        p["territories"] = _migrate_territories((n, 1) for n in ters)
     elif not isinstance(ters, dict):
         p["territories"] = {}
     else:
-        p["territories"] = {k: int(v) for k, v in ters.items() if k in TERRITORY_MAP}
+        p["territories"] = _migrate_territories(ters.items())
     p.setdefault("supply_date", "")
     p.setdefault("supply_count", 0)
     p.setdefault("pillage_date", "")
@@ -1121,11 +1151,105 @@ def _label(korean_text: str, roman_text: str) -> str:
     return korean_text if korean_font_available() else roman_text
 
 
-def render_sword_png(tier: int = 1, weapon: str = "", level: int = 0) -> io.BytesIO:
-    """무기 이미지 PNG — 티어 · 무기 종류 · 강화 단계 반영"""
-    tier = 2 if int(tier) >= 2 else 1
-    level = max(0, min(MAX_ENHANCE_LEVEL, int(level)))
-    weapon = weapon or (WEAPONS_T1[0] if tier == 1 else TIER2_WEAPON_MAP[WEAPONS_T1[0]])
+# ── 실사 이미지 자산 (무기 5종×20강 · 영지 15장) — static/ 아래 저장 ──
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(APP_DIR, "static")
+WEAPON_IMG_DIR = os.path.join(STATIC_DIR, "weapons")
+TERRITORY_IMG_DIR = os.path.join(STATIC_DIR, "territories")
+
+WEAPON_IMAGE_KEYS = {
+    "청룡언월도": "cheongryong", "장팔사모": "jangpal", "방천화극": "bangcheon",
+    "철척사모": "cheolcheok", "삼첨도": "samcheom",
+    "청룡신월도": "cheongryong", "흑룡장팔사모": "jangpal", "염제방천화극": "bangcheon",
+    "뇌정철척사모": "cheolcheok", "태양삼첨도": "samcheom",
+}
+TIER2_GOLD = (251, 191, 36)
+
+
+def _weapon_image_key(weapon: str) -> str:
+    key = WEAPON_IMAGE_KEYS.get(weapon or "")
+    if key:
+        return key
+    base = next((k for k, v in TIER2_WEAPON_MAP.items() if v == weapon), "")
+    return WEAPON_IMAGE_KEYS.get(base, "cheongryong")
+
+
+def _open_static_image(path: str):
+    if not PIL_AVAILABLE or not path or not os.path.isfile(path):
+        return None
+    try:
+        return Image.open(path).convert("RGB")
+    except Exception:
+        return None
+
+
+def _cover_resize(img, w: int, h: int):
+    """비율 유지하며 w×h를 가득 채우도록 확대 후 중앙 크롭"""
+    scale = max(w / img.width, h / img.height)
+    nw, nh = max(w, int(math.ceil(img.width * scale))), max(h, int(math.ceil(img.height * scale)))
+    out = img.resize((nw, nh), Image.LANCZOS)
+    left = (nw - w) // 2
+    top = (nh - h) // 2
+    return out.crop((left, top, left + w, top + h))
+
+
+def _fit_contain(img, w: int, h: int):
+    scale = min(w / img.width, h / img.height)
+    return img.resize((max(1, int(img.width * scale)), max(1, int(img.height * scale))), Image.LANCZOS)
+
+
+def _feather_mask(w: int, h: int, side: int = 14, top: int = 6, bottom: int = 6):
+    """가운데는 255, 좌우·상하 가장자리는 부드럽게(smoothstep) 0으로 떨어지는 알파 마스크"""
+    mask = Image.new("L", (w, h), 255)
+    px = mask.load()
+    side = max(1, min(side, w // 2))
+    top = max(0, min(top, h // 4))
+    bottom = max(0, min(bottom, h // 4))
+
+    def _ease(t: float) -> int:
+        t = max(0.0, min(1.0, t))
+        return int(255 * (t * t * (3 - 2 * t)))
+
+    for y in range(h):
+        for x in range(side):
+            a = _ease(x / side)
+            if a < px[x, y]:
+                px[x, y] = a
+            if a < px[w - 1 - x, y]:
+                px[w - 1 - x, y] = a
+    for y in range(top):
+        a = _ease(y / max(1, top))
+        for x in range(w):
+            if a < px[x, y]:
+                px[x, y] = a
+    for y in range(bottom):
+        a = _ease(y / max(1, bottom))
+        for x in range(w):
+            if a < px[x, h - 1 - y]:
+                px[x, h - 1 - y] = a
+    return mask
+
+
+def _soft_glow(canvas, cx: int, cy: int, radius: int, rgb, strength: int = 90):
+    """가운데가 밝고 가장자리로 사라지는 타원형 후광 (RGBA 캔버스에 합성)"""
+    if radius <= 0:
+        return canvas
+    glow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    steps = 16
+    for i in range(steps, 0, -1):
+        t = i / steps
+        r = int(radius * t)
+        a = int(strength * (1 - t) ** 1.5)
+        if a <= 0 or r <= 0:
+            continue
+        gd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(rgb[0], rgb[1], rgb[2], a))
+    glow = glow.filter(ImageFilter.GaussianBlur(max(2, radius // 8)))
+    return Image.alpha_composite(canvas.convert("RGBA"), glow)
+
+
+def _render_sword_vector(tier: int, weapon: str, level: int) -> io.BytesIO:
+    """(폴백) 실사 컷이 없을 때의 기존 벡터 검 이미지"""
     roman = WEAPON_ROMAN.get(weapon) or TIER2_ROMAN.get(weapon) or "SAMGUK SWORD"
     accent = _hex_rgb(WEAPON_COLORS.get(weapon) or WEAPON_COLORS.get(
         next((k for k, v in TIER2_WEAPON_MAP.items() if v == weapon), ""), "#22d3ee"))
@@ -1135,7 +1259,6 @@ def render_sword_png(tier: int = 1, weapon: str = "", level: int = 0) -> io.Byte
     _draw_gradient(img, _darken(accent, 0.28), (6, 9, 18))
     draw = ImageDraw.Draw(img)
 
-    # 티어·단계에 따라 강해지는 후광
     glow_radius = 70 + level * 9
     for i in range(5):
         rr = glow_radius - i * 12
@@ -1143,7 +1266,6 @@ def render_sword_png(tier: int = 1, weapon: str = "", level: int = 0) -> io.Byte
             break
         draw.ellipse([w // 2 - rr, 210 - rr, w // 2 + rr, 210 + rr], outline=_darken(accent, 0.45 + i * 0.08), width=2)
 
-    # 검 실루엣 (티어 2는 두 자루 겹쳐 장식)
     cx = w // 2
     blade_len = 210 + min(level, 20) * 2
     blade_w = 22 if tier == 1 else 30
@@ -1153,7 +1275,6 @@ def render_sword_png(tier: int = 1, weapon: str = "", level: int = 0) -> io.Byte
     right = (cx + blade_w, 30 + blade_len)
     draw.polygon([tip, left, (cx, 30 + blade_len + 42), right], fill=blade_col)
     draw.line([(cx, 30), (cx, 30 + blade_len + 40)], fill=_lighten(accent, 0.8), width=3)
-    # 가드 · 자루
     draw.rectangle([cx - 74, 30 + blade_len + 40, cx + 74, 30 + blade_len + 60], fill=_darken(accent, 0.8))
     draw.rectangle([cx - 9, 30 + blade_len + 60, cx + 9, h - 20], fill=(120, 86, 46))
     draw.ellipse([cx - 15, h - 26, cx + 15, h - 2], fill=accent)
@@ -1162,7 +1283,6 @@ def render_sword_png(tier: int = 1, weapon: str = "", level: int = 0) -> io.Byte
             draw.line([(cx + dx, 60), (cx + dx, 30 + blade_len + 30)], fill=_lighten(accent, 0.65), width=3)
             draw.polygon([(cx + dx, 34), (cx + dx - 10, 66), (cx + dx + 10, 66)], fill=_lighten(accent, 0.65))
 
-    # 강화 단계별 불꽃/별 장식
     for i in range(level):
         ang = i * 0.62
         sx = cx + int(math.cos(ang) * (90 + (i % 5) * 16))
@@ -1170,7 +1290,6 @@ def render_sword_png(tier: int = 1, weapon: str = "", level: int = 0) -> io.Byte
         size = 3 + (i % 4)
         draw.ellipse([sx - size, sy - size, sx + size, sy + size], fill=_lighten(accent, 0.7))
 
-    # 텍스트
     f_badge = _get_font(22)
     f_name = _get_font(34)
     f_lv = _get_font(64)
@@ -1196,8 +1315,100 @@ def render_sword_png(tier: int = 1, weapon: str = "", level: int = 0) -> io.Byte
     return _png_bytes(img)
 
 
-def render_territory_png(name: str, level: int = 1) -> io.BytesIO:
-    """영지 이미지 PNG — 등급(산/일반영지/궁) · 강화 단계 반영"""
+def render_sword_png(tier: int = 1, weapon: str = "", level: int = 0) -> io.BytesIO:
+    """무기 이미지 PNG — 실제 무기 시트에서 잘라낸 실사 컷을 800×400 다크 판타지 배경에 합성"""
+    tier = 2 if int(tier) >= 2 else 1
+    level = max(0, min(MAX_ENHANCE_LEVEL, int(level)))
+    weapon = weapon or (WEAPONS_T1[0] if tier == 1 else TIER2_WEAPON_MAP[WEAPONS_T1[0]])
+    key = _weapon_image_key(weapon)
+    cell = _open_static_image(os.path.join(WEAPON_IMG_DIR, key, f"{level:02d}.jpg"))
+    if cell is None:
+        return _render_sword_vector(tier, weapon, level)
+
+    accent = _hex_rgb(WEAPON_COLORS.get(weapon) or WEAPON_COLORS.get(
+        next((k for k, v in TIER2_WEAPON_MAP.items() if v == weapon), ""), "#22d3ee"))
+    if tier == 2:
+        accent = TIER2_GOLD
+    roman = WEAPON_ROMAN.get(weapon) or TIER2_ROMAN.get(weapon) or "SAMGUK SWORD"
+    w, h = 800, 400
+
+    # 1) 좌우 여백은 무기 컷을 늘려 블러 확장한 다크 판타지 배경(같은 높이의 색감을 이어 받아 이음새가 없음)
+    bg = cell.resize((w, h), Image.BILINEAR).filter(ImageFilter.GaussianBlur(24))
+    bg = ImageEnhance.Brightness(bg).enhance(0.62 if tier == 1 else 0.72)
+    tint = Image.new("RGB", (w, h), (6, 9, 18))
+    if tier == 1:
+        _draw_gradient(tint, _darken(accent, 0.20), (4, 7, 15))
+    else:
+        _draw_gradient(tint, (58, 42, 12), (8, 6, 12))
+    img = Image.blend(bg, tint, 0.52 if tier == 1 else 0.46).convert("RGBA")
+
+    # 2) 강화 단계에 따라 커지는 후광 (10강 이상은 2차 후광)
+    cx, cy = w // 2, h // 2 + 4
+    glow_radius = (54 + level * 8) if tier == 1 else (100 + level * 8)
+    img = _soft_glow(img, cx, cy, glow_radius, accent, 80 if tier == 1 else 124)
+    if level >= 10:
+        img = _soft_glow(img, cx, cy - 20, int(glow_radius * 0.6), _lighten(accent, 0.45), 58)
+
+    # 3) 무기 실사 컷을 중앙에 세로 꽉 차게 합성 (넓은 페더 마스크로 배경과 자연스럽게 융합)
+    fg = cell.resize((max(1, int(cell.width * (h - 6) / cell.height)), h - 6), Image.LANCZOS)
+    mask = _feather_mask(fg.width, fg.height, side=max(10, int(fg.width * 0.30)), top=10, bottom=10)
+    img.paste(fg, (cx - fg.width // 2, 3), mask)
+
+    # 4) 10강 이상 반짝임
+    if level >= 10:
+        spark = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(spark)
+        for i in range(max(0, level - 8)):
+            ang = i * 0.72 + 0.3
+            sx = cx + int(math.cos(ang) * (46 + (i % 4) * 17))
+            sy = cy + int(math.sin(ang) * (118 + (i % 3) * 16)) - 4
+            sr = 2 + (i % 3)
+            sd.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=_lighten(accent, 0.7) + (150,))
+        img = Image.alpha_composite(img, spark)
+    img = img.convert("RGB")
+    draw = ImageDraw.Draw(img)
+
+    # 5) 2티어: 고급 금빛 테두리
+    if tier == 2:
+        draw.rounded_rectangle([8, 8, w - 9, h - 9], radius=18, outline=(251, 191, 36), width=4)
+        draw.rounded_rectangle([15, 15, w - 16, h - 16], radius=13, outline=(120, 84, 16), width=2)
+
+    # 6) 미니멀 배지 — 무기를 가리지 않는 구석에만
+    f_badge = _get_font(18)
+    f_name = _get_font(30)
+    f_lv = _get_font(46)
+    f_sub = _get_font(16)
+    f_small = _get_font(12)
+
+    badge = f"TIER {tier}" + (" · 신병기" if tier == 2 and korean_font_available() else (" · DIVINE" if tier == 2 else ""))
+    badge_w = int(draw.textlength(badge, font=f_badge)) + 26
+    draw.rounded_rectangle([20, 16, 20 + badge_w, 46], radius=10, fill=accent)
+    draw.text((33, 31), badge, font=f_badge, fill=(10, 12, 20), anchor="lm")
+
+    name_text = _label(weapon, roman)
+    draw.text((21, 57), name_text, font=f_name, fill=(0, 0, 0))
+    draw.text((20, 56), name_text, font=f_name, fill=(248, 250, 252))
+
+    lv_text = _label(f"+{level}강", f"+{level}")
+    draw.text((w - 21, 15), lv_text, font=f_lv, fill=(0, 0, 0), anchor="ra")
+    draw.text((w - 20, 14), lv_text, font=f_lv, fill=_lighten(accent, 0.55), anchor="ra")
+
+    if tier == 2:
+        sub = _label("2티어 신병기 — 1티어로 강등되지 않음", "TIER 2 — NEVER DEMOTED")
+        draw.text((20, h - 42), sub, font=f_sub, fill=(253, 230, 138))
+    elif level >= 1:
+        sub = _label("성공률은 확률표로 · 최대 400만 골드", "MAX COST 4,000,000 G · SEE /rates")
+        draw.text((20, h - 30), sub, font=f_sub, fill=(203, 213, 225))
+    else:
+        sub = _label("아직 손을 대지 않은 초심의 한 자루", "UNTOUCHED — +0 ENHANCE")
+        draw.text((20, h - 30), sub, font=f_sub, fill=(148, 163, 184))
+
+    draw.text((w - 20, h - (26 if tier == 2 else 17)), "SAMGUK · DAWN OF THREE KINGDOMS", font=f_small, fill=(140, 150, 170), anchor="ra")
+    return _png_bytes(img)
+
+
+def _render_territory_vector(name: str, level: int) -> io.BytesIO:
+    """(폴백) 실사 영지 사진이 없을 때의 기존 벡터 영지 이미지"""
     ter = TERRITORY_MAP.get(name) or {"name": name, "rank": "일반영지", "color": "#2563eb", "roman": "TERRITORY", "env_key": ""}
     level = max(1, min(TERRITORY_MAX_LEVEL, int(level)))
     accent = _hex_rgb(ter["color"])
@@ -1206,9 +1417,7 @@ def render_territory_png(name: str, level: int = 1) -> io.BytesIO:
     _draw_gradient(img, _darken(accent, 0.3), (7, 10, 20))
     draw = ImageDraw.Draw(img)
 
-    # 하늘·해
     draw.ellipse([w - 150, 40, w - 50, 140], fill=_darken(accent, 0.9))
-    # 지형 실루엣: 산 / 성채 / 궁
     rank = ter["rank"]
     if rank == "산":
         draw.polygon([(60, 330), (200, 150), (330, 330)], fill=_darken(accent, 0.75))
@@ -1231,7 +1440,6 @@ def render_territory_png(name: str, level: int = 1) -> io.BytesIO:
         draw.rectangle([440, 150, 560, 232], fill=_darken(accent, 0.8))
         draw.rectangle([372, 250, 428, 330], fill=(15, 23, 42))
 
-    # 강화 단계 성벽 표식 (우측 상단, 단계 텍스트 아래)
     for i in range(level):
         x = w - 32 - (i + 1) * 20
         draw.rectangle([x, 146, x + 12, 166], fill=_lighten(accent, 0.55))
@@ -1252,42 +1460,243 @@ def render_territory_png(name: str, level: int = 1) -> io.BytesIO:
     return _png_bytes(img)
 
 
-def render_map_png(db: dict | None = None) -> io.BytesIO:
-    """천하 지도 배너 PNG — 15개 영지 · 보급로 · 점령 세력 색상 반영"""
-    w, h = 800, 420
-    img = Image.new("RGB", (w, h), (8, 10, 24))
-    _draw_gradient(img, (22, 18, 56), (6, 8, 18))
-    draw = ImageDraw.Draw(img)
-    owners = all_territory_owners(db or {})
+def render_territory_png(name: str, level: int = 1) -> io.BytesIO:
+    """영지 이미지 PNG — 실제 영지 풍경 사진을 800×400으로 합성하고 모서리에만 깔끔한 배지"""
+    ter = TERRITORY_MAP.get(name) or {"name": name, "rank": "일반영지", "color": "#2563eb", "roman": "TERRITORY", "img": ""}
+    level = max(1, min(TERRITORY_MAX_LEVEL, int(level)))
+    accent = _hex_rgb(ter.get("color", "#2563eb"))
+    photo = _open_static_image(os.path.join(TERRITORY_IMG_DIR, f"{ter.get('img', '')}.jpg")) if ter.get("img") else None
+    if photo is None:
+        return _render_territory_vector(name, level)
 
-    coords = {
-        "서량": (80, 170), "장안": (185, 185), "성도": (150, 320), "무릉산": (300, 350),
-        "함곡관": (290, 165), "낙양": (390, 180), "태산": (420, 100), "업성": (530, 78),
-        "허창": (520, 185), "여남": (480, 255), "형주": (390, 265), "강릉": (390, 330),
-        "적벽산": (505, 320), "건업": (635, 255), "회계산": (680, 345),
-    }
-    # 보급로 선
+    w, h = 800, 400
+    aspect = photo.width / max(1, photo.height)
+    if aspect >= 2.4:
+        # 낙양궁처럼 가로로 긴 사진은 가로를 꽉 채우고 위아래를 블러 확장
+        bg = _cover_resize(photo, w, h).filter(ImageFilter.GaussianBlur(16))
+        img = ImageEnhance.Brightness(bg).enhance(0.62).convert("RGBA")
+        fg = _fit_contain(photo, w, int(h * 0.84))
+        mask = _feather_mask(fg.width, fg.height, side=8, top=12, bottom=12)
+        img.paste(fg, ((w - fg.width) // 2, (h - fg.height) // 2), mask)
+    else:
+        img = _cover_resize(photo, w, h).convert("RGBA")
+
+    # 상·하단 어두운 그라데이션(배지 가독성 확보)
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    for y in range(0, 105):
+        a = int(150 * (1 - y / 105) ** 1.6)
+        od.line([(0, y), (w, y)], fill=(5, 8, 16, a))
+    for y in range(h - 115, h):
+        a = int(205 * ((y - (h - 115)) / 115) ** 1.4)
+        od.line([(0, y), (w, y)], fill=(5, 8, 16, a))
+    img = Image.alpha_composite(img, ov).convert("RGB")
+    draw = ImageDraw.Draw(img)
+
+    f_badge = _get_font(18)
+    f_name = _get_font(34)
+    f_lv = _get_font(26)
+    f_sub = _get_font(15)
+
+    rank = ter.get("rank", "일반영지")
+    rank_text = _label(rank, {"산": "MOUNTAIN", "일반영지": "TERRITORY", "궁": "PALACE"}.get(rank, "LAND"))
+    name_text = _label(ter["name"], ter.get("roman", "TERRITORY"))
+    bw = int(draw.textlength(rank_text, font=f_badge)) + 24
+    name_w = int(draw.textlength(name_text, font=f_name))
+    plate_w = max(bw, name_w + 20, 290) + 30
+    # 원본 사진 속 글씨를 깔끔하게 덮는 모서리 배지 판(좌상단 모서리만 둥글게)
+    plate = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(plate)
+    pd.rounded_rectangle([-40, -40, 10 + plate_w, 124], radius=26, fill=(6, 10, 18, 251))
+    pd.rounded_rectangle([-40, -40, 10 + plate_w, 124], radius=26, outline=(_lighten(accent, 0.35)[0], _lighten(accent, 0.35)[1], _lighten(accent, 0.35)[2], 170), width=2)
+    img = Image.alpha_composite(img.convert("RGBA"), plate).convert("RGB")
+    draw = ImageDraw.Draw(img)
+
+    draw.rounded_rectangle([22, 16, 22 + bw, 44], radius=9, fill=accent)
+    draw.text((34, 30), rank_text, font=f_badge, fill=(10, 12, 20), anchor="lm")
+
+    draw.text((25, 57), name_text, font=f_name, fill=(0, 0, 0))
+    draw.text((24, 56), name_text, font=f_name, fill=(248, 250, 252))
+
+    lv_text = _label(f"영지 +{level}강", f"LV +{level}")
+    draw.text((w - 19, h - 66), lv_text, font=f_lv, fill=(0, 0, 0), anchor="ra")
+    draw.text((w - 18, h - 67), lv_text, font=f_lv, fill=_lighten(accent, 0.55), anchor="ra")
+    for i in range(TERRITORY_MAX_LEVEL):
+        x = w - 22 - (TERRITORY_MAX_LEVEL - i) * 15
+        fill = _lighten(accent, 0.45) if i < level else (60, 68, 86)
+        draw.rectangle([x, h - 38, x + 10, h - 28], fill=fill)
+    draw.text((18, h - 30), _label("삼국의 서막 · 천하 영지", "SAMGUK: DAWN OF THREE KINGDOMS"), font=f_sub, fill=(203, 213, 225))
+    draw.text((w - 18, h - 22), ter.get("roman", "TERRITORY"), font=_get_font(11), fill=(160, 170, 190), anchor="ra")
+    return _png_bytes(img)
+
+
+# 지도 위 15개 영지 좌표 (800×400 천하도)
+MAP_COORDS = {
+    "왕옥산": (255, 96), "태항산": (405, 64), "업성궁": (545, 96), "북평": (676, 50),
+    "장안": (105, 175), "낙양궁": (372, 170),
+    "남양": (343, 250), "여남": (478, 226), "수춘": (612, 232),
+    "검각산": (72, 254), "익주": (135, 326), "무릉산": (255, 334),
+    "형주": (405, 296), "강하": (530, 304), "회계산": (692, 314),
+}
+
+
+def _draw_dashed_line(draw, a, b, fill, width: int = 2, dash: int = 7, gap: int = 5):
+    x1, y1 = a
+    x2, y2 = b
+    dx, dy = x2 - x1, y2 - y1
+    dist = math.hypot(dx, dy)
+    if dist <= 0:
+        return
+    ux, uy = dx / dist, dy / dist
+    pos = 0.0
+    while pos < dist:
+        end = min(dist, pos + dash)
+        draw.line([(x1 + ux * pos, y1 + uy * pos), (x1 + ux * end, y1 + uy * end)], fill=fill, width=width)
+        pos += dash + gap
+
+
+def _draw_territory_marker(draw, x: int, y: int, rank: str, fill_rgb, own: dict | None):
+    """위계별 마커: 궁=성곽, 일반영지=방패, 산=삼각(설산)"""
+    outline = (241, 245, 249)
+    shadow = (0, 0, 0)
+    if rank == "궁":
+        # 성곽(성채 + 세 탑)
+        for ox, oy in [(1, 2)]:
+            draw.rounded_rectangle([x - 15 + ox, y - 4 + oy, x + 15 + ox, y + 12 + oy], radius=2, fill=shadow)
+        draw.rectangle([x - 14, y - 4, x + 14, y + 12], fill=fill_rgb, outline=outline, width=2)
+        draw.rectangle([x - 14, y - 13, x - 6, y - 3], fill=fill_rgb, outline=outline, width=2)
+        draw.rectangle([x - 4, y - 18, x + 4, y - 3], fill=fill_rgb, outline=outline, width=2)
+        draw.rectangle([x + 6, y - 13, x + 14, y - 3], fill=fill_rgb, outline=outline, width=2)
+        draw.rectangle([x - 4, y + 3, x + 4, y + 12], fill=(15, 23, 42))
+        # 왕관 느낌의 금빛 꼭대기
+        draw.ellipse([x - 3, y - 22, x + 3, y - 16], fill=(251, 191, 36), outline=(120, 84, 16))
+    elif rank == "산":
+        # 삼각 산 + 설산 봉우리
+        draw.polygon([(x + 1, y - 13), (x + 17, y + 14), (x - 15, y + 14)], fill=shadow)
+        draw.polygon([(x, y - 16), (x + 16, y + 12), (x - 16, y + 12)], fill=fill_rgb, outline=outline, width=2)
+        draw.polygon([(x, y - 16), (x + 6, y - 5), (x + 2, y - 6), (x - 1, y - 2), (x - 6, y - 5)], fill=(241, 245, 249))
+    else:
+        # 방패(일반영지)
+        pts = [(x - 12, y - 14), (x + 12, y - 14), (x + 12, y + 3), (x, y + 16), (x - 12, y + 3)]
+        sh = [(px + 1, py + 2) for px, py in pts]
+        draw.polygon(sh, fill=shadow)
+        draw.polygon(pts, fill=fill_rgb, outline=outline, width=2)
+        inner = [(x - 6, y - 8), (x + 6, y - 8), (x + 6, y + 1), (x, y + 8), (x - 6, y + 1)]
+        draw.polygon(inner, fill=_lighten(fill_rgb, 0.35))
+    if own:
+        tag = f"+{own['level']}"
+        tw = int(draw.textlength(tag, font=_get_font(11))) + 10
+        draw.rounded_rectangle([x + 5, y - 30, x + 5 + tw, y - 14], radius=7, fill=(10, 14, 26), outline=(251, 191, 36), width=1)
+        draw.text((x + 5 + tw // 2, y - 22), tag, font=_get_font(11), fill=(253, 230, 138), anchor="mm")
+
+
+def render_map_png(db: dict | None = None) -> io.BytesIO:
+    """천하 지도 배너 PNG — 고풍 전략지도 질감 + 위·촉·오 권역 + 위계별 마커 + 보급로 점선"""
+    w, h = 800, 400
+    img = Image.new("RGB", (w, h), (8, 10, 24))
+    _draw_gradient(img, (24, 20, 50), (6, 8, 16))
+    owners = all_territory_owners(db or {})
+    base = img.convert("RGBA")
+
+    # 1) 고풍 양피지 질감(노이즈 + 은은한 격자)
+    try:
+        noise = Image.effect_noise((w, h), 26).convert("L")
+        noise_rgb = Image.merge("RGB", (noise.point(lambda v: int(150 + v * 0.35)),
+                                        noise.point(lambda v: int(138 + v * 0.32)),
+                                        noise.point(lambda v: int(110 + v * 0.26))))
+        base = Image.blend(base.convert("RGB"), noise_rgb, 0.10).convert("RGBA")
+    except Exception:
+        pass
+    grid = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grid)
+    for gx in range(40, w, 40):
+        gd.line([(gx, 0), (gx, h)], fill=(255, 255, 255, 10), width=1)
+    for gy in range(40, h, 40):
+        gd.line([(0, gy), (w, gy)], fill=(255, 255, 255, 10), width=1)
+    base = Image.alpha_composite(base, grid)
+
+    # 2) 위(魏)·촉(蜀)·오(吳) 세력 권역 그라데이션
+    base = _soft_glow(base, 545, 100, 310, _hex_rgb(FACTION_COLORS["위(魏)"]), 82)
+    base = _soft_glow(base, 110, 290, 275, _hex_rgb(FACTION_COLORS["촉(蜀)"]), 82)
+    base = _soft_glow(base, 640, 290, 255, _hex_rgb(FACTION_COLORS["오(吳)"]), 82)
+
+    # 3) 보급로 점선 (어두운 밑선 + 밝은 점선)
+    routes_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    rd = ImageDraw.Draw(routes_layer)
     for r in SUPPLY_ROUTES:
-        a, b = coords.get(r["a"]), coords.get(r["b"])
+        a, b = MAP_COORDS.get(r["a"]), MAP_COORDS.get(r["b"])
         if a and b:
-            draw.line([a, b], fill=(70, 80, 120), width=2)
-    # 영지 노드
+            _draw_dashed_line(rd, a, b, (0, 0, 0, 120), width=4, dash=7, gap=5)
+    for r in SUPPLY_ROUTES:
+        a, b = MAP_COORDS.get(r["a"]), MAP_COORDS.get(r["b"])
+        if a and b:
+            _draw_dashed_line(rd, a, b, (245, 214, 132, 165), width=2, dash=7, gap=5)
+    base = Image.alpha_composite(base, routes_layer).convert("RGB")
+    draw = ImageDraw.Draw(base)
+
+    # 4) 영지 마커 + 이름
+    f_node = _get_font(14)
     for ter in TERRITORIES:
         name = ter["name"]
-        x, y = coords.get(name, (400, 200))
+        x, y = MAP_COORDS.get(name, (400, 200))
         own = owners.get(name)
         fill = _hex_rgb(FACTION_COLORS.get(own["faction"], "#64748b")) if own else _hex_rgb(ter["color"])
-        r = 15 if ter["rank"] != "궁" else 20
-        draw.ellipse([x - r, y - r, x + r, y + r], fill=fill, outline=(241, 245, 249), width=2)
-        roman = ter["roman"][:9]
-        node_label = _label(name, roman)
-        draw.text((x, y + r + 4), node_label, font=_get_font(14), fill=(203, 213, 225), anchor="ma")
-        if own:
-            draw.text((x, y - 4), f"+{own['level']}", font=_get_font(13), fill=(255, 255, 255), anchor="mm")
+        _draw_territory_marker(draw, x, y, ter["rank"], fill, own)
+        node_label = _label(name, ter["roman"][:10])
+        ly = y + 18
+        draw.text((x + 1, ly + 1), node_label, font=f_node, fill=(0, 0, 0), anchor="ma")
+        draw.text((x, ly), node_label, font=f_node, fill=(248, 250, 252), anchor="ma")
 
-    draw.text((26, 18), _label("삼국의 서막 천하도", "SAMGUK: DAWN OF THREE KINGDOMS"), font=_get_font(30), fill=(251, 191, 36))
-    draw.text((26, 58), _label("15개 영지 · 보급로 · 실시간 점령 현황", "15 TERRITORIES · SUPPLY ROUTES · LIVE"), font=_get_font(18), fill=(148, 163, 184))
-    return _png_bytes(img)
+    # 5) 상단 타이틀 띠
+    band = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(band)
+    for y in range(0, 78):
+        a = int(120 * (1 - y / 78))
+        bd.line([(0, y), (w, y)], fill=(4, 6, 14, a))
+    base = Image.alpha_composite(base.convert("RGBA"), band).convert("RGB")
+    draw = ImageDraw.Draw(base)
+    draw.text((25, 12), _label("삼국의 서막 천하도", "SAMGUK: DAWN OF THREE KINGDOMS"), font=_get_font(28), fill=(0, 0, 0))
+    draw.text((24, 11), _label("삼국의 서막 천하도", "SAMGUK: DAWN OF THREE KINGDOMS"), font=_get_font(28), fill=(251, 191, 36))
+    sub_txt = _label(f"15개 영지 · {len(SUPPLY_ROUTES)}개 보급로 · 실시간 점령 현황",
+                     f"15 TERRITORIES · {len(SUPPLY_ROUTES)} SUPPLY ROUTES · LIVE")
+    draw.text((26, 50), sub_txt, font=_get_font(15), fill=(203, 213, 225))
+
+    # 6) 하단 범례 띠
+    legend = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(legend)
+    ld.rectangle([0, h - 30, w, h], fill=(6, 9, 18, 205))
+    ld.line([(0, h - 30), (w, h - 30)], fill=(251, 191, 36, 90), width=1)
+    base = Image.alpha_composite(base.convert("RGBA"), legend).convert("RGB")
+    draw = ImageDraw.Draw(base)
+
+    f_leg = _get_font(12)
+    lx, ly = 16, h - 15
+    # 궁(성곽)
+    draw.rectangle([lx, ly - 2, lx + 12, ly + 4], fill=(251, 191, 36))
+    draw.rectangle([lx, ly - 7, lx + 3, ly - 1], fill=(251, 191, 36))
+    draw.rectangle([lx + 4, ly - 9, lx + 8, ly - 1], fill=(251, 191, 36))
+    draw.rectangle([lx + 9, ly - 7, lx + 12, ly - 1], fill=(251, 191, 36))
+    draw.text((lx + 16, ly), _label("궁", "PALACE"), font=f_leg, fill=(241, 245, 249), anchor="lm")
+    lx += 66
+    # 일반영지(방패)
+    draw.polygon([(lx, ly - 7), (lx + 10, ly - 7), (lx + 10, ly - 1), (lx + 5, ly + 5), (lx, ly - 1)], fill=(96, 165, 250))
+    draw.text((lx + 15, ly), _label("일반영지", "TERRITORY"), font=f_leg, fill=(241, 245, 249), anchor="lm")
+    lx += 104
+    # 산(삼각)
+    draw.polygon([(lx + 5, ly - 8), (lx + 11, ly + 3), (lx, ly + 3)], fill=(148, 163, 184))
+    draw.text((lx + 16, ly), _label("산", "MOUNTAIN"), font=f_leg, fill=(241, 245, 249), anchor="lm")
+    lx += 86
+    for f in FACTIONS:
+        col = _hex_rgb(FACTION_COLORS.get(f, "#fbbf24"))
+        draw.rounded_rectangle([lx, ly - 6, lx + 12, ly + 6], radius=3, fill=col)
+        draw.text((lx + 16, ly), _label(f, {"위(魏)": "WEI", "촉(蜀)": "SHU", "오(吳)": "WU"}.get(f, "FACTION")),
+                  font=f_leg, fill=(241, 245, 249), anchor="lm")
+        lx += 66
+    draw.text((w - 14, ly), _label("점선 = 보급로", "DASHED = SUPPLY ROUTE"), font=f_leg, fill=(245, 214, 132), anchor="rm")
+
+    # 7) 고풍 테두리
+    draw.rounded_rectangle([1, 1, w - 2, h - 2], radius=14, outline=(120, 100, 60), width=2)
+    return _png_bytes(base)
 
 
 # ── SVG (한글 폰트 없이도 브라우저에서 한글 100% 렌더 · 캐시 친화) ──
@@ -1416,7 +1825,7 @@ MAP_PAGE_TEMPLATE = """<!DOCTYPE html>
   @media (min-width: 900px) { .grid { grid-template-columns: repeat(3, 1fr); } }
   .card { background:#111a33; border:1px solid #26304d; border-radius:14px; overflow:hidden; }
   .card .art { position:relative; }
-  .card img { width:100%; height:auto; display:block; background:#0b1020; aspect-ratio: 800 / 420; object-fit:cover; }
+  .card img { width:100%; height:auto; display:block; background:#0b1020; aspect-ratio: 800 / 400; object-fit:cover; }
   .badge { position:absolute; top:8px; left:8px; font-size:11px; font-weight:800; padding:3px 8px; border-radius:99px; color:#0b1020; }
   .lv { position:absolute; top:8px; right:8px; font-size:12px; font-weight:800; padding:3px 8px; border-radius:99px; background:#0b1020cc; color:#fde68a; border:1px solid #fbbf2455; }
   .body { padding:10px 12px 12px; }
@@ -1517,7 +1926,7 @@ def world_map():
             "owner": f"{own['name']} ({own['faction']})" if own else "",
             "owner_cls": _owner_cls(own["faction"]) if own else "",
             "supply": fmt_gold(territory_supply_value(name, level if own else 0)),
-            "img": f"/territory-img/{urllib.parse.quote(name)}.svg?lv={level if own else 1}",
+            "img": f"/img/territory/{urllib.parse.quote(name)}.png?lv={level if own else 1}",
         })
     # 무주지는 레벨 표시 0 대신 "영지 +0강"? → 점령 전에는 +0강 표시 (깔끔하게 '미점령')
     for c in cards:
@@ -1572,7 +1981,7 @@ def build_tutorial_bubbles() -> list:
         "1️⃣ 군자금 확보 — '보급' · '약탈' · '보급로'\n"
         "• '보급'을 명하시면 기본 500만 골드에 영지 공물이 더해져 즉시 군자금이 오릅니다. (하루 3회, KST 자정 초기화)\n"
         "• '약탈'은 삼국지 보급로를 노려 수송대를 털며 하루 3회까지 가능합니다. '약탈' 시 무작위, '약탈 3'·'약탈 형주'로 지정하십시오.\n"
-        "• '보급로'로 19개 노선의 목록과 노획액을 살피십시오.\n\n"
+        "• '보급로'로 20개 노선의 목록과 노획액을 살피십시오.\n\n"
         "2️⃣ 신물 단련 — '검강화' · '검판매' · '진급'\n"
         "• '검강화' 비용은 최대 400만 골드. 경지가 높을수록 성공률이 줄어들어(+0→+1 100% ~ +19→+20 5%), 실패 시 단계 하락은 없고 '유지' 또는 '파괴'뿐입니다.\n"
         "• 파괴되면 +0강으로 초기화되나, 2티어 신병기는 1티어로 강등되지 않고 2티어 +0강을 유지합니다.\n"
@@ -1876,8 +2285,8 @@ def _cmd_capture(db, player, uid, now, target_name: str):
                     f"◈ {rank}: {', '.join(names)}  (비용 {fmt_gold(TERRITORY_CAPTURE_COST[rank])} · 최소 병력 {TERRITORY_CAPTURE_TROOPS[rank]}명)"
                 )
         lines.append("")
-        lines.append("명령 예: '영지점령 태산'")
-        return kakao_text("\n".join(lines), [qr("영지점령 태산"), qr("모병"), qr("영지목록"), qr("내정보")])
+        lines.append("명령 예: '영지점령 태항산'")
+        return kakao_text("\n".join(lines), [qr("영지점령 태항산"), qr("모병"), qr("영지목록"), qr("내정보")])
 
     if target_name not in TERRITORY_MAP:
         return kakao_text(
@@ -1953,7 +2362,7 @@ def _cmd_upgrade(db, player, now, target_name: str):
             for n, l in ters.items():
                 lines.append(f"  • {n} (+{int(l)}강) → +{int(l) + 1}강 비용 {fmt_gold(TERRITORY_UPGRADE_COST)}")
             lines.append("")
-            lines.append("명령 예: '영지강화 태산' (1회 1,000만 골드 고정 · 최대 +10강)")
+            lines.append("명령 예: '영지강화 태항산' (1회 1,000만 골드 고정 · 최대 +10강)")
             return kakao_text("\n".join(lines), [qr(f"영지강화 {n}") for n in list(ters)[:4]] + [qr("내정보")])
 
     if target_name not in ters:
@@ -2029,7 +2438,7 @@ def _cmd_supply(db, player, now):
 
 
 def _cmd_routes(db, player, now):
-    lines = ["🛣️ [삼국지 보급로 — 19개 노선]", ""]
+    lines = [f"🛣️ [삼국지 보급로 — {len(SUPPLY_ROUTES)}개 노선]", ""]
     for r in SUPPLY_ROUTES:
         lines.append(f"{r['id']:>2}. {route_label(r)} — 노획 {fmt_gold(route_value(r))}")
     lines.append("")
