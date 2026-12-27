@@ -37,10 +37,39 @@
 
 | Key | Value | 설명 |
 | --- | --- | --- |
+| `UPSTASH_REDIS_REST_URL` | `https://xxx.upstash.io` | **영구 저장(무료)** — 아래 ‘무료 영구 저장’ 참고 |
+| `UPSTASH_REDIS_REST_TOKEN` | (Upstash에서 복사) | **비밀 토큰!** 캡처·공유·커밋 금지. Render 환경변수에만 넣기 |
+| `UPSTASH_DB_KEY` | (비워 두기) | 선택. 비우면 기본값 `samguk:db:v1` |
 | `PUBLIC_BASE_URL` | `https://samguk-bot-1.onrender.com` | 넣으면 이미지·지도 링크가 확실히 잡힘 (비어 있어도 자동 생성) |
 | `SWORD_IMAGE_URL` | (비워 두기) | 넣으면 내가 만든 대표 검 이미지로 고정 |
 | `MAP_IMAGE_URL` | (비워 두기) | 넣으면 내 지도 배너 이미지로 고정 |
 | `IMG_TER_UPSEONGGUNG` 등 15개 | (비워 두기) | 넣으면 해당 영지 이미지만 내 이미지로 교체 |
+
+### 무료 영구 저장 — Upstash Redis ($0/월, 카드 등록 불필요)
+
+Render 무료 플랜은 재배포·재시작마다 `game_save.json`이 지워집니다. Upstash 무료 Redis에 저장하면 그 문제를 해결합니다. (무료 한도: 250MB · 월 500K 커맨드 · 10GB 전송 · DB 1개 — 이 서버는 요청마다 SET 1회 수준이라 충분)
+
+1. `https://upstash.com` → **Sign Up** (Google/GitHub/이메일. 카드 등록 없음)
+2. Console → **Redis** → **Create Database** → 이름 예 `samguk`, 리전은 한국에서 가까운 **ap-northeast-1 (Tokyo)** → 무료(Free) 플랜 확인 → **Create**
+3. 생성된 DB 화면의 **REST API** 섹션(또는 `.env` 탭)에서 두 값을 복사:
+   - `UPSTASH_REDIS_REST_URL` → `https://<무작위>.upstash.io`
+   - `UPSTASH_REDIS_REST_TOKEN` → 긴 문자열 (비밀번호처럼 다루기)
+4. Render → 서비스 `samguk-bot-1` → **Environment** → 위 두 변수를 **Name 그대로** 추가 → **Save Changes** (자동 재배포)
+5. 배포가 `Live`가 된 뒤 폰 브라우저로 `https://samguk-bot-1.onrender.com/health` 열어 아래가 보이면 끝:
+
+```json
+"storage_backend": "upstash",
+"storage_ok": true,
+"storage_loaded": true,
+"storage_error": null,
+"players": 0
+```
+
+- `players`는 Upstash에 저장된 유저 수입니다. 친구가 한 번 사용했거나 이전 데이터가 있으면 그 수가 그대로 보여야 합니다(재시작 후에도!).
+- 두 변수가 하나도 없거나 하나만 있으면 예전처럼 `game_save.json` 저장(`"storage_backend": "file"`)으로 자동 동작합니다.
+- 일시적 장애 시: `storage_ok: false` + `storage_error` (`load_error:HTTP500` · `save_error:URLError` 등)로 표시되며, **장애 중에는 원격에 덮어쓰지 않고** 로컬 파일에 안전 저장됩니다. 장애가 끝나면 자동으로 다시 연결됩니다.
+- 토큰·URL은 `/health`나 오류 문구에 절대 나오지 않습니다.
+
 
 - **비워 두면 서버가 직접 `static/` 실사 이미지 + Pillow 합성 PNG로 보여 줍니다.** (Pillow 내장 이미지 서버)
 - 새 15개 영지 (산 5 · 일반영지 8 · 궁 2)와 환경 변수 키:
@@ -77,7 +106,7 @@
 | 주소 | 정상이면 |
 | --- | --- |
 | `/` | `Samguk Bot Server is running!` |
-| `/health` | `{"status":"ok", ...}` JSON |
+| `/health` | `{"status":"ok", "storage_backend":"upstash", "storage_ok":true, "storage_loaded":true, "storage_error":null, "players":N, ...}` JSON |
 | `/지도` | 15개 영지 카드 + 위·촉·오 세력 현황 |
 | `/img/map.png` | 천하 지도 PNG |
 | `/img/sword.png?tier=1&weapon=청룡언월도&lv=5` | 무기 PNG |
@@ -89,7 +118,7 @@
 ## ⚠️ 꼭 알아 둘 점
 
 1. **Procfile은 `--workers 1 --threads 4` 고정** — `game_save.json`을 스레드 락 + 원자적 저장으로 지키기 위해서입니다. workers를 2 이상으로 늘리면 동시 저장 시 데이터가 유실될 수 있습니다.
-2. **무료 플랜은 디스크가 영속적이지 않습니다.** 재배포·재시작 시 `game_save.json`이 초기화될 수 있습니다. (지금은 그대로 두어도 되고, 나중에 영구 보존이 필요하면 Render Persistent Disk(유료)나 외부 DB를 붙이면 됩니다.)
+2. **무료 플랜은 디스크가 영속적이지 않습니다.** 재배포·재시작 시 `game_save.json`이 초기화됩니다. → 위 **Upstash Redis 무료 DB** 두 변수(`UPSTASH_REDIS_REST_URL`·`UPSTASH_REDIS_REST_TOKEN`)를 넣으면 데이터가 영구 보존됩니다. (로컬 파일은 백업/장애용으로 계속 저장됩니다)
 3. **무료 인스턴스는 15분쯤 놀면 잠듭니다.** 첫 메시지가 50초 정도 늦게 올 수 있고, 이후엔 빨라집니다. (계속 깨워 두려면 UptimeRobot 같은 무료 모니터로 5분마다 `/health`를 찔러 주면 됩니다.)
 4. **한글 폰트**: Render에 한글 폰트가 없으면 서버가 첫 이미지 요청 때 NanumGothic을 자동으로 내려받아(`/tmp`) PNG에 한글을 그립니다. 다운로드가 실패해도 이미지가 깨지지 않도록 영문(로마자) 라벨로 안전하게 그립니다. (SVG는 폰트와 무관하게 한글이 정상 표시됩니다.)
 5. **기존 세이브가 구버전 형식이어도** 서버가 자동으로 필드를 보충합니다.

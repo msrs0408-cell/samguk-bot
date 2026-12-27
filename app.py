@@ -3,8 +3,11 @@
 """
 ⚔️ 삼국의 서막 — 카카오 i 오픈빌더(i OpenBuilder v2.0)용 삼국지 전략 RPG 챗봇 서버
 ===============================================================================
-단일 파일 완성본 (Flask + Pillow + JSON 파일 저장)
+단일 파일 완성본 (Flask + Pillow + JSON 파일 저장, 선택: Upstash Redis REST 영구 저장)
 - Render 배포: `gunicorn app:app --workers 1 --threads 4 --bind 0.0.0.0:$PORT`
+- 영구 저장(무료 $0/월): 환경 변수 `UPSTASH_REDIS_REST_URL` · `UPSTASH_REDIS_REST_TOKEN` 이 둘 다 있으면
+  Upstash Redis에 저장(`storage_backend="upstash"`), 없으면 기존 로컬 `game_save.json`(`"file"`).
+  /health 의 `storage_backend` · `storage_ok` · `storage_loaded` · `storage_error` 로 상태 확인(토큰·URL 비노출).
 - 카카오 스킬 URL: https://<서비스주소>.onrender.com/webhook
 - 웹 지도:       https://<서비스주소>.onrender.com/지도
 - 이미지 서버:   /img/map.png · /img/sword.png · /img/territory/<영지>.png
@@ -38,6 +41,7 @@
 
 from __future__ import annotations
 
+import copy
 import datetime
 import glob
 import html as html_lib
@@ -561,6 +565,84 @@ def fmt_man_short(amount: int) -> str:
 
 DB_LOCK = threading.RLock()  # 동시 요청 데이터 유실 방지 (Procfile workers=1 + threads=4)
 
+# ── 영구 저장소: Upstash Redis REST (무료 $0/월) — 추가 패키지 없이 urllib.request만 사용 ──
+# 환경 변수 두 개가 모두 설정돼 있으면 Upstash가 원본 저장소, 없으면 기존 로컬 파일 저장 그대로.
+#   UPSTASH_REDIS_REST_URL   예: https://xxx.upstash.io  (끝 '/' 자동 제거)
+#   UPSTASH_REDIS_REST_TOKEN (절대 로그·에러·/health·커밋·보고서에 노출 금지!)
+#   UPSTASH_DB_KEY           선택, 기본값 "samguk:db:v1"
+# 구조: gunicorn --workers 1 --threads 4 → 프로세스 1개 안에서 DB_LOCK으로 직렬화,
+#       첫 요청(또는 /health)에서 Redis GET 1회로 읽어 _db_cache에 보관(이후 GET 없음),
+#       변경 시에만 SET 1회. 일시적 장애로 GET이 실패하면 기존 데이터를 빈 DB로 덮어쓰지 않는다.
+UPSTASH_DEFAULT_KEY = "samguk:db:v1"
+UPSTASH_TIMEOUT = 5.0
+_db_cache: "dict | None" = None      # 마지막으로 정상 로드/저장된 DB 스냅샷 (upstash 모드)
+_loaded_from_remote = False          # 원격(Upstash)에서 정상 로드 완료 여부
+_last_load_failed = False            # 마지막 원격 GET 실패 여부 → True면 원격 SET 금지
+_last_storage_error: "str | None" = None  # 짧은 에러 코드만 (토큰·URL 절대 금지)
+
+
+def _upstash_settings():
+    """(url, token, key) — 환경 변수는 매 호출 시 읽어 테스트·재설정이 쉽도록 한다."""
+    url = (os.environ.get("UPSTASH_REDIS_REST_URL") or "").strip().rstrip("/")
+    token = (os.environ.get("UPSTASH_REDIS_REST_TOKEN") or "").strip()
+    key = (os.environ.get("UPSTASH_DB_KEY") or "").strip() or UPSTASH_DEFAULT_KEY
+    return url, token, key
+
+
+def storage_backend() -> str:
+    """URL·TOKEN이 모두 있으면 'upstash', 아니면 기존 로컬 파일 'file'."""
+    url, token, _ = _upstash_settings()
+    return "upstash" if (url and token) else "file"
+
+
+def reset_storage_state() -> None:
+    """인메모리 캐시·오류 상태 초기화 (테스트의 '재시작' 시뮬레이션용)."""
+    global _db_cache, _loaded_from_remote, _last_load_failed, _last_storage_error
+    with DB_LOCK:
+        _db_cache = None
+        _loaded_from_remote = False
+        _last_load_failed = False
+        _last_storage_error = None
+
+
+def _storage_error_code(exc: BaseException) -> str:
+    """예외에서 토큰·URL을 절대 담지 않는 짧은 코드만 추출 (예: HTTP500, URLError, TimeoutError)."""
+    code = getattr(exc, "code", None)
+    if isinstance(code, int):
+        return f"HTTP{code}"
+    name = type(exc).__name__ or "Error"
+    return name[:40]
+
+
+def _upstash_command(command: list, url: str, token: str):
+    """Upstash Redis REST: POST {url} body=[명령...] → 응답 JSON의 result 반환. 실패 시 예외."""
+    body = json.dumps(command, ensure_ascii=False).encode("utf-8")
+    req = Request(
+        url,
+        data=body,
+        method="POST",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+    )
+    with urlopen(req, timeout=UPSTASH_TIMEOUT) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    if isinstance(payload, dict) and payload.get("error"):
+        raise RuntimeError("redis_error")
+    if not isinstance(payload, dict):
+        raise ValueError("bad_payload")
+    return payload.get("result")
+
+
+def _load_local_file() -> dict:
+    """로컬 SAVE_FILE 읽기 (기존 파일 저장 방식·장애 폴백 공용)."""
+    if not os.path.exists(SAVE_FILE):
+        return {}
+    try:
+        with open(SAVE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
 
 def _atomic_write_json(path: str, data) -> None:
     """원자적 저장: 같은 폴더의 tmp 파일에 쓰고 flush/fsync 후 os.replace"""
@@ -582,20 +664,76 @@ def _atomic_write_json(path: str, data) -> None:
 
 
 def load_db() -> dict:
-    if not os.path.exists(SAVE_FILE):
-        return {}
-    try:
-        with open(SAVE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    """DB 로드.
+    - file 모드: 기존처럼 매번 SAVE_FILE을 읽는다(동작 변화 없음).
+    - upstash 모드: 첫 호출에 GET 1회 → _db_cache 보관(이후 요청은 GET 없이 캐시 복사본).
+      GET이 일시적으로 실패하면 기존 데이터를 빈 DB로 덮어쓰지 않고 직전 캐시(또는 로컬 파일)를
+      반환하며, _last_load_failed=True 로 표시해 이후 save_db가 원격 SET을 건너뛰게 한다.
+    """
+    url, token, key = _upstash_settings()
+    if not (url and token):
+        return _load_local_file()
+
+    global _db_cache, _loaded_from_remote, _last_load_failed, _last_storage_error
+    with DB_LOCK:
+        if _loaded_from_remote and not _last_load_failed and isinstance(_db_cache, dict):
+            return copy.deepcopy(_db_cache)
+        try:
+            result = _upstash_command(["GET", key], url, token)
+            if result is None:
+                db: dict = {}
+            elif isinstance(result, str):
+                parsed = json.loads(result) if result.strip() else {}
+                if not isinstance(parsed, dict):
+                    raise ValueError("bad_payload")
+                db = parsed
+            elif isinstance(result, dict):
+                db = result
+            else:
+                raise ValueError("bad_payload")
+        except Exception as exc:
+            _last_load_failed = True
+            _last_storage_error = f"load_error:{_storage_error_code(exc)}"
+            if isinstance(_db_cache, dict):
+                return copy.deepcopy(_db_cache)
+            return _load_local_file()
+        _db_cache = db
+        _loaded_from_remote = True
+        _last_load_failed = False
+        _last_storage_error = None
+        return copy.deepcopy(db)
 
 
 def save_db(db: dict) -> None:
-    """원자적 저장 (호출자가 DB_LOCK을 잡고 있을 수 있으므로 RLock)"""
+    """원자적 저장 (호출자가 DB_LOCK을 잡고 있을 수 있으므로 RLock).
+    - file 모드: 기존처럼 로컬 SAVE_FILE 원자적 저장만.
+    - upstash 모드: ① _db_cache 갱신 ② 로컬 SAVE_FILE에도 원자적 저장(백업/폴백)
+      ③ _last_load_failed가 아니면 원격 SET 1회. 원격 실패해도 서버는 죽지 않는다.
+    """
+    url, token, key = _upstash_settings()
     with DB_LOCK:
-        _atomic_write_json(SAVE_FILE, db)
+        if not (url and token):
+            _atomic_write_json(SAVE_FILE, db)
+            return
+
+        global _db_cache, _loaded_from_remote, _last_storage_error
+        _db_cache = copy.deepcopy(db)
+        try:
+            _atomic_write_json(SAVE_FILE, db)
+        except Exception as exc:
+            if _last_load_failed:
+                # 원격 SET도 건너뛰는 상태라면 로컬 저장 실패를 반드시 드러낸다
+                _last_storage_error = f"save_error:local_{_storage_error_code(exc)}"
+        if _last_load_failed:
+            # 원격 로드가 실패한 상태 → 빈/오래된 DB로 원격을 덮어쓰는 사고 방지 (SET 생략)
+            return
+        try:
+            _upstash_command(["SET", key, json.dumps(db, ensure_ascii=False)], url, token)
+        except Exception as exc:
+            _last_storage_error = f"save_error:{_storage_error_code(exc)}"
+            return
+        _last_storage_error = None
+        _loaded_from_remote = True
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1505,10 +1643,12 @@ def render_territory_png(name: str, level: int = 1) -> io.BytesIO:
     name_w = int(draw.textlength(name_text, font=f_name))
     plate_w = max(bw, name_w + 20, 290) + 30
     # 원본 사진 속 글씨를 깔끔하게 덮는 모서리 배지 판(좌상단 모서리만 둥글게)
+    # 가로로 긴 원본(낙양궁 723×181 등)은 위아래 블러 영역에 원본 캡션이 걸쳐 남으므로 판을 조금 더 내려 덮는다.
+    plate_bottom = 152 if aspect >= 2.4 else 124
     plate = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     pd = ImageDraw.Draw(plate)
-    pd.rounded_rectangle([-40, -40, 10 + plate_w, 124], radius=26, fill=(6, 10, 18, 251))
-    pd.rounded_rectangle([-40, -40, 10 + plate_w, 124], radius=26, outline=(_lighten(accent, 0.35)[0], _lighten(accent, 0.35)[1], _lighten(accent, 0.35)[2], 170), width=2)
+    pd.rounded_rectangle([-40, -40, 10 + plate_w, plate_bottom], radius=26, fill=(6, 10, 18, 251))
+    pd.rounded_rectangle([-40, -40, 10 + plate_w, plate_bottom], radius=26, outline=(_lighten(accent, 0.35)[0], _lighten(accent, 0.35)[1], _lighten(accent, 0.35)[2], 170), width=2)
     img = Image.alpha_composite(img.convert("RGBA"), plate).convert("RGB")
     draw = ImageDraw.Draw(img)
 
@@ -1949,11 +2089,24 @@ def home():
 @app.route("/health", methods=["GET"])
 def health():
     with DB_LOCK:
-        db = load_db()
+        db = load_db()  # upstash 모드면 첫 호출에 원격 GET 1회 → players 수로 복원 여부 즉시 확인
+        backend = storage_backend()
+        if backend == "upstash":
+            storage_ok = _last_storage_error is None
+            storage_loaded = bool(_loaded_from_remote)
+            storage_error = _last_storage_error
+        else:
+            storage_ok = True
+            storage_loaded = True
+            storage_error = None
     now = now_ts()
     lore_total = sum(len(v) for v in WEAPON_LORE.values())
     payload = {
         "status": "ok",
+        "storage_backend": backend,
+        "storage_ok": storage_ok,
+        "storage_loaded": storage_loaded,
+        "storage_error": storage_error,
         "service": "삼국의 서막 (Samguk Bot)",
         "version": APP_VERSION,
         "time": now,
