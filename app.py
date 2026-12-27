@@ -56,6 +56,9 @@
    - static/scenes/*.jpg 10장(800×400 JPEG) → /img/scene/<name>.jpg (SCENE_ASSETS 화이트리스트, max-age=86400, 그 외 404).
    - 각 명령 응답은 basicCard(씬 아트워크+짧은 설명 ≤200자) + 본문 simpleText(≤1,000자 × 최대 2개) = outputs ≤ 3. https 베이스 없으면 카드 없이 simpleText 폴백(2461 방지).
    - '튜토리얼'은 tutorial.jpg 카드 + [1/2]·[2/2] 말풍선 2개(각 950자 이내)로 전면 개편. 게임 규칙·확률·수치·세이브 스키마 변경 없음.
+13. [v1.3.1 주간 영지 초기화 — 2026-12-27] 은우님 선택 "🔄 영지 점령 + 주간 점수 둘 다 매주 월요일 00시 초기화 (다음 주 1/4부터)".
+   - 주간 점수 초기화(기존)에 더해, 2027-W01(2027-01-04 월) 00:00 KST부터 매주 월요일 00:00 KST에 보유 영지(territories)도 초기화.
+   - 2027-01-04 전(2026-W52·2026-W53)에는 영지를 절대 초기화하지 않음. 무기·등급·골드·병력·군량·현철·용린석·숫돌·파괴방지권·최초 파괴 방어 등 다른 자산은 일절 보존.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -90,7 +93,9 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
+# [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
+TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
 
 # [v1.3.0] 씬 아트워크 — static/scenes/<file> (800×400 JPEG, 카카오 basicCard 썸네일 2:1)
@@ -997,6 +1002,7 @@ def new_player(name: str, now: int) -> dict:
         "war_times": [],
         "week_key": kst_week_key(now),
         "week_score": 0,
+        "territory_week_key": kst_week_key(now),  # [v1.3.1] 마지막 주간 영지 초기화 기준 주차
         "created_at": now,
         # v1.1.0 수급처 확장 필드 (기존 세이브에는 normalize_player가 setdefault로 채움)
         "attendance_last_date": "",
@@ -1090,6 +1096,10 @@ def normalize_player(p: dict, now: int) -> dict:
     p.setdefault("pillage_count", 0)
     if not isinstance(p.get("war_times"), list):
         p["war_times"] = []
+    # [v1.3.1] 주간 영지 초기화 기준 주차 — 기존(v1.3.0) 플레이어에게는 '현재 주차'가 아니라
+    # 마지막 주간 키(없으면 2026-W52)를 채워, 2027-W01 첫 요청 때 영지가 정확히 1회 초기화되게 한다.
+    if not p.get("territory_week_key"):
+        p["territory_week_key"] = str(p.get("week_key") or "2026-W52")
     p.setdefault("week_key", kst_week_key(now))
     p.setdefault("week_score", 0)
     p.setdefault("created_at", now)
@@ -1145,15 +1155,28 @@ def get_or_create_player(db: dict, uid: str, now: int) -> dict:
     return normalize_player(db[uid], now)
 
 
-def refresh_weeks(db: dict, now: int) -> None:
-    """주가 바뀐(KST 월요일 기준) 주군의 주간 3국 점수를 0으로 초기화"""
+def refresh_weeks(db: dict, now: int) -> bool:
+    """주가 바뀐(KST 월요일 기준) 주군의 주간 3국 점수를 0으로 초기화.
+    [v1.3.1] TERRITORY_RESET_START_WEEK(2027-W01, 2027-01-04 월)부터는 그 주에 처음 진입할 때
+    보유 영지(territories)도 함께 초기화한다. 그 전 주차에는 영지를 그대로 보존하고
+    territory_week_key만 현재 주차로 맞춘다. 실제로 하나라도 바뀌면 True 반환(저장 필요 여부)."""
     wk = kst_week_key(now)
+    changed = False
+    territory_reset_on = wk >= TERRITORY_RESET_START_WEEK
     for p in db.values():
         if not isinstance(p, dict):
             continue
         if p.get("week_key") != wk:
             p["week_key"] = wk
             p["week_score"] = 0
+            changed = True
+        twk = p.get("territory_week_key") or "2026-W52"
+        if twk != wk:
+            if territory_reset_on and p.get("territories"):
+                p["territories"] = {}
+            p["territory_week_key"] = wk
+            changed = True
+    return changed
 
 
 def add_week_score(player: dict, key: str, now: int) -> int:
@@ -2554,7 +2577,8 @@ MAP_PAGE_TEMPLATE = """<!DOCTYPE html>
 
   <footer>
     삼국의 서막 · 갱신 시각 {{ updated }} (KST)<br>
-    보급 기본 500만 골드 + 영지 보너스 · 영지 강화 1회 1,000만 골드 고정 (최대 +10강)
+    보급 기본 500만 골드 + 영지 보너스 · 영지 강화 1회 1,000만 골드 고정 (최대 +10강)<br>
+    매주 월요일 00시(KST) 주간 점수·영지 점령 초기화 (첫 영지 초기화: 2027-01-04)
   </footer>
 </div>
 </body>
@@ -2577,7 +2601,8 @@ def world_map():
     now = now_ts()
     with DB_LOCK:
         db = load_db()
-        refresh_weeks(db, now)
+        if refresh_weeks(db, now):
+            save_db(db)  # 주차 전환으로 실제로 바뀐 경우에만 저장 (평시 /지도는 Upstash SET 생략)
         owners = all_territory_owners(db)
         totals = faction_totals(db)
 
@@ -2656,6 +2681,7 @@ def health():
         "time_kst": kst_now(now).strftime("%Y-%m-%d %H:%M:%S"),
         "players": len(db),
         "territories": len(TERRITORIES),
+        "territory_reset_start_week": TERRITORY_RESET_START_WEEK,
         "weapons": len(WEAPONS_T1),
         "scenes": len(SCENE_ASSETS),
         "weapon_lore": lore_total,
@@ -2691,7 +2717,8 @@ def build_tutorial_bubbles() -> list:
         "• 토벌 초급 / 중급 / 상급 — 일 1회 · 패배해도 손실 0 · 골드 + 파괴방지권\n\n"
         "🏰 영지 · 군사 · 전쟁\n"
         "• 모병 — 10명 500만 G · 영지점령 · 영지강화 (위계: 산 < 일반영지 < 궁)\n"
-        "• 약탈 — 일 3회 · 전쟁 — 2일에 3회 (전투력은 전쟁 승패에 일절 반영되지 않으며 일정) · 연습전 · /지도"
+        "• 약탈 — 일 3회 · 전쟁 — 2일에 3회 (전투력은 전쟁 승패에 일절 반영되지 않으며 일정) · 연습전 · /지도\n"
+        "• 주간 초기화 — 매주 월요일 00시(KST) 주간 점수·영지 점령 초기화 (첫 영지 초기화: 2027-01-04)\n"
     )
     part_b = (
         "📌 [2/2] 0원 서브경제 (군량·현철) & 첫 3수\n\n"
@@ -3122,7 +3149,7 @@ def _cmd_territory_list(db, player, now):
             name = ter["name"]
             own = owners.get(name)
             if own:
-                mark = "주군" if own["uid"] == _current_uid.get() else own["name"]
+                mark = "주군" if own["uid"] == _current_uid.get("value") else own["name"]
                 lines.append(f"  • {name} — {mark}[{own['faction']}] +{own['level']}강")
             else:
                 lines.append(
