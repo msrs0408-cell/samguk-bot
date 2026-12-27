@@ -6,7 +6,7 @@
 
 저장소에 올릴 파일:
 `app.py` · `requirements.txt` · `Procfile` · `DEPLOY.md`(이 파일, 안 올려도 됨)
-+ `static/` 폴더(무기 5종×20강 `static/weapons/cheongryong|jangpal|bangcheon|cheolcheok|samcheom/01.jpg~20.jpg`(+`00.jpg`), 영지 15장 `static/territories/*.jpg`)
++ `static/` 폴더(무기 5종×20강 `static/weapons/cheongryong|jangpal|bangcheon|cheolcheok|samcheom/01.jpg~20.jpg`(+`00.jpg`), 영지 15장 `static/territories/*.jpg`, v1.3.0 씬 10장 `static/scenes/*.jpg`)
 
 > `static/` 폴더는 저장소 루트(`app.py` 옆)에 그대로 올라가야 `/img/sword.png` · `/img/territory/<영지>.png`가 실사 이미지를 합성합니다. 폴더가 없으면 자동으로 기존 벡터 이미지로 대체됩니다.
 
@@ -193,6 +193,46 @@ Render 무료 플랜은 재배포·재시작마다 `game_save.json`이 지워집
 - 추가된 플레이어 필드(구버전 세이브에는 자동 기본값): `food` `farm_date` `farm_count` `food_extra_commission_date` `food_extra_commission_used` `food_extra_raid_date` `food_extra_raid_used` `iron` `dragon_stone` `mine_date` `mine_count` `whetstone_bonus`
 - 읽기 전용 명령(`군량`, `대장간`)과 보유량 0 거절 응답은 Upstash SET을 생략합니다.
 - 카카오 오픈빌더에 새 명령 블록을 둘 경우: `둔전` `군량` `군량 병력` `군량 의뢰` `군량 토벌` `군량 환전` `채굴` `대장간` `철강화` `철파방강화` `파방제작` `숫돌` (폴백 블록이 스킬 데이터를 사용하면 모두 동작)
+
+---
+
+## 🎨 v1.3.0 전체 씬 아트워크 · 입문 튜토리얼 개편 (2026-12-27)
+
+은우님 지시 **"필요한 이미지 네가 다 생성해줘 그리고 네가 다 넣어줘"** · **"튜토리얼도 잘 수정해서 넣여줘"** — 10개 명령군에 AI 생성 씬 일러스트를 넣고 `튜토리얼`을 처음부터 새로 썼습니다. **게임 규칙·확률표·판매가·보급·군량/현철 수치·기존 세이브 스키마는 일절 변경 없음.**
+
+### 생성한 씬 아트워크 10장 — `static/scenes/*.jpg` (800×400 JPEG, 2:1)
+| 씬 키 | 파일 | 붙는 명령 |
+| --- | --- | --- |
+| `attendance` | `attendance.jpg` | `출석` |
+| `commission` | `commission.jpg` | `의뢰` · `[의뢰소]` · `의뢰 1~5` |
+| `raid_easy` | `raid_easy.jpg` | `토벌 초급` (황건적 장각 잔당) |
+| `raid_mid` | `raid_mid.jpg` | `토벌 중급` (동탁의 철갑군) |
+| `raid_hard` | `raid_hard.jpg` | `토벌` 메뉴 · `토벌 상급` (여포의 비장군) |
+| `farm` | `farm.jpg` | `둔전` · `군량` · `군량 병력/의뢰/토벌/환전` |
+| `mine` | `mine.jpg` | `채굴` |
+| `forge` | `forge.jpg` | `대장간` · `파방제작` · `숫돌` · `방지권` · `파방` |
+| `war` | `war.jpg` | `전쟁` · `보급` · `약탈` · `모병` |
+| `tutorial` | `tutorial.jpg` | `튜토리얼` · `랭킹` |
+
+- 10장 모두 16:9/2:1 원화를 중앙 크롭해 **정확히 800×400**으로 맞췄고, 파일당 67~88KB(총 약 756KB)라 카카오 `basicCard`(`fixedRatio: True`)에 잘림 없이 빠르게 뜹니다.
+- 새 이미지 라우트: **`GET /img/scene/<name>.jpg`** — `SCENE_ASSETS` 화이트리스트의 10개 키만 `image/jpeg` + `Cache-Control: public, max-age=86400`로 제공하고, 그 외 키·경로 이탈(`../app.py` 등)은 모두 `404`.
+- 응답 방식: 카드 헤더(`basicCard`: 제목 + 200자 이내 설명 + 씬 썸네일)를 **맨 앞**에, 본문 `simpleText`를 **뒤에** 붙여 `outputs ≤ 3`을 지킵니다. `PUBLIC_BASE_URL` 또는 요청 헤더 기반 https 베이스가 없으면 카드 없이 `simpleText`만으로 자동 폴백 → 카카오 **2461 오류 0**.
+- 기존 `static/weapons/`(105장) · `static/territories/`(15장) · `/img/map.png` · `/img/territory/<영지>.png` · `/img/sword.png` · `/지도`는 그대로입니다.
+
+### 🎓 `튜토리얼` 전면 개편
+- `basicCard`: **📜 삼국의 서막 입문 안내** + `tutorial.jpg` — 설명 `검강화·영지 점령·전쟁에 더해` / `골드 없이도 군량·현철로 성장하는 삼국지 RPG!`
+- 말풍선 **[1/2] 기본 성장 · 일일 수급 · 파방** (674자): 보급·검강화·검판매·진급·확률표 / 기본 `파방: 수동 (파방강화)`, 최초 파괴 방어, 파괴방지권, `파방 켬`·`파방 18`·`파방 끔` / 출석·의뢰·토벌 / 모병·영지·약탈·전쟁·/지도
+- 말풍선 **[2/2] 0원 서브경제 (군량·현철) & 첫 3수** (521자): 둔전·군량(영지 보너스·풍년·사용처 4종) / 채굴·대장간(철강화·철파방강화·파방제작·숫돌) / 첫 접속 추천 3수 / 확인 명령
+- 카드 1 + 말풍선 2 = **정확히 outputs 3개**, 각 950자 이내라 잘림·2461 없음. https가 아니면 말풍선 2개만으로 같은 내용을 폴백합니다.
+- `/health` 응답에 `"scenes": 10` 추가.
+
+### 추가 테스트 (`test_app.py` — `TestV13SceneArtwork`)
+- `test_118`: 10개 씬 파일 존재 · JPEG 시그니처 · 800×400 · 200KB 미만 · 총 1.5MB 미만
+- `test_119`: `/img/scene/<key>.jpg` 전부 200 (`image/jpeg`, `max-age=86400`), 잘못된 키·경로 이탈 전부 404
+- `test_120`: 26개 명령(별칭 포함)에서 카드+본문 `outputs ≤ 3`, `description ≤ 200`, `simpleText ≤ 1,000`, https 썸네일 확인
+- `test_121`: https 베이스가 없을 때 basicCard 없이 simpleText만 폴백
+- `test_122`: 읽기 전용 명령(튜토리얼·토벌·군량·대장간·방지권 등)은 Upstash SET 생략 유지
+- `test_123`: 새 튜토리얼 구조(카드 + [1/2]·[2/2] 2개, 각 ≤950자) · 필수 기능 누락 없음 · 옛 표현(`퀴즈`·`업적`·`700만`·`+18`) 미포함 · https 미설정 폴백
 
 ---
 

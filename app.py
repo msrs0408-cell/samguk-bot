@@ -10,7 +10,7 @@
   /health 의 `storage_backend` · `storage_ok` · `storage_loaded` · `storage_error` 로 상태 확인(토큰·URL 비노출).
 - 카카오 스킬 URL: https://<서비스주소>.onrender.com/webhook
 - 웹 지도:       https://<서비스주소>.onrender.com/지도
-- 이미지 서버:   /img/map.png · /img/sword.png · /img/territory/<영지>.png
+- 이미지 서버:   /img/map.png · /img/sword.png · /img/territory/<영지>.png · /img/scene/<씬>.jpg
                 /territory-img/<영지>.svg · /map-banner.svg
 
 [은우님이 직접 확정한 규칙 — 절대 임의로 바꾸지 말 것]
@@ -52,6 +52,10 @@
    - 현철·용린석: '채굴'(하루 3회·0 G · 현철 2~5개 + 산악 영지 보유 시 +1 · 25% 용린석 +1)
      · '대장간' 제작(3종) — 철강화(현철 5개→0 G 강화, '철파방강화'는 파방 보호) / 파방제작(현철 8+용린석 2→파괴방지권 1장) / 숫돌(현철 4→다음 강화 1회 성공률 +3.0%p, 유지 확률에서 차감·파괴 확률 불변)
    - 기존 확률표(ENHANCE_TABLE)·판매가·보급·출석·의뢰·토벌·전쟁·영지 규칙은 일절 변경 없음. 숫돌 없으면 기존과 완전 동일.
+12. [v1.3.0 씬 아트워크·튜토리얼 개편 — 2026-12-27] 은우님 지시 "필요한 이미지 네가 다 생성해줘 그리고 네가 다 넣어줘" · "튜토리얼도 잘 수정해서 넣여줘".
+   - static/scenes/*.jpg 10장(800×400 JPEG) → /img/scene/<name>.jpg (SCENE_ASSETS 화이트리스트, max-age=86400, 그 외 404).
+   - 각 명령 응답은 basicCard(씬 아트워크+짧은 설명 ≤200자) + 본문 simpleText(≤1,000자 × 최대 2개) = outputs ≤ 3. https 베이스 없으면 카드 없이 simpleText 폴백(2461 방지).
+   - '튜토리얼'은 tutorial.jpg 카드 + [1/2]·[2/2] 말풍선 2개(각 950자 이내)로 전면 개편. 게임 규칙·확률·수치·세이브 스키마 변경 없음.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -86,8 +90,65 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
+
+# [v1.3.0] 씬 아트워크 — static/scenes/<file> (800×400 JPEG, 카카오 basicCard 썸네일 2:1)
+SCENE_ASSETS = {
+    "attendance": "attendance.jpg",
+    "commission": "commission.jpg",
+    "raid_easy": "raid_easy.jpg",
+    "raid_mid": "raid_mid.jpg",
+    "raid_hard": "raid_hard.jpg",
+    "farm": "farm.jpg",
+    "mine": "mine.jpg",
+    "forge": "forge.jpg",
+    "war": "war.jpg",
+    "tutorial": "tutorial.jpg",
+}
+SCENE_CARDS = {
+    "attendance": {
+        "title": "📅 일일 출석 — 군자금 하사",
+        "description": "황금빛 아침 햇살이 비치는 궁궐 정원 — 주군께 오늘의 출석 보상을 하사합니다.",
+    },
+    "commission": {
+        "title": "📜 [의뢰소] — 천하 의뢰 게시판",
+        "description": "저녁노을 물든 성시의 게시판에 새 의뢰서가 걸렸습니다. 출정 병력을 확인하고 수주하십시오.",
+    },
+    "raid_easy": {
+        "title": "🏹 토벌 초급 — 황건적 장각 잔당",
+        "description": "노란 수건을 두른 반군이 횃불을 들고 언덕을 오릅니다. 승리하면 파괴방지권을 노리십시오.",
+    },
+    "raid_mid": {
+        "title": "🏹 토벌 중급 — 동탁의 철갑군",
+        "description": "불타는 성문에서 흑철 기병이 쏟아져 나옵니다. 승리 시 파괴방지권 1장이 확정 지급됩니다.",
+    },
+    "raid_hard": {
+        "title": "🏹 토벌 상급 — 여포의 비장군",
+        "description": "붉은 천둥폭풍 아래 적토마와 방천화극의 여포 — 최대 2장의 파괴방지권이 걸려 있습니다.",
+    },
+    "farm": {
+        "title": "🌾 둔전 — 군량 수확",
+        "description": "아침 햇살 아래 황금빛 벼 이삭이 물결칩니다. 군량으로 병력을 모으고 의뢰·토벌 한도를 늘리십시오.",
+    },
+    "mine": {
+        "title": "⛏️ 채굴 — 산악 광산",
+        "description": "등불이 밝힌 깊은 갱도, 푸른 용린석과 금빛 광맥이 반짝입니다. 현철과 용린석을 캐내십시오.",
+    },
+    "forge": {
+        "title": "⚒️ 대장간 — 현철 · 용린석",
+        "description": "용광로 불빛 아래 벼려지는 창날 — 철강화·파방제작·숫돌로 신물을 단련하십시오.",
+    },
+    "war": {
+        "title": "⚔️ 천하 전쟁 — 총력전",
+        "description": "불화살이 쏟아지는 황혼의 평원 — 전쟁·보급·약탈·모병의 군령이 펼쳐집니다.",
+    },
+    "tutorial": {
+        "title": "📜 삼국의 서막 입문 안내",
+        "description": "검강화·영지 점령·전쟁에 더해\n골드 없이도 군량·현철로 성장하는 삼국지 RPG!",
+    },
+}
+RAID_TIER_SCENES = {"초급": "raid_easy", "중급": "raid_mid", "상급": "raid_hard"}
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
 # 기본 한국어 폰트 후보 (Render/Linux/Colab/macOS/Windows 공통 탐색)
@@ -1520,13 +1581,39 @@ def _skill_response(outputs: list, quick_replies=None):
     return jsonify({"version": "2.0", "template": template})
 
 
-def kakao_text(text, quick_replies=None):
-    """text: 문자열 또는 문자열 리스트(말풍선 최대 3개, 각 1,000자 이내)"""
+def kakao_text(text, quick_replies=None, scene=None):
+    """text: 문자열 또는 문자열 리스트(말풍선 최대 3개, 각 1,000자 이내)
+    [v1.3.0] scene 키를 주면 basicCard(씬 아트워크 800×400)를 맨 앞에 두고 본문 simpleText(최대 2개)를 뒤에 붙인다.
+      → 카드 제목·짧은 설명(≤200자) + 본문 전문(≤1,000자 × 2) = outputs ≤ 3, 본문 잘림·카카오 2461 없음.
+      → https 베이스 URL이 없거나 알 수 없는 씬 키면 카드 없이 simpleText만(최대 3개)으로 안전 폴백."""
     if isinstance(text, (list, tuple)):
-        outputs = [{"simpleText": {"text": _clip(t, 1000)}} for t in text if t][:3]
+        texts = [t for t in text if t]
     else:
-        outputs = [{"simpleText": {"text": _clip(text, 1000)}}]
+        texts = [text] if text else []
+    if scene:
+        img = scene_image_url(scene)
+        if img:
+            meta = SCENE_CARDS.get(scene, {})
+            title = meta.get("title", "삼국의 서막")
+            desc = meta.get("description", "")
+            outputs = [{"basicCard": {
+                "title": _clip(title, 50),
+                "description": _clip(desc, 200),
+                "thumbnail": {"imageUrl": img, "fixedRatio": True},
+            }}]
+            outputs.extend({"simpleText": {"text": _clip(t, 1000)}} for t in texts[:2])
+            return _skill_response(outputs, quick_replies)
+    outputs = [{"simpleText": {"text": _clip(t, 1000)}} for t in texts][:3]
+    if not outputs:
+        outputs = [{"simpleText": {"text": "응답을 불러왔습니다."}}]
     return _skill_response(outputs, quick_replies)
+
+
+def scene_reply(scene: str):
+    """핸들러 안에서 kakao_text 대용으로 쓰는 씬 카드 응답 헬퍼"""
+    def _reply(text, quick_replies=None):
+        return kakao_text(text, quick_replies, scene=scene)
+    return _reply
 
 
 def kakao_card(title, description="", image_url="", intro_text="", buttons=None, quick_replies=None):
@@ -1607,6 +1694,16 @@ def get_territory_image_url(name: str, level: int = 1) -> str:
     if not base:
         return ""
     return f"{base}/img/territory/{urllib.parse.quote(name)}.png?lv={int(level)}"
+
+
+def scene_image_url(name: str) -> str:
+    """[v1.3.0] 씬 이미지 URL — 알려진 SCENE_ASSETS 키이고 base 가 https:// 일 때만 반환(아니면 "" → 2461 방지)."""
+    if name not in SCENE_ASSETS:
+        return ""
+    base = get_base_url()
+    if not base.startswith("https://"):
+        return ""
+    return f"{base}/img/scene/{name}.jpg"
 
 
 # ── 폰트 탐색 (한글 폰트 없으면 로마자 라벨로 안전 폴백 → 네모박스 방지) ──
@@ -1725,6 +1822,7 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
 WEAPON_IMG_DIR = os.path.join(STATIC_DIR, "weapons")
 TERRITORY_IMG_DIR = os.path.join(STATIC_DIR, "territories")
+SCENE_IMG_DIR = os.path.join(STATIC_DIR, "scenes")
 
 WEAPON_IMAGE_KEYS = {
     "청룡언월도": "cheongryong", "장팔사모": "jangpal", "방천화극": "bangcheon",
@@ -2319,6 +2417,20 @@ def img_territory(ter_name):
     return send_file(render_territory_png(ter_name, lv), mimetype="image/png", max_age=60)
 
 
+@app.route("/img/scene/<name>.jpg", methods=["GET"])
+def img_scene(name):
+    """[v1.3.0] 씬 아트워크 800×400 JPEG — SCENE_ASSETS 화이트리스트만 허용(경로 이탈 불가), 하루 캐시."""
+    filename = SCENE_ASSETS.get(name)
+    if not filename:
+        return Response("존재하지 않는 씬 이미지입니다.", status=404, mimetype="text/plain; charset=utf-8")
+    path = os.path.join(SCENE_IMG_DIR, filename)
+    if not os.path.isfile(path):
+        return Response("씬 이미지 파일이 없습니다.", status=404, mimetype="text/plain; charset=utf-8")
+    resp = send_file(path, mimetype="image/jpeg", conditional=True, max_age=86400)
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
 def _fallback_svg(title: str, subtitle: str) -> str:
     t = html_lib.escape(title)
     s = html_lib.escape(subtitle)
@@ -2545,6 +2657,7 @@ def health():
         "players": len(db),
         "territories": len(TERRITORIES),
         "weapons": len(WEAPONS_T1),
+        "scenes": len(SCENE_ASSETS),
         "weapon_lore": lore_total,
         "supply_routes": len(SUPPLY_ROUTES),
         "supply_routes_connected": supply_routes_connected(),
@@ -2559,51 +2672,41 @@ def health():
 # 8. 명령어 처리 (모두 충복 '주군' 어조)
 # ──────────────────────────────────────────────────────────────────────────────
 def build_tutorial_bubbles() -> list:
-    b1 = (
-        "⚔️ [삼국의 서막 — 어전 군사 브리핑]\n\n"
-        "주군, 대업의 첫걸음을 내디딜 때가 왔습니다. 소신이 천하를 호령하는 요체를 간명히 아뢰옵니다.\n\n"
-        "1️⃣ 군자금 확보 — '보급' · '약탈' · '보급로' · '출석' · '의뢰' · '토벌' · '둔전' · '채굴'\n"
-        "• '보급'을 명하시면 기본 500만 골드에 영지 공물이 더해져 즉시 군자금이 오릅니다. (하루 3회, KST 자정 초기화)\n"
-        "• '약탈'은 삼국지 보급로를 노려 하루 3회까지 가능합니다. '약탈 3'·'약탈 형주'로 지정하십시오.\n"
-        "• '보급로'로 20개 노선의 목록과 노획액을 살피십시오.\n"
-        "• '출석' 하루 1회 — 1일차 1,000만 → 7일차 이상 3,000만 골드, 7일마다 +5,000만 골드!\n"
-        "• '의뢰' [의뢰소] 하루 총 3회(각 의뢰 1회) — 5종 의뢰(900만~4,500만) + 영지 1곳당 +10% (최대 +100%), 출정 병력 필요·병력 소모 없음\n"
-        "• '토벌' 하루 1회 — 초급/중급/상급 보스, 승리 시 골드 + 파괴방지권. 패배해도 무기·영지 피해 없음\n\n"
-        "2️⃣ 신물 단련 — '검강화' · '파방강화' · '검판매' · '진급' · '방지권'\n"
-        "• '검강화' 비용은 최대 400만 골드. 경지가 높을수록 성공률이 줄어들어(+0→+1 100% ~ +19→+20 5%), 실패 시 단계 하락 없이 '유지' 또는 '파괴'뿐입니다.\n"
-        "• 파괴되면 +0강으로 초기화되나, 2티어 신병기는 1티어로 강등되지 않고 2티어 +0강을 유지합니다.\n"
-        "• '최초 파괴 방어' 1회와 '파괴방지권'(토벌 보상)이 있습니다. 기본은 '파방: 수동 (파방강화)' — 일반 '검강화'에서는 자동 소모되지 않습니다.\n"
-        "• '파방강화'를 명하시면 '파괴' 시 최초 파괴 방어 → 파괴방지권 1장 순으로 소모해 단계를 지킵니다.\n"
-        "• 자동 보호: '파방 켬'·'파방 18'·'방지권 10/15/18/19' / 해제: '파방 끔'\n"
-        "• +20강 달성 시 '검판매'로 2억 골드를 챙기시거나 '진급'으로 2티어 신병기를 여십시오."
+    """[v1.3.0] 입문 튜토리얼 본문 2개(각 950자 이내) — tutorial.jpg basicCard 와 함께 outputs 3개를 이룬다.
+    [1/2] 기본 성장 · 일일 수급 · 파방 / [2/2] 0원 서브경제(군량·현철) & 첫 3수."""
+    part_a = (
+        "주군, 이 안내만 읽으면 바로 출진하실 수 있습니다.\n\n"
+        "📌 [1/2] 기본 성장 · 일일 수급 · 파방\n\n"
+        "⚔️ 기본 성장 (골드)\n"
+        "• 보급 — 기본 500만 골드 + 영지 공물, 일 3회\n"
+        "• 검강화 — 최대 +20강, 실패 시 유지 또는 파괴(+0 초기화 · 2티어는 유지)\n"
+        "• 검판매 — 20강 2억 골드 · 진급 — 2티어 신병기 · 확률표 — 확률·비용 확인\n\n"
+        "🛡️ 파방 — 기본 '파방: 수동 (파방강화)'\n"
+        "• 최초 파괴 방어 1회 + 토벌·파방제작으로 얻는 파괴방지권\n"
+        "• '파방강화' — 파괴 판정 때만 1회 소모해 단계 보호 (성공·유지 시 미소모)\n"
+        "• 자동 보호 설정: '파방 켬' · '파방 18' · '파방 10/15/19' / 해제: '파방 끔'\n\n"
+        "📅 일일 골드 수급\n"
+        "• 출석 — 일 1회 · 1,000만~3,000만 G (7일 연속 +5,000만)\n"
+        "• 의뢰 · [의뢰소] → 의뢰 1~5 — 각 1회, 일 3회 · 900만~4,500만 G · 병력 손실 0\n"
+        "• 토벌 초급 / 중급 / 상급 — 일 1회 · 패배해도 손실 0 · 골드 + 파괴방지권\n\n"
+        "🏰 영지 · 군사 · 전쟁\n"
+        "• 모병 — 10명 500만 G · 영지점령 · 영지강화 (위계: 산 < 일반영지 < 궁)\n"
+        "• 약탈 — 일 3회 · 전쟁 — 2일에 3회 (전투력은 전쟁 승패에 일절 반영되지 않으며 일정) · 연습전 · /지도"
     )
-    b2 = (
-        "3️⃣ 천하 공략 — '영지목록' · '영지점령' · '영지강화' · '/지도'\n"
-        "• 영지 위계는 산 < 일반영지 < 궁 (총 15곳). '영지점령 [영지명]'으로 무주지를 차지하며, 등급별 비용과 최소 병력이 필요합니다.\n"
-        "   (산 1,000만·20명 / 일반영지 3,000만·40명 / 궁 8,000만·100명)\n"
-        "• '영지강화 [영지명]'은 1회 1,000만 골드 고정 · 최대 +10강.\n"
-        "• '/지도'를 부르시면 15대 거점과 위·촉·오 세 세력의 현황을 한눈에 보실 수 있습니다.\n\n"
-        "4️⃣ 군사 양성 — '모병'\n"
-        "• '모병'은 10명에 500만 골드. '모병 30'처럼 10명 단위로 원하는 만큼 뽑으실 수 있습니다.\n\n"
-        "5️⃣ 유저 간 전쟁 — '전쟁' · '연습전'\n"
-        "• '전쟁'으로 상대 주군을 지정하시면 2일에 3회(48시간 창)까지 출전합니다.\n"
-        "• 승리 시 상대 영지(또는 무주지) 획득 + 1억 골드 / 패배 시 보유 영지 1개 상실 + 보유 검 파괴.\n"
-        "• 전투력은 전쟁 승패에 일절 반영되지 않으며 언제나 일정합니다. 상대가 없을 때는 '연습전'으로 손을 풀어 보십시오."
+    part_b = (
+        "📌 [2/2] 0원 서브경제 (군량·현철) & 첫 3수\n\n"
+        "🌾 둔전 → 군량 (일 3회 · 0원)\n"
+        "• 둔전: 기본 30~60석 + 영지 보너스 (곡창 형주·익주·강하 +15 · 궁 +12 · 평야 +10 · 산 +3 · 상한 100석), 15% 풍년 ×1.5\n"
+        "• 군량 사용처: 군량 병력 (50석→+10명) · 군량 의뢰 (60석→의뢰 +1회, 일 2) · 군량 토벌 (100석→토벌 +1회, 일 1) · 군량 환전 (40석→1,000만 G)\n\n"
+        "⚒️ 채굴 → 대장간 (일 3회 · 0원)\n"
+        "• 채굴: 현철 2~5개 (산 보유 시 +1) + 25% 확률 용린석 +1\n"
+        "• 철강화 (현철 5→0원 강화) · 철파방강화 (파방 보호 강화)\n"
+        "• 파방제작 (현철 8 + 용린석 2→방지권 1장) · 숫돌 (현철 4→다음 강화 +3.0%p, 파괴율 불변)\n\n"
+        "🚀 첫 접속 추천 3수\n"
+        "1) 출석 → 2) 모병 → 3) 의뢰 1~5 (무료 둔전·채굴도 챙기십시오!)\n\n"
+        "📋 확인 명령: 내정보 · 랭킹 · 미션 · 보급로 · 영지목록 · 확률표 · /지도"
     )
-    b3 = (
-        "6️⃣ 3국 미션 — '미션' · '랭킹' · '확률표'\n"
-        "• 영지 강화 +10점 / 약탈 성공 +15점 / 20강 검 달성 +50점 / 전쟁 승리 +100점.\n"
-        "• '확률표'로 강화 확률·비용·판매가를, '랭킹'으로 천하 호걸의 순위를 확인하십시오.\n\n"
-        "7️⃣ 군량 · 현철 — '둔전' · '군량' · '채굴' · '대장간'\n"
-        "• '둔전' 하루 3회·0 G — 군량 30~60석 + 영지 보너스(곡창 형주·익주·강하 +15 / 궁 +12 / 평야 +10 / 산 +3, 최대 +100석), 15% 풍년 ×1.5\n"
-        "• '군량' 사용처: 군량 병력(50석→+10명) · 군량 의뢰(60석→의뢰 +1회, 하루 2회까지) · 군량 토벌(100석→토벌 +1회, 하루 1회까지) · 군량 환전(40석→1,000만 G)\n"
-        "• '채굴' 하루 3회·0 G — 현철 2~5개(산악 영지 +1) · 25% 용린석 +1. '대장간': '철강화'(현철 5개·0 G) · '파방제작'(현철 8+용린석 2→방지권 1장) · '숫돌'(현철 4→다음 강화 +3.0%p)\n\n"
-        "📜 군령 일람\n"
-        "튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 둔전 · 군량 · 채굴 · 대장간 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도\n\n"
-        "명만 내리시옵소서, 주군! 첫 출진으로 '보급'이나 '출석'을 명하시겠습니까?"
-    )
-    return [b1, b2, b3]
-
+    return [part_a, part_b]
 
 def _weapon_name(player: dict) -> str:
     return player.get("weapon") or WEAPONS_T1[0]
@@ -2619,7 +2722,7 @@ def _weapon_lore(player: dict, level: int) -> str:
 
 
 def _cmd_tutorial(player, now):
-    return kakao_text(build_tutorial_bubbles(), default_quick_replies())
+    return kakao_text(build_tutorial_bubbles(), default_quick_replies(), scene="tutorial")
 
 
 def _cmd_info(db, player, now):
@@ -2977,6 +3080,7 @@ def _cmd_promote(db, player, now):
 
 def _cmd_draft(db, player, now, arg: str):
     arg = (arg or "").strip()
+    reply = scene_reply("war")
     if not arg:
         count = TROOP_BATCH
     else:
@@ -2985,20 +3089,20 @@ def _cmd_draft(db, player, now, arg: str):
         except Exception:
             count = -1
     if count <= 0 or count % TROOP_BATCH != 0:
-        return kakao_text(
+        return reply(
             f"주군, 모병은 {TROOP_BATCH}명 단위로 명하십시오. (예: '모병' = {TROOP_BATCH}명, '모병 30' = 30명)\n"
             f"· 비용: {TROOP_BATCH}명당 {fmt_gold_full(TROOP_BATCH_COST)}",
             default_quick_replies(),
         )
     cost = count // TROOP_BATCH * TROOP_BATCH_COST
     if player["gold"] < cost:
-        return kakao_text(
+        return reply(
             f"💸 모병 자금이 부족합니다.\n· 필요 비용: {fmt_gold_full(cost)} ({count}명)\n· 보유 자금: {fmt_gold_full(player['gold'])}",
             default_quick_replies(),
         )
     player["gold"] -= cost
     player["troops"] = int(player.get("troops", 0)) + count
-    return kakao_text(
+    return reply(
         f"🛡️ 모병 완료! 군사 {count:,}명을 모았습니다.\n"
         f"• 소모 자금: {fmt_gold_full(cost)} ({TROOP_BATCH}명당 {fmt_gold(TROOP_BATCH_COST)})\n"
         f"• 보유 병력: {player['troops']:,}명\n"
@@ -3177,11 +3281,12 @@ def _cmd_upgrade(db, player, now, target_name: str):
 
 def _cmd_supply(db, player, now):
     today = kst_date_str(now)
+    reply = scene_reply("war")
     if player.get("supply_date") != today:
         player["supply_date"] = today
         player["supply_count"] = 0
     if int(player.get("supply_count", 0)) >= DAILY_SUPPLY_LIMIT:
-        return kakao_text(
+        return reply(
             f"⏳ 주군, 오늘의 보급 {DAILY_SUPPLY_LIMIT}회를 모두 마쳤습니다. 자정(KST)에 새 보급 마차가 출발합니다.\n"
             f"• 보유 자금: {fmt_gold_full(player['gold'])}",
             default_quick_replies(),
@@ -3191,7 +3296,7 @@ def _cmd_supply(db, player, now):
     player["gold"] += gained
     player["supply_count"] = int(player.get("supply_count", 0)) + 1
     left = DAILY_SUPPLY_LIMIT - player["supply_count"]
-    return kakao_text(
+    return reply(
         f"📦 군량·군자금 보급 완료!\n"
         f"• 획득 자금: +{fmt_gold_full(gained)}\n"
         f"   └ 기본 {fmt_gold(SUPPLY_BASE_GOLD)} + 영지 보너스 {fmt_gold(bonus)}\n"
@@ -3225,18 +3330,19 @@ def _resolve_pillage_route(arg: str):
 
 def _cmd_pillage(db, player, now, arg: str):
     today = kst_date_str(now)
+    reply = scene_reply("war")
     if player.get("pillage_date") != today:
         player["pillage_date"] = today
         player["pillage_count"] = 0
     if int(player.get("pillage_count", 0)) >= DAILY_PILLAGE_LIMIT:
-        return kakao_text(
+        return reply(
             f"⏳ 주군, 오늘의 약탈 {DAILY_PILLAGE_LIMIT}회를 모두 치렀습니다. 자정(KST)에 기마대가 돌아옵니다.\n"
             f"• 보유 자금: {fmt_gold_full(player['gold'])}",
             default_quick_replies(),
         )
     route = _resolve_pillage_route(arg)
     if route is None:
-        return kakao_text(
+        return reply(
             f"❌ '{arg}'에 해당하는 보급로를 찾지 못했습니다.\n"
             f"1~{len(SUPPLY_ROUTES)}번 노선 번호나 영지 이름을 쓰십시오. (예: 약탈 3 / 약탈 형주 / '보급로'로 목록 확인)",
             [qr("보급로"), qr("약탈"), qr("내정보")],
@@ -3250,7 +3356,7 @@ def _cmd_pillage(db, player, now, arg: str):
     if roll < PILLAGE_SUCCESS_RATE:
         player["gold"] += value
         add_week_score(player, "pillage", now)
-        return kakao_text(
+        return reply(
             f"🐎 [{route_label(route)}] 보급로 약탈 성공!\n"
             f"• 노획 자금: +{fmt_gold_full(value)}\n"
             f"• 오늘 약탈: {used}/{DAILY_PILLAGE_LIMIT}회 (남은 {left}회)\n"
@@ -3260,7 +3366,7 @@ def _cmd_pillage(db, player, now, arg: str):
         )
     penalty = min(int(player["gold"]), PILLAGE_FAIL_PENALTY)
     player["gold"] -= penalty
-    return kakao_text(
+    return reply(
         f"🛡️ [{route_label(route)}] 약탈 실패 — 수비대에 발각되어 후퇴했습니다.\n"
         f"• 배상금: -{fmt_gold_full(penalty)}\n"
         f"• 오늘 약탈: {used}/{DAILY_PILLAGE_LIMIT}회 (남은 {left}회)\n"
@@ -3281,6 +3387,7 @@ def _opponent_lines(db, uid):
 
 def _cmd_war(db, player, uid, now, args: list):
     """args: [] → 대상 목록 / ['연습'] 또는 연습전 → 연습전 / [상대이름] 또는 [상대이름, 영지명]"""
+    reply = scene_reply("war")
     remaining, next_ts = war_remaining(player, now)
     label_wait = ""
     if remaining == 0 and next_ts:
@@ -3312,7 +3419,7 @@ def _cmd_war(db, player, uid, now, args: list):
         else:
             lines.append("아직 이 땅에 다른 주군이 없습니다. (다른 유저가 들어오면 '전쟁 [이름]'으로 출전하실 수 있습니다.)")
             lines.append("상대 없이 손을 풀고 싶으시면 '연습전'을 명하십시오 — 보상·페널티·출전 횟수 차감이 없는 가상 훈련입니다.")
-        return kakao_text("\n".join(lines), [qr("전쟁"), qr("연습전"), qr("내정보"), qr("랭킹"), qr("보급")])
+        return reply("\n".join(lines), [qr("전쟁"), qr("연습전"), qr("내정보"), qr("랭킹"), qr("보급")])
 
     # 상대 찾기
     target_name = args[0].strip()
@@ -3325,16 +3432,16 @@ def _cmd_war(db, player, uid, now, args: list):
             found = cands[0]
         elif len(cands) > 1:
             names = ", ".join(op.get("name", "") for _u, op in cands[:8])
-            return kakao_text(f"주군, 같은 이름을 가진 주군이 여럿입니다: {names}\n정확한 이름을 적어 주십시오.", default_quick_replies())
+            return reply(f"주군, 같은 이름을 가진 주군이 여럿입니다: {names}\n정확한 이름을 적어 주십시오.", default_quick_replies())
     if found is None:
-        return kakao_text(
+        return reply(
             f"❌ '{target_name}'이라는 주군을 찾지 못했습니다.\n'전쟁'을 입력하시면 출전 가능한 주군 목록을 보여 드리겠습니다.",
             [qr("전쟁"), qr("내정보"), qr("랭킹")],
         )
 
     opp_uid, opp = found
     if remaining <= 0:
-        return kakao_text(
+        return reply(
             f"⏳ 주군, 전쟁 출전 기회(2일에 3회)를 모두 쓰셨습니다. 다음 기회까지 {label_wait} 남았습니다.\n"
             f"그 사이 '연습전'으로 손을 풀어 보십시오 (연습전은 횟수를 차감하지 않습니다).",
             [qr("연습전"), qr("내정보"), qr("보급")],
@@ -3349,7 +3456,7 @@ def _cmd_war(db, player, uid, now, args: list):
         elif requested_ter in TERRITORY_MAP and requested_ter not in all_territory_owners(db):
             target_ter = requested_ter
         else:
-            return kakao_text(
+            return reply(
                 f"❌ {opp.get('name')} 주군은 '{requested_ter}' 영지를 갖고 있지 않습니다.\n"
                 f"보유 영지: {', '.join(opp_ters.keys()) if opp_ters else '없음'}",
                 default_quick_replies(),
@@ -3508,8 +3615,9 @@ def _cmd_rates(db, player, now):
 
 def _cmd_ranking(db, player, now):
     rows = [(uid, p) for uid, p in db.items() if isinstance(p, dict)]
+    reply = scene_reply("tutorial")
     if not rows:
-        return kakao_text("🏆 아직 천하에 주군이 없습니다.", default_quick_replies())
+        return reply("🏆 아직 천하에 주군이 없습니다.", default_quick_replies())
     rows.sort(key=lambda r: (-calc_power(r[1]), -int(r[1].get("gold", 0)), str(r[1].get("name", ""))))
     lines = ["🏆 [삼국의 서막 — 천하 랭킹]", ""]
     for i, (_uid, p) in enumerate(rows[:10], 1):
@@ -3519,7 +3627,7 @@ def _cmd_ranking(db, player, now):
         )
     lines.append("")
     lines.append(f"(총 {len(rows)}명의 주군 · 전투력은 병력·무기·영지 강화로만 정해지며 늘 일정합니다)")
-    return kakao_text("\n".join(lines), [qr("내정보"), qr("미션"), qr("/지도")])
+    return reply("\n".join(lines), [qr("내정보"), qr("미션"), qr("/지도")])
 
 
 def _cmd_map(db, player, now):
@@ -3541,11 +3649,12 @@ def _cmd_map(db, player, now):
 # ── v1.1.0 수급처 확장 명령 (출석 · 의뢰/순찰 · 토벌 · 방지권) ──
 def _cmd_attendance(db, player, now):
     """출석 — 하루 1회 (KST 자정 리셋). 연속 출석일수에 따라 1,000만~3,000만, 7일마다 +5,000만."""
+    reply = scene_reply("attendance")
     today = today_kst(now)
     if player.get("attendance_last_date") == today:
         streak = int(player.get("attendance_streak", 0) or 0)
         total_days = int(player.get("attendance_total", 0) or 0)
-        return kakao_text(
+        return reply(
             "📅 주군, 오늘의 출석은 이미 마치셨습니다.\n"
             f"• 연속 출석: {streak}일차 · 누적 출석: {total_days}일\n"
             f"• 보유 자금: {fmt_gold_full(player['gold'])}\n"
@@ -3576,7 +3685,7 @@ def _cmd_attendance(db, player, now):
         f"• 내일({nxt_streak}일차) 보상: {nxt_txt}",
         f"• 하루 1회 · KST 자정 초기화 · {ATTENDANCE_MILESTONE_EVERY}일마다 +{fmt_gold(ATTENDANCE_MILESTONE_BONUS)} 보너스!",
     ]
-    return kakao_text("\n".join(lines), [qr("의뢰"), qr("토벌"), qr("방지권"), qr("내정보"), qr("보급")])
+    return reply("\n".join(lines), [qr("의뢰"), qr("토벌"), qr("방지권"), qr("내정보"), qr("보급")])
 
 
 def _commission_day_state(player, now):
@@ -3596,6 +3705,7 @@ def _commission_day_state(player, now):
 def _cmd_patrol(db, player, now, arg: str = ""):
     """[의뢰소] 게시판 · 의뢰 수주 — 하루 총 3회 · 각 의뢰 하루 1회.
     성공: 보상 + 영지 1곳당 +10%(최대 +100%) / 실패: 위로금(20%, 최소 200만) · 병력·무기·영지 피해 없음."""
+    reply = scene_reply("commission")
     arg_raw = (arg or "").strip()
     today = today_kst(now)
     used, done_ids = _commission_day_state(player, now)
@@ -3642,12 +3752,12 @@ def _cmd_patrol(db, player, now, arg: str = ""):
         if troops < max(c["troops"] for c in COMMISSIONS):
             qrs.append(qr("모병"))
         qrs.extend([qr("의뢰소"), qr("출석"), qr("토벌")])
-        return kakao_text("\n".join(lines), qrs[:10])
+        return reply("\n".join(lines), qrs[:10])
 
     # ── 의뢰 수주 (의뢰 1 ~ 의뢰 5) ──
     a = arg_raw.replace(" ", "").replace("#", "")
     if not (a.isdigit() and int(a) in COMMISSION_MAP):
-        return kakao_text(
+        return reply(
             f"❌ '{arg_raw}'은(는) 없는 의뢰 번호입니다. [의뢰소]의 1~5번 중에서 골라 주십시오. (예: '의뢰 3')",
             [qr(f"의뢰 {c['id']}") for c in COMMISSIONS] + [qr("의뢰소")],
         )
@@ -3655,7 +3765,7 @@ def _cmd_patrol(db, player, now, arg: str = ""):
     c = COMMISSION_MAP[cid]
 
     if cid in done_ids:
-        return kakao_text(
+        return reply(
             f"⏳ 주군, [{cid}] {c['name']} 의뢰는 오늘 이미 완료하셨습니다. 다른 의뢰를 선택하시거나 자정(KST)에 다시 오십시오.\n"
             f"• 오늘 의뢰: {used}/{limit}회 (남은 {max(0, limit - used)}회)",
             [qr(f"의뢰 {x['id']}") for x in COMMISSIONS if x["id"] not in done_ids][:5] + [qr("의뢰소"), qr("모병")],
@@ -3664,13 +3774,13 @@ def _cmd_patrol(db, player, now, arg: str = ""):
         extra_note = ""
         if extra_comm < FOOD_COMMISSION_EXTRA_MAX:
             extra_note = f"\n• '군량 의뢰'({FOOD_COMMISSION_COST}석)로 오늘 의뢰를 1회 더 늘릴 수 있습니다. (최대 {FOOD_COMMISSION_EXTRA_MAX}회 추가)"
-        return kakao_text(
+        return reply(
             f"⏳ 주군, 오늘의 의뢰 {limit}회를 모두 마치셨습니다. 자정(KST)에 새 의뢰가 걸립니다.{extra_note}\n"
             f"• 보유 병력: {troops:,}명 · 보유 자금: {fmt_gold_full(player['gold'])}",
             [qr("출석"), qr("토벌"), qr("방지권"), qr("내정보"), qr("보급")],
         )
     if troops < c["troops"]:
-        return kakao_text(
+        return reply(
             f"🛡️ [{cid}] {c['name']} 의뢰 — 병력이 부족합니다.\n"
             f"• 출정인원: {c['troops']}명 (현재 {troops:,}명)\n"
             f"• '모병'은 10명당 500만 골드이며, 병력은 의뢰에 소모되지 않습니다.\n"
@@ -3709,7 +3819,7 @@ def _cmd_patrol(db, player, now, arg: str = ""):
             f"• 오늘 의뢰: {player['patrol_count']}/{limit}회 (남은 {remaining}회 · KST 자정 초기화)",
             f"• 보유 자금: {fmt_gold_full(player['gold'])}",
         ]
-        return kakao_text("\n".join(lines), [qr("의뢰소"), qr("출석"), qr("토벌"), qr("방지권"), qr("내정보")])
+        return reply("\n".join(lines), [qr("의뢰소"), qr("출석"), qr("토벌"), qr("방지권"), qr("내정보")])
 
     consolation = commission_consolation(c["reward"])
     player["gold"] += consolation
@@ -3722,11 +3832,12 @@ def _cmd_patrol(db, player, now, arg: str = ""):
         f"• 오늘 의뢰: {player['patrol_count']}/{limit}회 (남은 {remaining}회 · KST 자정 초기화)",
         f"• 보유 자금: {fmt_gold_full(player['gold'])}",
     ]
-    return kakao_text("\n".join(lines), [qr("의뢰소"), qr("출석"), qr("토벌"), qr("방지권"), qr("내정보")])
+    return reply("\n".join(lines), [qr("의뢰소"), qr("출석"), qr("토벌"), qr("방지권"), qr("내정보")])
 
 
-def _raid_done_text(player, now=None):
+def _raid_done_text(player, now=None, scene: str = "raid_hard"):
     tickets = int(player.get("protect_tickets", 0) or 0)
+    reply = scene_reply(scene)
     shield_txt = "보유" if player.get("first_destroy_shield", True) else "사용 완료"
     extra_note = ""
     if now is not None:
@@ -3736,7 +3847,7 @@ def _raid_done_text(player, now=None):
                 f"\n• '군량 토벌'({FOOD_RAID_COST}석)로 오늘 토벌을 1회 더 늘릴 수 있습니다. "
                 f"(하루 최대 {FOOD_RAID_EXTRA_MAX}회 추가)"
             )
-    return kakao_text(
+    return reply(
         "⏳ 주군, 오늘의 토벌은 이미 마치셨습니다. 내일 자정(KST)에 새 토벌군이 출정합니다.\n"
         f"• 보유 파괴방지권: {tickets}장 · 최초 파괴 방어: {shield_txt}\n"
         f"• 보유 자금: {fmt_gold_full(player['gold'])}{extra_note}",
@@ -3746,11 +3857,12 @@ def _raid_done_text(player, now=None):
 
 def _cmd_raid_menu(db, player, now):
     """토벌 메뉴 — 3개 보스의 내 승률·보상·보유 파괴방지권 안내."""
+    reply = scene_reply("raid_hard")
     today = today_kst(now)
     raid_limit = raid_daily_limit(player, now)  # v1.2.0: 기본 1회 + '군량 토벌' 추가분(최대 1회)
     extra_raid = raid_limit - DAILY_RAID_LIMIT
     if player.get("raid_date") == today and int(player.get("raid_count", 0) or 0) >= raid_limit:
-        return _raid_done_text(player, now)
+        return _raid_done_text(player, now, scene="raid_hard")
     power = calc_power(player)
     tickets = int(player.get("protect_tickets", 0) or 0)
     pity = int(player.get("raid_pity", 0) or 0)
@@ -3777,7 +3889,7 @@ def _cmd_raid_menu(db, player, now):
     lines.append(f"명령: '토벌 초급' · '토벌 중급' · '토벌 상급' — 하루 {raid_limit}회만 도전할 수 있습니다.")
     if extra_raid < FOOD_RAID_EXTRA_MAX:
         lines.append(f"• 한도 추가: '군량 토벌'({FOOD_RAID_COST}석)로 오늘 토벌 {FOOD_RAID_EXTRA_MAX}회를 더 늘릴 수 있습니다.")
-    return kakao_text(
+    return reply(
         "\n".join(lines),
         [qr("토벌 초급"), qr("토벌 중급"), qr("토벌 상급"), qr("방지권"), qr("검강화"), qr("내정보")],
     )
@@ -3785,8 +3897,10 @@ def _cmd_raid_menu(db, player, now):
 
 def _cmd_raid(db, player, now, tier: str):
     """토벌 도전 — 하루 1회(+군량 토벌 최대 1회 추가). 패배해도 무기·영지 피해 없음. 승리 시 골드 + 파괴방지권."""
+    scene_key = RAID_TIER_SCENES.get(tier, "raid_hard")
+    reply = scene_reply(scene_key)
     if tier not in RAID_TIERS:
-        return kakao_text(
+        return reply(
             f"❌ '{tier}' 토벌 대상이 없습니다. '초급' · '중급' · '상급' 중에서 선택해 주십시오.",
             [qr("토벌 초급"), qr("토벌 중급"), qr("토벌 상급"), qr("토벌")],
         )
@@ -3796,7 +3910,7 @@ def _cmd_raid(db, player, now, tier: str):
         player["raid_date"] = today
         player["raid_count"] = 0
     if int(player.get("raid_count", 0) or 0) >= raid_limit:
-        return _raid_done_text(player, now)
+        return _raid_done_text(player, now, scene=scene_key)
 
     cfg = RAID_TIERS[tier]
     power = calc_power(player)
@@ -3841,7 +3955,7 @@ def _cmd_raid(db, player, now, tier: str):
             f"• 오늘 토벌: {player['raid_count']}/{raid_limit}회 (내일 KST 자정 초기화)",
             f"• 현재 자금: {fmt_gold_full(player['gold'])}",
         ]
-        return kakao_text("\n".join(lines), [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")])
+        return reply("\n".join(lines), [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")])
 
     # 패배: 무기 파괴·영지 상실 등 피해 없음. 위로금 지급 (초급은 pity 누적)
     player["gold"] += cfg["lose_gold"]
@@ -3859,12 +3973,13 @@ def _cmd_raid(db, player, now, tier: str):
         f"• 오늘 토벌: {player['raid_count']}/{raid_limit}회 (내일 KST 자정 초기화)",
         f"• 현재 자금: {fmt_gold_full(player['gold'])}",
     ])
-    return kakao_text("\n".join(lines), [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")])
+    return reply("\n".join(lines), [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")])
 
 
 def _cmd_protect(db, player, now, arg: str = ""):
     """방지권/파방 — 파괴방지권 보유량·파방 모드 조회/설정.
     [v1.1.1] 기본은 수동(off) — '파방강화'로 원할 때만 사용. '파방 켬'/'방지권 18' 등으로 자동 보호를 명시적으로 켤 수 있다."""
+    reply = scene_reply("forge")
     arg_raw = (arg or "").strip()
     tickets = int(player.get("protect_tickets", 0) or 0)
     shield_on = bool(player.get("first_destroy_shield", True))
@@ -3887,7 +4002,7 @@ def _cmd_protect(db, player, now, arg: str = ""):
             "• 자동 보호를 원하시면: '파방 켬' · '파방 18' · '방지권 10/15/18/19' · '파방 끔'",
             "• 획득: '토벌' 승리 (하루 1회)",
         ]
-        return kakao_text(
+        return reply(
             "\n".join(lines),
             [qr("파방강화"), qr("파방 켬"), qr("방지권 18"), qr("방지권 끔"), qr("토벌"), qr("검강화"), qr("내정보")],
         )
@@ -3896,14 +4011,14 @@ def _cmd_protect(db, player, now, arg: str = ""):
         a = a[:-1]
     if a in ("끔", "끄기", "해제", "off"):
         player["protect_mode"] = "off"
-        return kakao_text(
+        return reply(
             "✅ 파괴방지권 자동 보호를 해제했습니다 (파방: 수동 (파방강화)). 이제 일반 '검강화'에서는 '파괴' 판정 시 최초 파괴 방어·파괴방지권이 소모되지 않고 +0강으로 초기화됩니다. 원하실 때 '파방강화'로 방어하십시오.\n"
             f"• 보유 파괴방지권: {tickets}장 · 최초 파괴 방어: {'보유' if shield_on else '사용 완료'}",
             [qr("파방강화"), qr("방지권"), qr("검강화"), qr("내정보")],
         )
     if a in ("10", "15", "18", "19"):
         player["protect_mode"] = a
-        return kakao_text(
+        return reply(
             f"✅ 파괴방지권 자동 보호 기준을 +{a}강 이상으로 설정했습니다 (파방: +{a}강~ 자동).\n"
             f"• 이제 일반 '검강화'에서 +{a}강 이상 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 자동 소모하여 단계를 지켜냅니다.\n"
             f"• 보유 파괴방지권: {tickets}장",
@@ -3911,13 +4026,13 @@ def _cmd_protect(db, player, now, arg: str = ""):
         )
     if a in ("켬", "켜기", "키기", "on", "all", "전체", "자동"):
         player["protect_mode"] = "all"
-        return kakao_text(
+        return reply(
             "✅ 파괴방지권 자동 보호를 켰습니다 (파방: 전체 자동).\n"
             "• 이제 일반 '검강화'에서 +10강 이상 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 자동 소모하여 단계를 지켜냅니다.\n"
             f"• 보유 파괴방지권: {tickets}장",
             [qr("파방강화"), qr("방지권"), qr("검강화"), qr("토벌"), qr("내정보")],
         )
-    return kakao_text(
+    return reply(
         f"❌ '{arg_raw}'은(는) 설정할 수 없습니다. '10' · '15' · '18' · '19' · '켬(on)' · '끔(off)' 중에서 선택해 주십시오.",
         [qr("파방 10"), qr("파방 15"), qr("파방 18"), qr("파방 19"), qr("파방 켬"), qr("파방 끔"), qr("방지권")],
     )
@@ -3942,10 +4057,11 @@ MINE_FLAVOR_LINES = [
 
 def _cmd_farm(db, player, now):
     """둔전 — 하루 3회 · 0 G. 기본 30~60석 + 영지별 식량 보너스(곡창 +15·궁 +12·평야 +10·산 +3, 상한 +100석), 15% 풍년 ×1.5."""
+    reply = scene_reply("farm")
     today = today_kst(now)
     used = _safe_int(player.get("farm_count", 0), 0) if player.get("farm_date") == today else 0
     if used >= FOOD_FARM_DAILY_LIMIT:
-        return kakao_text(
+        return reply(
             f"🌾 주군, 오늘의 둔전 수확은 모두 마치셨습니다. ({used}/{FOOD_FARM_DAILY_LIMIT}회)\n"
             f"• 보유 군량: {int(player.get('food', 0) or 0):,}석\n"
             f"• 자정(KST)이 지나면 내일 다시 {FOOD_FARM_DAILY_LIMIT}회 수확할 수 있습니다.\n"
@@ -3981,11 +4097,12 @@ def _cmd_farm(db, player, now):
         f"• 보유 군량: {player['food']:,}석",
         f"• 오늘 남은 둔전: {remaining}/{FOOD_FARM_DAILY_LIMIT}회 (KST 자정 초기화)",
     ])
-    return kakao_text("\n".join(lines), [qr("둔전"), qr("군량"), qr("채굴"), qr("내정보")])
+    return reply("\n".join(lines), [qr("둔전"), qr("군량"), qr("채굴"), qr("내정보")])
 
 
 def _cmd_food_menu(db, player, now):
     """군량 메뉴 — 읽기 전용(상태 변경 없음 → Upstash SET 생략)."""
+    reply = scene_reply("farm")
     food = int(player.get("food", 0) or 0)
     left = farm_remaining_today(player, now)
     extra_comm = _extra_food_used_today(player, "food_extra_commission_date", "food_extra_commission_used", now)
@@ -4003,7 +4120,7 @@ def _cmd_food_menu(db, player, now):
         "",
         "명령: '둔전' · '군량 병력' · '군량 의뢰' · '군량 토벌' · '군량 환전'",
     ]
-    return kakao_text(
+    return reply(
         "\n".join(lines),
         [qr("둔전"), qr("군량 병력"), qr("군량 의뢰"), qr("군량 토벌"), qr("군량 환전"), qr("내정보")],
     )
@@ -4011,7 +4128,8 @@ def _cmd_food_menu(db, player, now):
 
 def _food_lack_text(player, need: int, what: str):
     food = int(player.get("food", 0) or 0)
-    return kakao_text(
+    reply = scene_reply("farm")
+    return reply(
         f"💸 군량이 부족합니다 — {what}에는 {need}석이 필요합니다. (보유 {food}석)\n"
         f"• '둔전'으로 군량을 수확하십시오. (하루 {FOOD_FARM_DAILY_LIMIT}회 · 0 G · KST 자정 초기화)",
         [qr("둔전"), qr("군량"), qr("내정보")],
@@ -4020,12 +4138,13 @@ def _food_lack_text(player, need: int, what: str):
 
 def _cmd_food_troops(db, player, now):
     """군량 병력 — 50석 → 병력 +10명 (0 G)."""
+    reply = scene_reply("farm")
     food = int(player.get("food", 0) or 0)
     if food < FOOD_TROOP_COST:
         return _food_lack_text(player, FOOD_TROOP_COST, "군량 병력")
     player["food"] = food - FOOD_TROOP_COST
     player["troops"] = int(player.get("troops", 0) or 0) + FOOD_TROOP_GAIN
-    return kakao_text(
+    return reply(
         "🛡️ [군량 병력 — 군량으로 모병]\n"
         f"• 군량 {FOOD_TROOP_COST}석을 풀어 병력 +{FOOD_TROOP_GAIN}명을 모았습니다. (0 G)\n"
         f"• 보유 병력: {player['troops']:,}명\n"
@@ -4036,11 +4155,12 @@ def _cmd_food_troops(db, player, now):
 
 def _cmd_food_commission(db, player, now):
     """군량 의뢰 — 60석 → 오늘 [의뢰소] 한도 +1회 (하루 최대 2회 추가). 각 의뢰 1일 1회 제한은 그대로."""
+    reply = scene_reply("farm")
     today = today_kst(now)
     food = int(player.get("food", 0) or 0)
     used_extra = _extra_food_used_today(player, "food_extra_commission_date", "food_extra_commission_used", now)
     if used_extra >= FOOD_COMMISSION_EXTRA_MAX:
-        return kakao_text(
+        return reply(
             f"⏳ 주군, 오늘의 '군량 의뢰' 추가 횟수({FOOD_COMMISSION_EXTRA_MAX}회)를 모두 쓰셨습니다.\n"
             f"• 오늘 의뢰 한도: {DAILY_PATROL_LIMIT + used_extra}회 (기본 {DAILY_PATROL_LIMIT} + 군량 보충 {used_extra})\n"
             f"• 보유 군량: {food:,}석 · 자정(KST)에 초기화됩니다.",
@@ -4057,7 +4177,7 @@ def _cmd_food_commission(db, player, now):
     limit = DAILY_PATROL_LIMIT + new_extra
     used_today = int(player.get("patrol_count", 0) or 0) if player.get("patrol_date") == today else 0
     left = max(0, limit - used_today)
-    return kakao_text(
+    return reply(
         "📜 [군량 의뢰 — 오늘 의뢰 한도 +1회]\n"
         f"• 군량 {FOOD_COMMISSION_COST}석을 지급하여 오늘 [의뢰소] 한도를 늘렸습니다.\n"
         f"• 오늘 의뢰 한도: {DAILY_PATROL_LIMIT} + {new_extra} = {limit}회 (오늘 사용 {used_today}/{limit}회 · 남은 {left}회)\n"
@@ -4069,11 +4189,12 @@ def _cmd_food_commission(db, player, now):
 
 def _cmd_food_raid(db, player, now):
     """군량 토벌 — 100석 → 오늘 토벌 한도 +1회 (하루 최대 1회 추가)."""
+    reply = scene_reply("farm")
     today = today_kst(now)
     food = int(player.get("food", 0) or 0)
     used_extra = _extra_food_used_today(player, "food_extra_raid_date", "food_extra_raid_used", now)
     if used_extra >= FOOD_RAID_EXTRA_MAX:
-        return kakao_text(
+        return reply(
             f"⏳ 주군, 오늘의 '군량 토벌' 추가 횟수({FOOD_RAID_EXTRA_MAX}회)를 이미 쓰셨습니다.\n"
             f"• 오늘 토벌 한도: {DAILY_RAID_LIMIT + used_extra}회 · 보유 군량: {food:,}석\n"
             f"• 자정(KST)에 초기화됩니다.",
@@ -4090,7 +4211,7 @@ def _cmd_food_raid(db, player, now):
     limit = DAILY_RAID_LIMIT + new_extra
     used_today = int(player.get("raid_count", 0) or 0) if player.get("raid_date") == today else 0
     left = max(0, limit - used_today)
-    return kakao_text(
+    return reply(
         "🏹 [군량 토벌 — 오늘 토벌 한도 +1회]\n"
         f"• 군량 {FOOD_RAID_COST}석을 군사들에게 지급하여 오늘 토벌 출정을 한 번 더 준비했습니다.\n"
         f"• 오늘 토벌 한도: {DAILY_RAID_LIMIT} + {new_extra} = {limit}회 (오늘 사용 {used_today}/{limit}회 · 남은 {left}회)\n"
@@ -4102,12 +4223,13 @@ def _cmd_food_raid(db, player, now):
 
 def _cmd_food_exchange(db, player, now):
     """군량 환전 — 40석 → 1,000만 골드 (비상 군자금)."""
+    reply = scene_reply("farm")
     food = int(player.get("food", 0) or 0)
     if food < FOOD_EXCHANGE_COST:
         return _food_lack_text(player, FOOD_EXCHANGE_COST, "군량 환전")
     player["food"] = food - FOOD_EXCHANGE_COST
     player["gold"] = int(player.get("gold", 0) or 0) + FOOD_EXCHANGE_GOLD
-    return kakao_text(
+    return reply(
         "💰 [군량 환전 — 비상 군자금]\n"
         f"• 군량 {FOOD_EXCHANGE_COST}석을 상인에게 넘기고 {fmt_gold_full(FOOD_EXCHANGE_GOLD)}을 받았습니다.\n"
         f"• 남은 군량: {player['food']:,}석\n"
@@ -4118,10 +4240,11 @@ def _cmd_food_exchange(db, player, now):
 
 def _cmd_mine(db, player, now):
     """채굴 — 하루 3회 · 0 G. 현철 2~5개(+산악 영지 보유 시 +1) · 25% 용린석 +1."""
+    reply = scene_reply("mine")
     today = today_kst(now)
     used = _safe_int(player.get("mine_count", 0), 0) if player.get("mine_date") == today else 0
     if used >= MINE_DAILY_LIMIT:
-        return kakao_text(
+        return reply(
             f"⛏️ 주군, 오늘의 채굴은 모두 마치셨습니다. ({used}/{MINE_DAILY_LIMIT}회)\n"
             f"• 보유 현철: {int(player.get('iron', 0) or 0):,}개 · 용린석: {int(player.get('dragon_stone', 0) or 0):,}개\n"
             f"• 자정(KST)이 지나면 내일 다시 {MINE_DAILY_LIMIT}회 캐실 수 있습니다.\n"
@@ -4157,11 +4280,12 @@ def _cmd_mine(db, player, now):
         f"• 보유 현철: {player['iron']:,}개 · 용린석: {int(player.get('dragon_stone', 0) or 0):,}개",
         f"• 오늘 남은 채굴: {remaining}/{MINE_DAILY_LIMIT}회 (KST 자정 초기화)",
     ])
-    return kakao_text("\n".join(lines), [qr("채굴"), qr("대장간"), qr("둔전"), qr("내정보")])
+    return reply("\n".join(lines), [qr("채굴"), qr("대장간"), qr("둔전"), qr("내정보")])
 
 
 def _cmd_smith_menu(db, player, now):
     """대장간 메뉴 — 읽기 전용(상태 변경 없음 → Upstash SET 생략)."""
+    reply = scene_reply("forge")
     iron = int(player.get("iron", 0) or 0)
     stone = int(player.get("dragon_stone", 0) or 0)
     ws_on = float(player.get("whetstone_bonus", 0.0) or 0.0) > 0
@@ -4180,7 +4304,7 @@ def _cmd_smith_menu(db, player, now):
         "",
         "명령: '채굴' · '철강화' · '파방제작' · '숫돌'",
     ]
-    return kakao_text(
+    return reply(
         "\n".join(lines),
         [qr("채굴"), qr("철강화"), qr("파방제작"), qr("숫돌"), qr("검강화"), qr("내정보")],
     )
@@ -4188,6 +4312,7 @@ def _cmd_smith_menu(db, player, now):
 
 def _cmd_craft_ticket(db, player, now):
     """파방제작 — 현철 8개 + 용린석 2개 → 파괴방지권 1장."""
+    reply = scene_reply("forge")
     iron = int(player.get("iron", 0) or 0)
     stone = int(player.get("dragon_stone", 0) or 0)
     if iron < IRON_TICKET_COST or stone < TICKET_DRAGON_STONE_COST:
@@ -4196,7 +4321,7 @@ def _cmd_craft_ticket(db, player, now):
             lack.append(f"현철 {IRON_TICKET_COST - iron}개 부족 (필요 {IRON_TICKET_COST}·보유 {iron})")
         if stone < TICKET_DRAGON_STONE_COST:
             lack.append(f"용린석 {TICKET_DRAGON_STONE_COST - stone}개 부족 (필요 {TICKET_DRAGON_STONE_COST}·보유 {stone})")
-        return kakao_text(
+        return reply(
             "⛏️ 파방제작 재료가 부족합니다.\n"
             f"• {' / '.join(lack)}\n"
             f"• '채굴'(하루 {MINE_DAILY_LIMIT}회·0 G)로 현철과 용린석({MINE_DRAGON_STONE_RATE:g}%)을 캐십시오.",
@@ -4205,7 +4330,7 @@ def _cmd_craft_ticket(db, player, now):
     player["iron"] = iron - IRON_TICKET_COST
     player["dragon_stone"] = stone - TICKET_DRAGON_STONE_COST
     player["protect_tickets"] = int(player.get("protect_tickets", 0) or 0) + 1
-    return kakao_text(
+    return reply(
         "🛡️ [파방제작 — 파괴방지권 1장 완성!]\n"
         f"• 현철 {IRON_TICKET_COST}개 + 용린석 {TICKET_DRAGON_STONE_COST}개를 대장간에 넣어 파괴방지권 1장을 벼렸습니다.\n"
         f"• 보유 파괴방지권: {player['protect_tickets']}장\n"
@@ -4217,31 +4342,32 @@ def _cmd_craft_ticket(db, player, now):
 
 def _cmd_whetstone(db, player, now):
     """숫돌 — 현철 4개 → 다음 강화 1회 성공률 +3.0%p (유지 확률에서 먼저 차감, 파괴 확률 불변)."""
+    reply = scene_reply("forge")
     lv = int(player.get("enhance_level", 0) or 0)
     iron = int(player.get("iron", 0) or 0)
     ws_on = float(player.get("whetstone_bonus", 0.0) or 0.0) > 0
     if ws_on:
-        return kakao_text(
+        return reply(
             f"🪨 이미 숫돌 연마 효과가 활성화되어 있습니다 (+{WHETSTONE_BONUS:.1f}%p).\n"
             "• 중첩되지 않습니다 — 다음 강화 1회에 적용되어 소모된 뒤 다시 사용하실 수 있습니다.\n"
             f"• 보유 현철: {iron:,}개",
             [qr("검강화"), qr("대장간"), qr("내정보")],
         )
     if lv <= 0:
-        return kakao_text(
+        return reply(
             "🪨 현재 +0강은 성공률 100%라 숫돌을 아낄 수 있습니다.\n"
             f"• +1강 이상에서 '숫돌'을 명하시면 다음 강화 성공률이 +{WHETSTONE_BONUS:.1f}%p 올라갑니다. (소모 없음)\n"
             f"• 보유 현철: {iron:,}개",
             [qr("검강화"), qr("대장간"), qr("내정보")],
         )
     if lv >= MAX_ENHANCE_LEVEL:
-        return kakao_text(
+        return reply(
             "🪨 이미 최고 경지 +20강입니다. 더 강화할 수 없어 숫돌을 쓰지 않았습니다.\n"
             f"• 보유 현철: {iron:,}개",
             [qr("검판매"), qr("진급"), qr("대장간"), qr("내정보")],
         )
     if iron < WHETSTONE_IRON_COST:
-        return kakao_text(
+        return reply(
             f"⛏️ 현철이 부족합니다 — 숫돌에는 현철 {WHETSTONE_IRON_COST}개가 필요합니다. (보유 {iron}개)\n"
             f"• '채굴'(하루 {MINE_DAILY_LIMIT}회 · 0 G)로 현철을 캐십시오.",
             [qr("채굴"), qr("대장간"), qr("내정보")],
@@ -4251,7 +4377,7 @@ def _cmd_whetstone(db, player, now):
     b_s, b_k, b_d = enhance_rates(lv)
     s, k, d, _applied = whetstone_rates(lv, True)
     nxt = lv + 1
-    return kakao_text(
+    return reply(
         f"🪨 [숫돌 — 다음 강화 1회 성공률 +{WHETSTONE_BONUS:.1f}%p]\n"
         f"• 현철 {WHETSTONE_IRON_COST}개로 숫돌을 갈았습니다. 다음 '검강화'·'파방강화'·'철강화' 1회에 적용됩니다.\n"
         f"• +{lv}→+{nxt}: 성공 {b_s:g}% / 유지 {b_k:g}% / 파괴 {b_d:g}% → 성공 {s:g}% / 유지 {k:g}% / 파괴 {d:g}%\n"
