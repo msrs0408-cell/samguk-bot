@@ -35,6 +35,11 @@
 7. 유저 이름: 삼국지풍 랜덤 이름 자동 배정 (수만 가지 조합, 게임 내 중복 없음)
    모든 요청은 threading.Lock 안에서 처리하고, 저장은 원자적(tmp → os.replace).
 8. 튜토리얼: '주군, …' 충복(신하) 어조. 무기 설명 100개(5종 × 1~20강), 중복 없음.
+9. [v1.1.0 수급처 확장 — 2026-12-27] 기존 확률표·판매가·전쟁·보급 규칙은 그대로.
+   - 출석(하루 1회 · 연속 1일 1,000만 → 7일+ 3,000만 · 7일마다 +5,000만)
+   - 의뢰/순찰(하루 3회 · 800만~2,000만 · 영지 1곳당 +10% 최대 +100%)
+   - 최초 파괴 방어(생애 1회 무료 · 기존 유저 포함 기본 보유) + 토벌(하루 1회 · 초급/중급/상급 · 파괴방지권 드롭 · 패배 시 피해 없음)
+   - 방지권(자동 보호 기준 +10/+15/+18/+19강·끔 · '파괴' 판정 시 기준 이상이면 1장 소모하고 단계 유지)
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -69,7 +74,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.0.0-final"
+APP_VERSION = "1.1.0"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -200,7 +205,7 @@ PILLAGE_SUCCESS_RATE = 85.0  # DEFAULT (%)
 PILLAGE_FAIL_PENALTY = 2_000_000  # DEFAULT
 
 # 보급 / 약탈 일일 제한 — KST 자정 리셋
-SUPPLY_BASE_GOLD = 5_000_000  # 은우님 확정: 기본 보급 500만 골드
+SUPPLY_BASE_GOLD = 5_000_000  # 은우님 확정: 기본 보급 500만 골드 (변경 금지)
 DAILY_SUPPLY_LIMIT = 3  # 은우님 확정: 하루 3회
 DAILY_PILLAGE_LIMIT = 3  # 은우님 확정: 하루 3회
 
@@ -226,6 +231,95 @@ MISSION_TABLE = [
     ("20강 검 달성", "enhance_20", 50),
     ("대규모 전쟁 승리", "war_win", 100),
 ]
+
+# ── v1.1.0 골드 수급처 확장 — 전부 KST 자정 리셋 · 기존 확률/판매가/전쟁 규칙 불변 ──
+# 1) 출석: 하루 1회 — 1일 1,000만 / 2일 1,300만 / 3일 1,600만 / 4일 1,900만 / 5일 2,200만 / 6일 2,500만 / 7일 이상 3,000만
+#    7일마다(7·14·21…) 연속 달성 보너스 +5,000만 골드
+ATTENDANCE_BASE_GOLD = 10_000_000
+ATTENDANCE_STEP_GOLD = 3_000_000
+ATTENDANCE_CAP_STREAK = 7
+ATTENDANCE_CAP_GOLD = 30_000_000
+ATTENDANCE_MILESTONE_EVERY = 7
+ATTENDANCE_MILESTONE_BONUS = 50_000_000
+
+# 2) 의뢰소(별칭: 순찰): 하루 총 3회 · 각 의뢰 하루 1회 — [의뢰소] 5종 게시판 (성공 시 보상 + 영지 1곳당 +10%, 최대 +100%)
+#    보상 비율 30:50:70:80:150 × 300,000 = 900만 / 1,500만 / 2,100만 / 2,400만 / 4,500만 G
+#    실패해도 병력·무기·영지 피해 없음 (위로금 = 기본 보상의 20%, 최소 200만 G)
+DAILY_PATROL_LIMIT = 3
+PATROL_TERRITORY_BONUS_STEP = 10   # 영지 1곳당 +10%p
+PATROL_TERRITORY_BONUS_CAP = 100   # 최대 +100%
+COMMISSION_CONSOLATION_RATE = 20   # 실패 위로금 = 기본 보상의 20%
+COMMISSION_CONSOLATION_MIN = 2_000_000
+COMMISSIONS = [
+    {
+        "id": 1, "name": "도적토벌", "rank": "A", "reward": 24_000_000, "deadline": "2일",
+        "troops": 3, "condition": "없음", "success_rate": 75.0,
+        "success_line": "주군, 산적 소굴을 소탕하고 노획품을 챙겨 돌아왔습니다. 도적 떼가 다시는 이 길을 넘보지 못하겠습니다.",
+        "fail_line": "주군, 도적들이 산길로 흩어져 소탕에 실패했습니다. 그러나 병력 손실은 없사옵니다.",
+    },
+    {
+        "id": 2, "name": "인질구출", "rank": "B+", "reward": 15_000_000, "deadline": "1일",
+        "troops": 2, "condition": "인질에게 피해가 없어야 함", "success_rate": 85.0,
+        "success_line": "주군, 인질 전원 무사 구출! 단 한 명의 상처도 없습니다.",
+        "fail_line": "주군, 인질에게 피해가 가지 않도록 조심하다 구출에 실패했습니다. 병력은 무사합니다.",
+    },
+    {
+        "id": 3, "name": "기지 정찰", "rank": "A-", "reward": 21_000_000, "deadline": "5일",
+        "troops": 4, "condition": "기지의 구조 파악", "success_rate": 80.0,
+        "success_line": "주군, 기지의 구조를 낱낱이 파악해 지도를 완성했습니다.",
+        "fail_line": "주군, 순찰대에 발각되어 정찰에 실패했습니다. 병력 손실은 없사옵니다.",
+    },
+    {
+        "id": 4, "name": "식량 조달", "rank": "D+", "reward": 9_000_000, "deadline": "6일",
+        "troops": 2, "condition": "없음", "success_rate": 95.0,
+        "success_line": "주군, 곡식을 가득 실은 수레를 무사히 들여왔습니다.",
+        "fail_line": "주군, 장마로 수레가 길에 막혀 조달에 실패했습니다. 병력 손실은 없사옵니다.",
+    },
+    {
+        "id": 5, "name": "첩보", "rank": "A+", "reward": 45_000_000, "deadline": "14일",
+        "troops": 1, "condition": "들키지 않고 잠입", "success_rate": 60.0,
+        "success_line": "주군, 들키지 않고 잠입해 기밀을 입수했습니다!",
+        "fail_line": "주군, 미행에 발각되어 첩보에 실패했습니다. 병력 손실은 없사옵니다.",
+    },
+]
+COMMISSION_MAP = {c["id"]: c for c in COMMISSIONS}
+
+# 3) 토벌: 하루 1회 — 3개 보스, 파괴방지권의 주요 획득처 (패배해도 무기·영지 피해 없음)
+#    승률 = clamp(chance_base + calc_power × chance_per_power, chance_min, chance_max) %
+DAILY_RAID_LIMIT = 1
+RAID_TICKET_DROP_RATE = 60.0       # 초급 승리 시 파괴방지권 1장 드롭 확률 (%)
+RAID_TOP_EXTRA_TICKET_RATE = 35.0  # 상급 승리 시 추가 +1장 확률 (%)
+RAID_TIERS = {
+    "초급": {
+        "name": "황건적 장각 잔당",
+        "recommend": "신규 · +0~+9강",
+        "win_gold": 15_000_000,
+        "lose_gold": 5_000_000,
+        "chance_base": 65.0, "chance_per_power": 0.03, "chance_min": 55.0, "chance_max": 90.0,
+    },
+    "중급": {
+        "name": "동탁의 철갑군",
+        "recommend": "+10~+15강 · 병력 20+",
+        "win_gold": 25_000_000,
+        "lose_gold": 6_000_000,
+        "chance_base": 35.0, "chance_per_power": 0.08, "chance_min": 30.0, "chance_max": 85.0,
+    },
+    "상급": {
+        "name": "여포의 비장군",
+        "recommend": "+16강+ · 병력 50+",
+        "win_gold": 40_000_000,
+        "lose_gold": 8_000_000,
+        "chance_base": 20.0, "chance_per_power": 0.045, "chance_min": 20.0, "chance_max": 75.0,
+    },
+}
+RAID_TIER_ORDER = ["초급", "중급", "상급"]
+
+# 4) 최초 파괴 방어(생애 1회 무료 · 기본 보유) + 파괴방지권(토벌 보상 · 반복 사용)
+#    '파괴' 판정 시 ① first_destroy_shield가 True면 먼저 소모(무료 1회) → 단계 유지
+#    ② 그다음 protect_tickets>0 이고 protect_mode 기준(+10/+15/+18/+19강) 이상이면 1장 소모 → 단계 유지
+#    ③ 둘 다 없으면 기존 규칙대로 +0강 초기화. ENHANCE_TABLE 과 resolve_enhance(lv) 는 절대 변경하지 않는다.
+PROTECT_MODES = ("off", "10", "15", "18", "19")
+PROTECT_DEFAULT_MODE = "18"
 
 # 검 강화 확률표 — 성공 / 유지 / 파괴 (합계 100.0)
 #   * +0→+1 ~ +18→+19: 성공 100%에서 10%까지 5%p씩 매끄럽게 감소
@@ -505,6 +599,17 @@ def kst_date_str(ts: int) -> str:
     return kst_now(ts).strftime("%Y-%m-%d")
 
 
+def today_kst(ts: int | None = None) -> str:
+    """오늘 날짜 (KST, YYYY-MM-DD) — 출석·의뢰·토벌 일일 리셋 기준."""
+    return kst_date_str(now_ts() if ts is None else ts)
+
+
+def yesterday_kst(ts: int | None = None) -> str:
+    """어제 날짜 (KST, YYYY-MM-DD) — 연속 출석 판정용."""
+    base = now_ts() if ts is None else ts
+    return (kst_now(base) - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+
+
 def kst_week_key(ts: int) -> str:
     y, w, _ = kst_now(ts).isocalendar()
     return f"{y}-W{w:02d}"
@@ -777,6 +882,19 @@ def new_player(name: str, now: int) -> dict:
         "week_key": kst_week_key(now),
         "week_score": 0,
         "created_at": now,
+        # v1.1.0 수급처 확장 필드 (기존 세이브에는 normalize_player가 setdefault로 채움)
+        "attendance_last_date": "",
+        "attendance_streak": 0,
+        "attendance_total": 0,
+        "patrol_date": "",
+        "patrol_count": 0,
+        "commission_done_ids": [],
+        "first_destroy_shield": True,
+        "protect_tickets": 0,
+        "protect_mode": PROTECT_DEFAULT_MODE,
+        "raid_date": "",
+        "raid_count": 0,
+        "raid_pity": 0,
     }
 
 
@@ -824,6 +942,26 @@ def normalize_player(p: dict, now: int) -> dict:
     p.setdefault("week_key", kst_week_key(now))
     p.setdefault("week_score", 0)
     p.setdefault("created_at", now)
+    # ── v1.1.0 수급처 확장 필드 (구버전 세이브 호환: 전부 setdefault, 기존 필드 절대 삭제 안 함) ──
+    p.setdefault("attendance_last_date", "")
+    p.setdefault("attendance_streak", 0)
+    p.setdefault("attendance_total", 0)
+    p.setdefault("patrol_date", "")
+    p.setdefault("patrol_count", 0)
+    done_ids = p.get("commission_done_ids")
+    if not isinstance(done_ids, list):
+        done_ids = []
+    p["commission_done_ids"] = [int(x) for x in done_ids if str(x).isdigit()]
+    p.setdefault("first_destroy_shield", True)  # 생애 1회 무료 파괴 방어 — 기존 유저도 기본 보유!
+    try:
+        p["protect_tickets"] = max(0, int(p.get("protect_tickets", 0) or 0))
+    except Exception:
+        p["protect_tickets"] = 0
+    mode = str(p.get("protect_mode", PROTECT_DEFAULT_MODE) or PROTECT_DEFAULT_MODE)
+    p["protect_mode"] = mode if mode in PROTECT_MODES else PROTECT_DEFAULT_MODE
+    p.setdefault("raid_date", "")
+    p.setdefault("raid_count", 0)
+    p.setdefault("raid_pity", 0)
     for obsolete in ("sword_index", "mission_count", "last_supply", "last_war", "last_pillage"):
         p.pop(obsolete, None)
     return p
@@ -954,6 +1092,60 @@ def supply_bonus(player: dict) -> int:
     return sum(territory_supply_value(n, lv) for n, lv in player.get("territories", {}).items())
 
 
+# ── v1.1.0 수급처 확장 헬퍼 (출석 · 의뢰 · 최초 파괴 방어/파괴방지권 · 토벌) ──
+def attendance_reward(streak: int):
+    """연속 출석 streak일차 보상 → (기본, 7일 달성 보너스, 합계).
+    1일 1,000만 / 2일 1,300만 / 3일 1,600만 / 4일 1,900만 / 5일 2,200만 / 6일 2,500만 / 7일 이상 3,000만,
+    streak가 7의 배수(7·14·21…)일 때마다 +5,000만 골드."""
+    streak = max(1, int(streak))
+    if streak >= ATTENDANCE_CAP_STREAK:
+        base = ATTENDANCE_CAP_GOLD
+    else:
+        base = ATTENDANCE_BASE_GOLD + (streak - 1) * ATTENDANCE_STEP_GOLD
+    bonus = ATTENDANCE_MILESTONE_BONUS if streak % ATTENDANCE_MILESTONE_EVERY == 0 else 0
+    return base, bonus, base + bonus
+
+
+def patrol_bonus_percent(territory_count: int) -> int:
+    """의뢰 영지 보너스 % — 영지 1곳당 +10%p, 최대 +100% (영지 10곳)."""
+    return min(max(int(territory_count), 0) * PATROL_TERRITORY_BONUS_STEP, PATROL_TERRITORY_BONUS_CAP)
+
+
+def patrol_bonus_gold(base_gold: int, territory_count: int) -> int:
+    """의뢰 영지 보너스 골드 (정수 연산 · 기본 100만 단위라 딱 떨어짐)."""
+    return int(base_gold) * patrol_bonus_percent(territory_count) // 100
+
+
+def commission_consolation(reward: int) -> int:
+    """의뢰 실패 위로금 — 기본 보상의 20%, 최소 200만 G."""
+    return max(COMMISSION_CONSOLATION_MIN, int(reward) * COMMISSION_CONSOLATION_RATE // 100)
+
+
+def protect_threshold(player: dict):
+    """파괴방지권 자동 보호 기준 강화 수치. 'off'면 None."""
+    mode = str(player.get("protect_mode", PROTECT_DEFAULT_MODE) or PROTECT_DEFAULT_MODE)
+    if mode == "off":
+        return None
+    return int(mode) if mode in PROTECT_MODES else int(PROTECT_DEFAULT_MODE)
+
+
+def protection_summary(player: dict) -> str:
+    """내정보·검강화 응답용 한 줄 요약."""
+    tickets = int(player.get("protect_tickets", 0) or 0)
+    th = protect_threshold(player)
+    mode_txt = "자동 보호 꺼짐" if th is None else f"보호: +{th}강~"
+    shield_txt = "보유" if player.get("first_destroy_shield", True) else "사용 완료"
+    return f"파괴방지권 {tickets}장 · {mode_txt} · 최초 파괴 방어: {shield_txt}"
+
+
+def raid_win_chance(player: dict, tier: str) -> float:
+    """토벌 승률(%) — calc_power(player)로 보정 후 티어별 상한/하한 클램프."""
+    cfg = RAID_TIERS[tier]
+    power = calc_power(player)
+    raw = cfg["chance_base"] + power * cfg["chance_per_power"]
+    return round(max(cfg["chance_min"], min(cfg["chance_max"], raw)), 1)
+
+
 def route_label(route: dict) -> str:
     return f"{route['a']}↔{route['b']}"
 
@@ -1072,10 +1264,14 @@ def default_quick_replies() -> list:
     return [
         qr("내정보"),
         qr("검강화"),
+        qr("출석"),
+        qr("의뢰"),
+        qr("토벌"),
+        qr("방지권"),
         qr("보급"),
+        qr("약탈"),
         qr("영지목록"),
         qr("/지도"),
-        qr("튜토리얼"),
     ]
 
 
@@ -2131,13 +2327,17 @@ def build_tutorial_bubbles() -> list:
     b1 = (
         "⚔️ [삼국의 서막 — 어전 군사 브리핑]\n\n"
         "주군, 대업의 첫걸음을 내디딜 때가 왔습니다. 소신이 천하를 호령하는 요체를 간명히 아뢰옵니다.\n\n"
-        "1️⃣ 군자금 확보 — '보급' · '약탈' · '보급로'\n"
+        "1️⃣ 군자금 확보 — '보급' · '약탈' · '보급로' · '출석' · '의뢰' · '토벌'\n"
         "• '보급'을 명하시면 기본 500만 골드에 영지 공물이 더해져 즉시 군자금이 오릅니다. (하루 3회, KST 자정 초기화)\n"
         "• '약탈'은 삼국지 보급로를 노려 수송대를 털며 하루 3회까지 가능합니다. '약탈' 시 무작위, '약탈 3'·'약탈 형주'로 지정하십시오.\n"
-        "• '보급로'로 20개 노선의 목록과 노획액을 살피십시오.\n\n"
-        "2️⃣ 신물 단련 — '검강화' · '검판매' · '진급'\n"
+        "• '보급로'로 20개 노선의 목록과 노획액을 살피십시오.\n"
+        "• '출석' 하루 1회 — 1일차 1,000만 → 7일차 이상 3,000만 골드, 7일마다 +5,000만 골드!\n"
+        "• '의뢰' [의뢰소] 하루 총 3회(각 의뢰 1회) — 5종 의뢰(900만~4,500만) + 영지 1곳당 +10% (최대 +100%), 출정 병력 필요·병력 소모 없음\n"
+        "• '토벌' 하루 1회 — 초급/중급/상급 보스, 승리 시 골드 + 파괴방지권. 패배해도 무기·영지 피해 없음\n\n"
+        "2️⃣ 신물 단련 — '검강화' · '검판매' · '진급' · '방지권'\n"
         "• '검강화' 비용은 최대 400만 골드. 경지가 높을수록 성공률이 줄어들어(+0→+1 100% ~ +19→+20 5%), 실패 시 단계 하락은 없고 '유지' 또는 '파괴'뿐입니다.\n"
         "• 파괴되면 +0강으로 초기화되나, 2티어 신병기는 1티어로 강등되지 않고 2티어 +0강을 유지합니다.\n"
+        "• 다만 모든 주군께 '최초 파괴 방어'가 1회 무료로 주어집니다. 생애 첫 파괴를 자동으로 막아 주며, 이후에는 '토벌'에서 얻은 '파괴방지권'을 '방지권 10/15/18/19' 기준으로 자동 사용하십시오.\n"
         "• +20강 달성 시 '검판매'로 2억 골드를 챙기시거나 '진급'으로 2티어 신병기를 여십시오."
     )
     b2 = (
@@ -2158,8 +2358,8 @@ def build_tutorial_bubbles() -> list:
         "• 영지 강화 +10점 / 약탈 성공 +15점 / 20강 검 달성 +50점 / 전쟁 승리 +100점.\n"
         "• '확률표'로 강화 확률·비용·판매가를, '랭킹'으로 천하 호걸의 순위를 확인하십시오.\n\n"
         "📜 군령 일람\n"
-        "튜토리얼 · 내정보 · 검강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도\n\n"
-        "명만 내리시옵소서, 주군! 첫 출진으로 '보급'이나 '영지점령'을 명하시겠습니까?"
+        "튜토리얼 · 내정보 · 검강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도\n\n"
+        "명만 내리시옵소서, 주군! 첫 출진으로 '보급'이나 '출석'을 명하시겠습니까?"
     )
     return [b1, b2, b3]
 
@@ -2198,6 +2398,13 @@ def _cmd_info(db, player, now):
     sup_left = DAILY_SUPPLY_LIMIT - player["supply_count"] if player.get("supply_date") == kst_date_str(now) else DAILY_SUPPLY_LIMIT
     pil_left = DAILY_PILLAGE_LIMIT - player["pillage_count"] if player.get("pillage_date") == kst_date_str(now) else DAILY_PILLAGE_LIMIT
     war_left, _ = war_remaining(player, now)
+    today = today_kst(now)
+    patrol_left = (
+        DAILY_PATROL_LIMIT - int(player.get("patrol_count", 0) or 0)
+        if player.get("patrol_date") == today else DAILY_PATROL_LIMIT
+    )
+    patrol_left = max(0, patrol_left)
+    raid_done = player.get("raid_date") == today and int(player.get("raid_count", 0) or 0) >= DAILY_RAID_LIMIT
 
     lines = [
         f"⚔️ [{player['name']}] — 세력 {player['faction']}",
@@ -2210,6 +2417,8 @@ def _cmd_info(db, player, now):
         f"🏰 보유 영지 {len(ters)}곳: {ter_txt}",
         f"   · 다음 영지 강화 비용: {fmt_gold_full(TERRITORY_UPGRADE_COST)} (최대 +{TERRITORY_MAX_LEVEL}강)",
         f"📅 오늘 보급: {max(0, sup_left)}/{DAILY_SUPPLY_LIMIT}회 남음 · 오늘 약탈: {max(0, pil_left)}/{DAILY_PILLAGE_LIMIT}회 남음",
+        f"🎁 출석: {'완료' if player.get('attendance_last_date') == today else '가능'} · 의뢰: {patrol_left}/{DAILY_PATROL_LIMIT}회 남음 · 토벌: {'완료' if raid_done else '가능'} (하루 1회)",
+        f"🛡️ {protection_summary(player)}",
         f"⚔️ 전쟁: {war_left}/{WAR_MAX_PER_WINDOW}회 남음 (2일에 3회 · 48시간 창)",
         f"🏳️ 주간 3국 기여: {int(player.get('week_score', 0))}점",
     ]
@@ -2224,7 +2433,7 @@ def _cmd_enhance(db, player, now):
     if lv >= MAX_ENHANCE_LEVEL:
         return kakao_card(
             title="✨ 이미 최고 경지 +20강 달성!",
-            description="더 이상 강화할 수 없는 신기의 경지입니다. '검판매'로 2억 골드를 챙기시거나 '진급'으로 2티어 신병기를 여십시오.",
+            description=f"더 이상 강화할 수 없는 신기의 경지입니다. '검판매'로 2억 골드를 챙기시거나 '진급'으로 2티어 신병기를 여십시오.\n🛡️ {protection_summary(player)}",
             image_url=get_sword_image_url(tier, weapon, lv),
             buttons=[btn("검판매", "검판매"), btn("진급", "진급")],
             quick_replies=default_quick_replies(),
@@ -2234,7 +2443,7 @@ def _cmd_enhance(db, player, now):
     if player["gold"] < cost:
         return kakao_text(
             f"💸 자금이 부족합니다.\n• 필요 비용: {fmt_gold_full(cost)}\n• 보유 자금: {fmt_gold_full(player['gold'])}\n"
-            f"'보급'·'약탈'·'미션'으로 군자금을 모으십시오.",
+            f"'보급'·'약탈'·'의뢰'로 군자금을 모으십시오.\n🛡️ {protection_summary(player)}",
             default_quick_replies(),
         )
 
@@ -2251,7 +2460,7 @@ def _cmd_enhance(db, player, now):
         if new_lv == MAX_ENHANCE_LEVEL:
             add_week_score(player, "enhance_20", now)
             score_note = f"\n🏳️ 20강 달성! 3국 점수 +{MISSION_POINTS['enhance_20']}점"
-        intro = f"⚒️ {rates_txt}\n· 강화 비용 {fmt_gold_full(cost)} 차감 · {tier}티어 {weapon} +{new_lv}강"
+        intro = f"⚒️ {rates_txt}\n· 강화 비용 {fmt_gold_full(cost)} 차감 · {tier}티어 {weapon} +{new_lv}강\n🛡️ {protection_summary(player)}"
         desc = f"{lore}\n남은 자금: {fmt_gold(player['gold'])}{score_note}"
         return kakao_card(
             title=f"🔥 강화 성공! {weapon} +{new_lv}강",
@@ -2264,7 +2473,7 @@ def _cmd_enhance(db, player, now):
 
     if result == "keep":
         lore = _weapon_lore(player, lv) if lv >= 1 else LORE_ZERO
-        intro = f"🛡️ {rates_txt}\n· 강화 비용 {fmt_gold_full(cost)} 차감 — 단계 하락은 없습니다."
+        intro = f"🛡️ {rates_txt}\n· 강화 비용 {fmt_gold_full(cost)} 차감 — 단계 하락은 없습니다.\n🛡️ {protection_summary(player)}"
         desc = f"단계는 그대로 {weapon} +{lv}강입니다.\n{lore}\n남은 자금: {fmt_gold(player['gold'])}"
         return kakao_card(
             title=f"🛡️ 강화 유지 — +{lv}강 그대로",
@@ -2275,7 +2484,56 @@ def _cmd_enhance(db, player, now):
             quick_replies=default_quick_replies(),
         )
 
-    # destroy — 하락 없음, +0강 초기화. 2티어는 2티어 자격 유지
+    # destroy — 하락 없음.
+    # ① 최초 파괴 방어(생애 1회 무료, 기존 유저 포함 기본 보유) → ② 파괴방지권(기준 강화 이상이면 1장 소모) → ③ 둘 다 없으면 +0강 초기화
+    # 2티어는 어떤 경우에도 2티어 자격 유지.
+    if player.get("first_destroy_shield", True):
+        player["first_destroy_shield"] = False
+        intro = (
+            f"💥 {rates_txt}\n"
+            f"· 강화 비용 {fmt_gold_full(cost)} 차감 — '파괴' 판정!\n"
+            f"🛡️ 최초 파괴 방어 발동! 생애 첫 파괴를 막고 +{lv}강을 지켜냈습니다! "
+            f"(이후 파괴는 토벌에서 얻은 파괴방지권으로 방어할 수 있습니다.)\n"
+            f"🛡️ {protection_summary(player)}"
+        )
+        desc = (
+            f"{weapon} +{lv}강 그대로 — 최초 파괴 방어 1회 사용 (이제 사용 완료)\n"
+            f"남은 자금: {fmt_gold(player['gold'])}\n"
+            f"{_weapon_lore(player, lv)}"
+        )
+        return kakao_card(
+            title=f"🛡️ 최초 파괴 방어 발동! +{lv}강 보호",
+            description=desc,
+            image_url=get_sword_image_url(tier, weapon, lv),
+            intro_text=intro,
+            buttons=[btn("한 번 더", "검강화"), btn("토벌", "토벌")],
+            quick_replies=default_quick_replies(),
+        )
+    threshold = protect_threshold(player)
+    tickets = int(player.get("protect_tickets", 0) or 0)
+    if threshold is not None and tickets > 0 and lv >= threshold:
+        player["protect_tickets"] = tickets - 1
+        remaining = tickets - 1
+        intro = (
+            f"💥 {rates_txt}\n"
+            f"· 강화 비용 {fmt_gold_full(cost)} 차감 — '파괴' 판정!\n"
+            f"🛡️ 파괴방지권 발동! 파괴를 막고 +{lv}강을 지켜냈습니다. (남은 파괴방지권: {remaining}장)\n"
+            f"🛡️ {protection_summary(player)}"
+        )
+        desc = (
+            f"{weapon} +{lv}강 그대로 — 파괴방지권 1장 소모 (남은 {remaining}장)\n"
+            f"남은 자금: {fmt_gold(player['gold'])}\n"
+            f"{_weapon_lore(player, lv)}"
+        )
+        return kakao_card(
+            title=f"🛡️ 파괴방지권 발동! +{lv}강 보호",
+            description=desc,
+            image_url=get_sword_image_url(tier, weapon, lv),
+            intro_text=intro,
+            buttons=[btn("한 번 더", "검강화"), btn("토벌", "토벌")],
+            quick_replies=default_quick_replies(),
+        )
+
     player["enhance_level"] = 0
     if tier >= 2:
         after_txt = f"{weapon}(2티어) +0강으로 초기화 — 2티어 자격은 그대로 유지됩니다. 1티어로 강등되지 않습니다."
@@ -2283,7 +2541,7 @@ def _cmd_enhance(db, player, now):
     else:
         after_txt = f"{weapon}(1티어) +0강으로 초기화되었습니다."
         desc = f"{weapon} +0강 초기화 (1티어)\n남은 자금: {fmt_gold(player['gold'])}"
-    intro = f"💥 {rates_txt}\n· 강화 비용 {fmt_gold_full(cost)} 차감 — 실패 시 단계 하락 없이 파괴 처리되었습니다.\n· {after_txt}"
+    intro = f"💥 {rates_txt}\n· 강화 비용 {fmt_gold_full(cost)} 차감 — 실패 시 단계 하락 없이 파괴 처리되었습니다.\n· {after_txt}\n🛡️ {protection_summary(player)}"
     return kakao_card(
         title=f"💥 무기 파괴! +{lv}강 도전 실패",
         description=desc,
@@ -2885,7 +3143,7 @@ def build_rates_bubbles() -> list:
         "※ +19→+20: 성공 5% / 유지 75% / 파괴 20%\n"
         "※ 판매가(1티어): 19강 4,500만 → 20강 2억 골드 (2티어 ×2.5)\n"
         "※ 영지 강화: 1회 1,000만 골드 고정 · 최대 +10강\n"
-        "※ 보급 기본 500만 · 하루 3회 / 약탈 하루 3회 / 전쟁 2일에 3회"
+        "※ 보급 기본 500만 · 하루 3회 / 약탈·의뢰 하루 3회 / 출석·토벌 하루 1회 / 전쟁 2일에 3회"
     )
     b2 = "\n".join(rows_hi) + "\n\n" + foot
     return [b1, b2]
@@ -2927,9 +3185,357 @@ def _cmd_map(db, player, now):
     )
 
 
+# ── v1.1.0 수급처 확장 명령 (출석 · 의뢰/순찰 · 토벌 · 방지권) ──
+def _cmd_attendance(db, player, now):
+    """출석 — 하루 1회 (KST 자정 리셋). 연속 출석일수에 따라 1,000만~3,000만, 7일마다 +5,000만."""
+    today = today_kst(now)
+    if player.get("attendance_last_date") == today:
+        streak = int(player.get("attendance_streak", 0) or 0)
+        total_days = int(player.get("attendance_total", 0) or 0)
+        return kakao_text(
+            "📅 주군, 오늘의 출석은 이미 마치셨습니다.\n"
+            f"• 연속 출석: {streak}일차 · 누적 출석: {total_days}일\n"
+            f"• 보유 자금: {fmt_gold_full(player['gold'])}\n"
+            f"• 자정(KST)이 지나면 내일 출석({streak + 1}일차)을 다시 하실 수 있습니다.",
+            [qr("의뢰"), qr("토벌"), qr("방지권"), qr("내정보"), qr("보급")],
+        )
+    if player.get("attendance_last_date") == yesterday_kst(now):
+        streak = int(player.get("attendance_streak", 0) or 0) + 1
+    else:
+        streak = 1
+    base, bonus, reward = attendance_reward(streak)
+    player["attendance_last_date"] = today
+    player["attendance_streak"] = streak
+    player["attendance_total"] = int(player.get("attendance_total", 0) or 0) + 1
+    player["gold"] += reward
+    if bonus:
+        reward_detail = f"기본 {fmt_gold(base)} + {ATTENDANCE_MILESTONE_EVERY}일 연속 보너스 {fmt_gold(bonus)}"
+    else:
+        reward_detail = f"연속 {streak}일차"
+    nxt_streak = streak + 1
+    _nb, nxt_bonus, nxt_total = attendance_reward(nxt_streak)
+    nxt_txt = fmt_gold(nxt_total) + (f" ({ATTENDANCE_MILESTONE_EVERY}일 보너스 포함)" if nxt_bonus else "")
+    lines = [
+        "📅 [일일 출석 — 군자금 하사]",
+        f"• 연속 출석: {streak}일차{' 🎉' if bonus else ''} (누적 {player['attendance_total']}일)",
+        f"• 오늘 획득: +{fmt_gold_full(reward)} ({reward_detail})",
+        f"• 보유 자금: {fmt_gold_full(player['gold'])}",
+        f"• 내일({nxt_streak}일차) 보상: {nxt_txt}",
+        f"• 하루 1회 · KST 자정 초기화 · {ATTENDANCE_MILESTONE_EVERY}일마다 +{fmt_gold(ATTENDANCE_MILESTONE_BONUS)} 보너스!",
+    ]
+    return kakao_text("\n".join(lines), [qr("의뢰"), qr("토벌"), qr("방지권"), qr("내정보"), qr("보급")])
+
+
+def _commission_day_state(player, now):
+    """(오늘 완료 횟수, 오늘 완료한 의뢰 id 목록) — 날짜가 다르면 0/[]로 간주 (읽기 전용)."""
+    if player.get("patrol_date") != today_kst(now):
+        return 0, []
+    used = int(player.get("patrol_count", 0) or 0)
+    done = []
+    for x in (player.get("commission_done_ids") or []):
+        try:
+            done.append(int(x))
+        except Exception:
+            pass
+    return used, done
+
+
+def _cmd_patrol(db, player, now, arg: str = ""):
+    """[의뢰소] 게시판 · 의뢰 수주 — 하루 총 3회 · 각 의뢰 하루 1회.
+    성공: 보상 + 영지 1곳당 +10%(최대 +100%) / 실패: 위로금(20%, 최소 200만) · 병력·무기·영지 피해 없음."""
+    arg_raw = (arg or "").strip()
+    today = today_kst(now)
+    used, done_ids = _commission_day_state(player, now)
+    left = max(0, DAILY_PATROL_LIMIT - used)
+    troops = int(player.get("troops", 0) or 0)
+    ter_count = len(player.get("territories") or {})
+    pct = patrol_bonus_percent(ter_count)
+
+    if not arg_raw:
+        lines = [
+            "[의뢰소]",
+            f"오늘 의뢰 {used}/{DAILY_PATROL_LIMIT}회 · 남은 {left}회 · 영지 보너스 +{pct}% · 보유 병력 {troops:,}명",
+        ]
+        for c in COMMISSIONS:
+            if c["id"] in done_ids:
+                state = "완료"
+            elif used >= DAILY_PATROL_LIMIT:
+                state = "오늘 횟수 소진"
+            elif troops < c["troops"]:
+                state = f"병력 부족 ({troops}/{c['troops']}명)"
+            else:
+                state = "가능"
+            lines.extend([
+                "",
+                f"[{c['id']}]",
+                f"의뢰 : {c['name']}",
+                f"랭크 : {c['rank']}",
+                f"보상 : {fmt_gold(c['reward']).replace(' 골드', ' G')}",
+                f"기한 : {c['deadline']}",
+                f"출정인원 : {c['troops']}명",
+                f"조건 : {c['condition']}",
+                f"성공률 : {c['success_rate']:g}%",
+                f"상태 : {state}",
+            ])
+        lines.extend([
+            "",
+            "명령: '의뢰 1' ~ '의뢰 5' (각 의뢰 하루 1회 · 하루 총 3회 · 병력은 소모되지 않음)",
+        ])
+        qrs = [qr(f"의뢰 {c['id']}") for c in COMMISSIONS]
+        if troops < max(c["troops"] for c in COMMISSIONS):
+            qrs.append(qr("모병"))
+        qrs.extend([qr("의뢰소"), qr("출석"), qr("토벌")])
+        return kakao_text("\n".join(lines), qrs[:10])
+
+    # ── 의뢰 수주 (의뢰 1 ~ 의뢰 5) ──
+    a = arg_raw.replace(" ", "").replace("#", "")
+    if not (a.isdigit() and int(a) in COMMISSION_MAP):
+        return kakao_text(
+            f"❌ '{arg_raw}'은(는) 없는 의뢰 번호입니다. [의뢰소]의 1~5번 중에서 골라 주십시오. (예: '의뢰 3')",
+            [qr(f"의뢰 {c['id']}") for c in COMMISSIONS] + [qr("의뢰소")],
+        )
+    cid = int(a)
+    c = COMMISSION_MAP[cid]
+
+    if cid in done_ids:
+        return kakao_text(
+            f"⏳ 주군, [{cid}] {c['name']} 의뢰는 오늘 이미 완료하셨습니다. 다른 의뢰를 선택하시거나 자정(KST)에 다시 오십시오.\n"
+            f"• 오늘 의뢰: {used}/{DAILY_PATROL_LIMIT}회 (남은 {max(0, DAILY_PATROL_LIMIT - used)}회)",
+            [qr(f"의뢰 {x['id']}") for x in COMMISSIONS if x["id"] not in done_ids][:5] + [qr("의뢰소"), qr("모병")],
+        )
+    if used >= DAILY_PATROL_LIMIT:
+        return kakao_text(
+            f"⏳ 주군, 오늘의 의뢰 {DAILY_PATROL_LIMIT}회를 모두 마치셨습니다. 자정(KST)에 새 의뢰가 걸립니다.\n"
+            f"• 보유 병력: {troops:,}명 · 보유 자금: {fmt_gold_full(player['gold'])}",
+            [qr("출석"), qr("토벌"), qr("방지권"), qr("내정보"), qr("보급")],
+        )
+    if troops < c["troops"]:
+        return kakao_text(
+            f"🛡️ [{cid}] {c['name']} 의뢰 — 병력이 부족합니다.\n"
+            f"• 출정인원: {c['troops']}명 (현재 {troops:,}명)\n"
+            f"• '모병'은 10명당 500만 골드이며, 병력은 의뢰에 소모되지 않습니다.\n"
+            f"• '출석'으로 군자금을 모아 '모병'을 명하십시오.",
+            [qr("모병"), qr("출석"), qr("의뢰소"), qr("내정보")],
+        )
+
+    # 상태 반영: 날짜가 바뀌었으면 일일 상태를 먼저 초기화한 뒤 1회 소모
+    if player.get("patrol_date") != today:
+        player["patrol_date"] = today
+        player["patrol_count"] = 0
+        player["commission_done_ids"] = []
+        used, done_ids = 0, []
+    player["patrol_count"] = used + 1
+    player["commission_done_ids"] = done_ids + [cid]
+    remaining = max(0, DAILY_PATROL_LIMIT - player["patrol_count"])
+    success = _rng() * 100.0 < c["success_rate"]
+    bonus = patrol_bonus_gold(c["reward"], ter_count)
+    if success:
+        gained = c["reward"] + bonus
+        player["gold"] += gained
+        if ter_count > 0:
+            bonus_txt = (
+                f"+{fmt_gold(bonus)} (영지 {ter_count}곳 → 최대 +{PATROL_TERRITORY_BONUS_CAP}% 적용)"
+                if ter_count > 10 else f"+{fmt_gold(bonus)} (영지 {ter_count}곳 × {PATROL_TERRITORY_BONUS_STEP}%)"
+            )
+        else:
+            bonus_txt = "없음"
+        lines = [
+            f"🏆 [의뢰 성공 — {cid}. {c['name']} ({c['rank']})]",
+            c["success_line"],
+            "",
+            f"• 기본 보상: +{fmt_gold(c['reward'])}",
+            f"• 영지 보너스: {bonus_txt}",
+            f"• 합계 획득: +{fmt_gold_full(gained)}",
+            f"• 오늘 의뢰: {player['patrol_count']}/{DAILY_PATROL_LIMIT}회 (남은 {remaining}회 · KST 자정 초기화)",
+            f"• 보유 자금: {fmt_gold_full(player['gold'])}",
+        ]
+        return kakao_text("\n".join(lines), [qr("의뢰소"), qr("출석"), qr("토벌"), qr("방지권"), qr("내정보")])
+
+    consolation = commission_consolation(c["reward"])
+    player["gold"] += consolation
+    lines = [
+        f"💨 [의뢰 실패 — {cid}. {c['name']} ({c['rank']})]",
+        c["fail_line"],
+        "",
+        "• 병력·무기·영지 피해 없음 (병력은 소모되지 않습니다)",
+        f"• 위로금: +{fmt_gold_full(consolation)} (기본 보상의 {COMMISSION_CONSOLATION_RATE}%)",
+        f"• 오늘 의뢰: {player['patrol_count']}/{DAILY_PATROL_LIMIT}회 (남은 {remaining}회 · KST 자정 초기화)",
+        f"• 보유 자금: {fmt_gold_full(player['gold'])}",
+    ]
+    return kakao_text("\n".join(lines), [qr("의뢰소"), qr("출석"), qr("토벌"), qr("방지권"), qr("내정보")])
+
+
+def _raid_done_text(player):
+    tickets = int(player.get("protect_tickets", 0) or 0)
+    shield_txt = "보유" if player.get("first_destroy_shield", True) else "사용 완료"
+    return kakao_text(
+        "⏳ 주군, 오늘의 토벌은 이미 마치셨습니다. 내일 자정(KST)에 새 토벌군이 출정합니다.\n"
+        f"• 보유 파괴방지권: {tickets}장 · 최초 파괴 방어: {shield_txt}\n"
+        f"• 보유 자금: {fmt_gold_full(player['gold'])}",
+        [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")],
+    )
+
+
+def _cmd_raid_menu(db, player, now):
+    """토벌 메뉴 — 3개 보스의 내 승률·보상·보유 파괴방지권 안내."""
+    today = today_kst(now)
+    if player.get("raid_date") == today and int(player.get("raid_count", 0) or 0) >= DAILY_RAID_LIMIT:
+        return _raid_done_text(player)
+    power = calc_power(player)
+    tickets = int(player.get("protect_tickets", 0) or 0)
+    pity = int(player.get("raid_pity", 0) or 0)
+    lines = [
+        "🏹 [일일 토벌 — 하루 1회 · KST 자정 초기화]",
+        f"• 주군의 전투력: {power:,} · 보유 파괴방지권: {tickets}장"
+        + (f" · 초급 연속 무득: {pity}회 (다음 초급 승리 확정)" if pity else ""),
+        "",
+    ]
+    for tier in RAID_TIER_ORDER:
+        cfg = RAID_TIERS[tier]
+        ch = raid_win_chance(player, tier)
+        if tier == "초급":
+            reward = f"+{fmt_gold(cfg['win_gold'])} + 파괴방지권 1장 ({int(RAID_TICKET_DROP_RATE)}%, 연속 무득 시 다음 승리 확정)"
+        elif tier == "중급":
+            reward = f"+{fmt_gold(cfg['win_gold'])} + 파괴방지권 1장 확정"
+        else:
+            reward = f"+{fmt_gold(cfg['win_gold'])} + 파괴방지권 1장 확정 + {int(RAID_TOP_EXTRA_TICKET_RATE)}% 추가 1장(최대 2장)"
+        lines.append(f"◈ {tier} — {cfg['name']} (추천 {cfg['recommend']})")
+        lines.append(f"   승률 {ch:g}% · 승리: {reward}")
+        lines.append(f"   패배: 위로금 +{fmt_gold(cfg['lose_gold'])} (무기·영지 피해 없음)")
+    lines.append("")
+    lines.append("명령: '토벌 초급' · '토벌 중급' · '토벌 상급' — 하루 1회만 도전할 수 있습니다.")
+    return kakao_text(
+        "\n".join(lines),
+        [qr("토벌 초급"), qr("토벌 중급"), qr("토벌 상급"), qr("방지권"), qr("검강화"), qr("내정보")],
+    )
+
+
+def _cmd_raid(db, player, now, tier: str):
+    """토벌 도전 — 하루 1회. 패배해도 무기·영지 피해 없음. 승리 시 골드 + 파괴방지권."""
+    if tier not in RAID_TIERS:
+        return kakao_text(
+            f"❌ '{tier}' 토벌 대상이 없습니다. '초급' · '중급' · '상급' 중에서 선택해 주십시오.",
+            [qr("토벌 초급"), qr("토벌 중급"), qr("토벌 상급"), qr("토벌")],
+        )
+    today = today_kst(now)
+    if player.get("raid_date") != today:
+        player["raid_date"] = today
+        player["raid_count"] = 0
+    if int(player.get("raid_count", 0) or 0) >= DAILY_RAID_LIMIT:
+        return _raid_done_text(player)
+
+    cfg = RAID_TIERS[tier]
+    power = calc_power(player)
+    chance = raid_win_chance(player, tier)
+    player["raid_count"] = int(player.get("raid_count", 0) or 0) + 1
+    old_tickets = int(player.get("protect_tickets", 0) or 0)
+    old_pity = int(player.get("raid_pity", 0) or 0)
+    won = _rng() * 100.0 < chance
+
+    if won:
+        player["gold"] += cfg["win_gold"]
+        if tier == "초급":
+            if old_pity >= 1:
+                player["protect_tickets"] = old_tickets + 1
+                player["raid_pity"] = 0
+                ticket_note = "파괴방지권 +1장 (연속 무득 보정 — 확정 지급!)"
+            elif _rng() * 100.0 < RAID_TICKET_DROP_RATE:
+                player["protect_tickets"] = old_tickets + 1
+                player["raid_pity"] = 0
+                ticket_note = "파괴방지권 +1장 획득!"
+            else:
+                player["raid_pity"] = old_pity + 1
+                ticket_note = f"파괴방지권은 나오지 않았습니다 (연속 무득 {player['raid_pity']}회 → 다음 초급 승리 시 확정)"
+        elif tier == "중급":
+            player["protect_tickets"] = old_tickets + 1
+            player["raid_pity"] = 0
+            ticket_note = "파괴방지권 +1장 확정 획득!"
+        else:  # 상급
+            extra = _rng() * 100.0 < RAID_TOP_EXTRA_TICKET_RATE
+            player["protect_tickets"] = old_tickets + (2 if extra else 1)
+            player["raid_pity"] = 0
+            ticket_note = (
+                "파괴방지권 +2장 획득! (확정 1장 + 추가 1장 대박!)" if extra
+                else "파괴방지권 +1장 확정 획득!"
+            )
+        lines = [
+            f"🏆 [토벌 승리 — {tier} · {cfg['name']}]",
+            f"• 전투력 {power:,} · 승률 {chance:g}% → 승리!",
+            f"• 획득 골드: +{fmt_gold_full(cfg['win_gold'])}",
+            f"• {ticket_note}",
+            f"• 보유 파괴방지권: {player['protect_tickets']}장 · 🛡️ {protection_summary(player)}",
+            f"• 오늘 토벌: {player['raid_count']}/{DAILY_RAID_LIMIT}회 (내일 KST 자정 초기화)",
+            f"• 현재 자금: {fmt_gold_full(player['gold'])}",
+        ]
+        return kakao_text("\n".join(lines), [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")])
+
+    # 패배: 무기 파괴·영지 상실 등 피해 없음. 위로금 지급 (초급은 pity 누적)
+    player["gold"] += cfg["lose_gold"]
+    lines = [
+        f"💨 [토벌 패배 — {tier} · {cfg['name']}]",
+        f"• 전투력 {power:,} · 승률 {chance:g}% → 패배…",
+        "• 무기 파괴·영지 상실 등 피해는 일절 없습니다.",
+        f"• 위로금: +{fmt_gold_full(cfg['lose_gold'])}",
+    ]
+    if tier == "초급":
+        player["raid_pity"] = old_pity + 1
+        lines.append(f"• 연속 무득 {player['raid_pity']}회 → 다음 초급 승리 시 파괴방지권 확정")
+    lines.extend([
+        f"• 보유 파괴방지권: {old_tickets}장",
+        f"• 오늘 토벌: {player['raid_count']}/{DAILY_RAID_LIMIT}회 (내일 KST 자정 초기화)",
+        f"• 현재 자금: {fmt_gold_full(player['gold'])}",
+    ])
+    return kakao_text("\n".join(lines), [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")])
+
+
+def _cmd_protect(db, player, now, arg: str = ""):
+    """방지권 — 파괴방지권 보유량·자동 보호 기준 조회/설정 (+10/+15/+18/+19강 · 끔/off)."""
+    arg_raw = (arg or "").strip()
+    tickets = int(player.get("protect_tickets", 0) or 0)
+    shield_txt = "보유 (생애 1회 — 다음 파괴를 자동으로 막아줍니다)" if player.get("first_destroy_shield", True) else "사용 완료"
+    if not arg_raw:
+        th = protect_threshold(player)
+        mode_txt = "꺼짐 (파괴 시 +0강 초기화)" if th is None else f"+{th}강 이상 (파괴 시 1장 자동 소모 → 단계 유지)"
+        lines = [
+            "🛡️ [파괴방지권 — 현황]",
+            f"• 최초 파괴 방어: {shield_txt}",
+            f"• 보유 파괴방지권: {tickets}장",
+            f"• 자동 보호 기준: {mode_txt}",
+            "• 효과: '검강화'에서 '파괴' 판정이 나오면 기준 강화 이상일 때 방지권 1장을 자동 소모해 강화 단계를 지켜냅니다. (기준 미만에서는 소모되지 않음)",
+            "• 획득: '토벌' 승리 (하루 1회)",
+            "• 설정: '방지권 10' · '방지권 15' · '방지권 18' · '방지권 19' · '방지권 끔'",
+        ]
+        return kakao_text(
+            "\n".join(lines),
+            [qr("방지권 10"), qr("방지권 15"), qr("방지권 18"), qr("방지권 19"), qr("방지권 끔"), qr("토벌"), qr("검강화"), qr("내정보")],
+        )
+    a = arg_raw.replace(" ", "").lower()
+    if a.endswith("강"):
+        a = a[:-1]
+    if a in ("끔", "끄기", "해제", "off"):
+        player["protect_mode"] = "off"
+        return kakao_text(
+            "✅ 파괴방지권 자동 보호를 해제했습니다. 이제 '파괴' 판정 시 방지권이 소모되지 않고 +0강으로 초기화됩니다.\n"
+            f"• 보유 파괴방지권: {tickets}장 · 최초 파괴 방어: {'보유' if player.get('first_destroy_shield', True) else '사용 완료'}",
+            [qr("방지권"), qr("방지권 18"), qr("검강화"), qr("내정보")],
+        )
+    if a in ("10", "15", "18", "19"):
+        player["protect_mode"] = a
+        return kakao_text(
+            f"✅ 파괴방지권 자동 보호 기준을 +{a}강 이상으로 설정했습니다.\n"
+            f"• +{a}강 이상에서 '파괴' 판정 시 방지권 1장을 자동 소모하고 단계를 지켜냅니다.\n"
+            f"• 보유 파괴방지권: {tickets}장",
+            [qr("방지권"), qr("검강화"), qr("토벌"), qr("내정보")],
+        )
+    return kakao_text(
+        f"❌ '{arg_raw}'은(는) 설정할 수 없습니다. '10' · '15' · '18' · '19' 또는 '끔(off)' 중에서 선택해 주십시오.",
+        [qr("방지권 10"), qr("방지권 15"), qr("방지권 18"), qr("방지권 19"), qr("방지권 끔"), qr("방지권")],
+    )
+
+
 FALLBACK_TEXT = (
     "주군, 아직 정해지지 않은 군령입니다. '튜토리얼'을 명하시면 천하 경영의 도리를 아뢰겠습니다.\n\n"
-    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도"
+    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도"
 )
 
 
@@ -3010,6 +3616,33 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
     if u in ("랭킹", "순위", "ranking", "랭크"):
         return _cmd_ranking(db, player, now)
 
+    # ── v1.1.0 수급처 확장 명령 (출석 · 의뢰/순찰 · 토벌 · 방지권) ──
+    compact = "".join(u.split())
+    if compact in ("출석", "출석체크", "출첵", "일일출석"):
+        return _cmd_attendance(db, player, now)
+
+    if compact in ("의뢰", "의뢰소", "일일의뢰", "순찰", "순찰의뢰"):
+        return _cmd_patrol(db, player, now, "")
+    for prefix in ("의뢰소", "의뢰", "수주", "순찰"):
+        if compact.startswith(prefix) and len(compact) > len(prefix):
+            return _cmd_patrol(db, player, now, compact[len(prefix):])
+
+    if compact in ("방지권", "파괴방지권", "보호권"):
+        return _cmd_protect(db, player, now, "")
+    if compact.startswith("방지권") or compact.startswith("파괴방지권"):
+        if compact.startswith("파괴방지권"):
+            arg = compact[len("파괴방지권"):]
+        else:
+            arg = compact[len("방지권"):]
+        return _cmd_protect(db, player, now, arg)
+
+    if compact in ("토벌", "보스", "던전", "토벌메뉴"):
+        return _cmd_raid_menu(db, player, now)
+    for prefix in ("토벌", "보스", "던전"):
+        if compact.startswith(prefix) and len(compact) > len(prefix):
+            tier = compact[len(prefix):]
+            return _cmd_raid(db, player, now, tier)
+
     if u in ("/지도", "/map", "지도", "맵", "천하지도", "웹지도"):
         return _cmd_map(db, player, now)
 
@@ -3043,10 +3676,13 @@ def webhook():
     now = now_ts()
     with DB_LOCK:  # 동시 요청 직렬화 → 데이터 유실 없음
         db = load_db()
+        before_json = json.dumps(db, ensure_ascii=False, sort_keys=True)
         refresh_weeks(db, now)
         player = get_or_create_player(db, uid, now)
         resp = handle_utterance(db, player, uid, utterance, now)
-        save_db(db)  # 모든 행동 후 자동 저장 (원자적)
+        after_json = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        if after_json != before_json:
+            save_db(db)  # 상태가 실제로 바뀐 요청만 저장 (읽기 전용 명령은 Upstash SET 생략)
     return resp
 
 
