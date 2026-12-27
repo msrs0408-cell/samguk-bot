@@ -40,6 +40,11 @@
    - 의뢰/순찰(하루 3회 · 800만~2,000만 · 영지 1곳당 +10% 최대 +100%)
    - 최초 파괴 방어(생애 1회 무료 · 기존 유저 포함 기본 보유) + 토벌(하루 1회 · 초급/중급/상급 · 파괴방지권 드롭 · 패배 시 피해 없음)
    - 방지권(자동 보호 기준 +10/+15/+18/+19강·끔 · '파괴' 판정 시 기준 이상이면 1장 소모하고 단계 유지)
+10. [v1.1.1 파방 수동 전환 — 2026-12-27] 은우님 지시 "파방 원할 때 쓰게". 파괴 방어는 기본 '파방: 수동 (파방강화)'.
+   - 기본(protect_mode == "off")에서 일반 '검강화'는 최초 파괴 방어·파괴방지권을 절대 자동 소모하지 않는다.
+   - '파방강화'(원할 때만 1회) — 수단 확인 후 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 소모, 단계 유지 (성공·유지 시 미소모).
+   - '파방 켬'/'방지권 18' 등으로 명시적으로 자동 보호를 켠 경우에만 일반 '검강화'에서도 자동 보호.
+   - 기존 v1.1.0 플레이어는 1회성 마이그레이션(protect_manual_v111)으로 protect_mode="off" 전환 (다른 필드 무손실).
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -74,7 +79,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -315,11 +320,16 @@ RAID_TIERS = {
 RAID_TIER_ORDER = ["초급", "중급", "상급"]
 
 # 4) 최초 파괴 방어(생애 1회 무료 · 기본 보유) + 파괴방지권(토벌 보상 · 반복 사용)
-#    '파괴' 판정 시 ① first_destroy_shield가 True면 먼저 소모(무료 1회) → 단계 유지
-#    ② 그다음 protect_tickets>0 이고 protect_mode 기준(+10/+15/+18/+19강) 이상이면 1장 소모 → 단계 유지
-#    ③ 둘 다 없으면 기존 규칙대로 +0강 초기화. ENHANCE_TABLE 과 resolve_enhance(lv) 는 절대 변경하지 않는다.
-PROTECT_MODES = ("off", "10", "15", "18", "19")
-PROTECT_DEFAULT_MODE = "18"
+#    [v1.1.1] 기본은 '파방: 수동 (파방강화)' — protect_mode == "off".
+#    - 일반 '검강화'는 기본(off)에서 어떤 방어 수단도 자동 소모하지 않는다 (은우님: "파방 원할 때 쓰게").
+#    - '파방강화'(use_protection=True) — 수단(최초 파괴 방어 또는 파괴방지권) 확인 후 '파괴' 판정 시
+#      ① first_destroy_shield가 True면 먼저 소모 → 단계 유지, ② 아니면 protect_tickets 1장 소모 → 단계 유지.
+#    - 플레이어가 '파방 켬'/'방지권 18' 등으로 자동 보호를 명시적으로 켠 경우(protect_mode != off)에만
+#      일반 '검강화'에서도 ① first_destroy_shield → ② 기준(+10/+15/+18/+19강, all=+10강~) 이상이면 ticket 1장 소모 → 단계 유지.
+#    - 어느 경우에도 ENHANCE_TABLE 과 resolve_enhance(lv) 는 절대 변경하지 않는다.
+PROTECT_MODES = ("off", "10", "15", "18", "19", "all")
+PROTECT_DEFAULT_MODE = "off"
+PROTECT_MANUAL_FLAG = "protect_manual_v111"  # v1.1.0 → v1.1.1 1회성 마이그레이션 플래그
 
 # 검 강화 확률표 — 성공 / 유지 / 파괴 (합계 100.0)
 #   * +0→+1 ~ +18→+19: 성공 100%에서 10%까지 5%p씩 매끄럽게 감소
@@ -892,6 +902,7 @@ def new_player(name: str, now: int) -> dict:
         "first_destroy_shield": True,
         "protect_tickets": 0,
         "protect_mode": PROTECT_DEFAULT_MODE,
+        "protect_manual_v111": True,  # v1.1.1 신규 플레이어: 마이그레이션 불필요
         "raid_date": "",
         "raid_count": 0,
         "raid_pity": 0,
@@ -957,8 +968,16 @@ def normalize_player(p: dict, now: int) -> dict:
         p["protect_tickets"] = max(0, int(p.get("protect_tickets", 0) or 0))
     except Exception:
         p["protect_tickets"] = 0
-    mode = str(p.get("protect_mode", PROTECT_DEFAULT_MODE) or PROTECT_DEFAULT_MODE)
-    p["protect_mode"] = mode if mode in PROTECT_MODES else PROTECT_DEFAULT_MODE
+    # [v1.1.1] 1회성 마이그레이션 — v1.1.0에서 기본값 "18"로 저장된 기존 플레이어를 '파방 수동(off)'으로 전환.
+    #   protect_tickets · first_destroy_shield · 골드 · 검 · 영지 등 다른 필드는 절대 건드리지 않는다.
+    #   protect_manual_v111 이 True가 된 뒤부터는 플레이어의 선택(파방 켬/18 등)이 그대로 유지된다.
+    if not bool(p.get(PROTECT_MANUAL_FLAG, False)):
+        p["protect_mode"] = "off"
+        p[PROTECT_MANUAL_FLAG] = True
+    else:
+        mode = str(p.get("protect_mode", PROTECT_DEFAULT_MODE) or PROTECT_DEFAULT_MODE)
+        p["protect_mode"] = mode if mode in PROTECT_MODES else PROTECT_DEFAULT_MODE
+        p[PROTECT_MANUAL_FLAG] = True
     p.setdefault("raid_date", "")
     p.setdefault("raid_count", 0)
     p.setdefault("raid_pity", 0)
@@ -1122,20 +1141,48 @@ def commission_consolation(reward: int) -> int:
 
 
 def protect_threshold(player: dict):
-    """파괴방지권 자동 보호 기준 강화 수치. 'off'면 None."""
+    """파괴방지권 자동 보호 기준 강화 수치. 'off'(수동)면 None. 'all'(켬)은 +10강~ (= 파괴 확률이 생기는 전 구간)."""
     mode = str(player.get("protect_mode", PROTECT_DEFAULT_MODE) or PROTECT_DEFAULT_MODE)
     if mode == "off":
         return None
-    return int(mode) if mode in PROTECT_MODES else int(PROTECT_DEFAULT_MODE)
+    if mode in ("10", "15", "18", "19"):
+        return int(mode)
+    if mode == "all":
+        return 10  # +0~+9강은 파괴 확률 0%라 어차피 파괴 판정이 나오지 않는다
+    return None
+
+
+def protect_mode_label(player: dict) -> str:
+    """파방 모드 표시 문자열 — '수동 (파방강화)' / '+18강~ 자동' / '전체 자동'."""
+    mode = str(player.get("protect_mode", PROTECT_DEFAULT_MODE) or PROTECT_DEFAULT_MODE)
+    if mode == "all":
+        return "전체 자동"
+    if mode in ("10", "15", "18", "19"):
+        return f"+{mode}강~ 자동"
+    return "수동 (파방강화)"
 
 
 def protection_summary(player: dict) -> str:
     """내정보·검강화 응답용 한 줄 요약."""
     tickets = int(player.get("protect_tickets", 0) or 0)
-    th = protect_threshold(player)
-    mode_txt = "자동 보호 꺼짐" if th is None else f"보호: +{th}강~"
     shield_txt = "보유" if player.get("first_destroy_shield", True) else "사용 완료"
-    return f"파괴방지권 {tickets}장 · {mode_txt} · 최초 파괴 방어: {shield_txt}"
+    return f"파괴방지권 {tickets}장 · 파방: {protect_mode_label(player)} · 최초 파괴 방어: {shield_txt}"
+
+
+def can_manual_protect(player: dict) -> bool:
+    """'파방강화'로 지킬 수 있는 수단(최초 파괴 방어 또는 파괴방지권)이 하나라도 있는가."""
+    return bool(player.get("first_destroy_shield", True)) or int(player.get("protect_tickets", 0) or 0) > 0
+
+
+def enhance_quick_replies(player: dict) -> list:
+    """검강화·파방강화 응답용 퀵리플라이.
+    +10강 이상(파괴 확률 > 0%)이고 방어 수단(최초 파괴 방어/파괴방지권)이 있으면
+    '검강화' 바로 오른쪽에 '파방강화'를 노출한다 (카카오 한도 10개 유지)."""
+    base = default_quick_replies()
+    lv = int(player.get("enhance_level", 0) or 0)
+    if 10 <= lv < MAX_ENHANCE_LEVEL and can_manual_protect(player):
+        return (base[:2] + [qr("파방강화")] + base[2:])[:10]
+    return base
 
 
 def raid_win_chance(player: dict, tier: str) -> float:
@@ -2329,15 +2376,17 @@ def build_tutorial_bubbles() -> list:
         "주군, 대업의 첫걸음을 내디딜 때가 왔습니다. 소신이 천하를 호령하는 요체를 간명히 아뢰옵니다.\n\n"
         "1️⃣ 군자금 확보 — '보급' · '약탈' · '보급로' · '출석' · '의뢰' · '토벌'\n"
         "• '보급'을 명하시면 기본 500만 골드에 영지 공물이 더해져 즉시 군자금이 오릅니다. (하루 3회, KST 자정 초기화)\n"
-        "• '약탈'은 삼국지 보급로를 노려 수송대를 털며 하루 3회까지 가능합니다. '약탈' 시 무작위, '약탈 3'·'약탈 형주'로 지정하십시오.\n"
+        "• '약탈'은 삼국지 보급로를 노려 하루 3회까지 가능합니다. '약탈 3'·'약탈 형주'로 지정하십시오.\n"
         "• '보급로'로 20개 노선의 목록과 노획액을 살피십시오.\n"
         "• '출석' 하루 1회 — 1일차 1,000만 → 7일차 이상 3,000만 골드, 7일마다 +5,000만 골드!\n"
         "• '의뢰' [의뢰소] 하루 총 3회(각 의뢰 1회) — 5종 의뢰(900만~4,500만) + 영지 1곳당 +10% (최대 +100%), 출정 병력 필요·병력 소모 없음\n"
         "• '토벌' 하루 1회 — 초급/중급/상급 보스, 승리 시 골드 + 파괴방지권. 패배해도 무기·영지 피해 없음\n\n"
-        "2️⃣ 신물 단련 — '검강화' · '검판매' · '진급' · '방지권'\n"
-        "• '검강화' 비용은 최대 400만 골드. 경지가 높을수록 성공률이 줄어들어(+0→+1 100% ~ +19→+20 5%), 실패 시 단계 하락은 없고 '유지' 또는 '파괴'뿐입니다.\n"
+        "2️⃣ 신물 단련 — '검강화' · '파방강화' · '검판매' · '진급' · '방지권'\n"
+        "• '검강화' 비용은 최대 400만 골드. 경지가 높을수록 성공률이 줄어들어(+0→+1 100% ~ +19→+20 5%), 실패 시 단계 하락 없이 '유지' 또는 '파괴'뿐입니다.\n"
         "• 파괴되면 +0강으로 초기화되나, 2티어 신병기는 1티어로 강등되지 않고 2티어 +0강을 유지합니다.\n"
-        "• 다만 모든 주군께 '최초 파괴 방어'가 1회 무료로 주어집니다. 생애 첫 파괴를 자동으로 막아 주며, 이후에는 '토벌'에서 얻은 '파괴방지권'을 '방지권 10/15/18/19' 기준으로 자동 사용하십시오.\n"
+        "• '최초 파괴 방어' 1회와 '파괴방지권'(토벌 보상)이 있습니다. 기본은 '파방: 수동 (파방강화)' — 일반 '검강화'에서는 자동 소모되지 않습니다.\n"
+        "• '파방강화'를 명하시면 '파괴' 시 최초 파괴 방어 → 파괴방지권 1장 순으로 소모해 단계를 지킵니다. (성공·유지·+0~+9강은 미소모)\n"
+        "• 자동 보호: '파방 켬'·'파방 18'·'방지권 10/15/18/19' / 해제: '파방 끔'\n"
         "• +20강 달성 시 '검판매'로 2억 골드를 챙기시거나 '진급'으로 2티어 신병기를 여십시오."
     )
     b2 = (
@@ -2358,7 +2407,7 @@ def build_tutorial_bubbles() -> list:
         "• 영지 강화 +10점 / 약탈 성공 +15점 / 20강 검 달성 +50점 / 전쟁 승리 +100점.\n"
         "• '확률표'로 강화 확률·비용·판매가를, '랭킹'으로 천하 호걸의 순위를 확인하십시오.\n\n"
         "📜 군령 일람\n"
-        "튜토리얼 · 내정보 · 검강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도\n\n"
+        "튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도\n\n"
         "명만 내리시옵소서, 주군! 첫 출진으로 '보급'이나 '출석'을 명하시겠습니까?"
     )
     return [b1, b2, b3]
@@ -2425,7 +2474,13 @@ def _cmd_info(db, player, now):
     return kakao_text("\n".join(lines), default_quick_replies())
 
 
-def _cmd_enhance(db, player, now):
+def _cmd_enhance(db, player, now, use_protection: bool = False):
+    """검강화(일반) — v1.1.1부터 기본(파방 수동)에서는 방어 수단을 절대 자동 소모하지 않는다.
+    use_protection=True('파방강화'): 원할 때만 방어 수단을 1회 소모하는 보호 강화.
+      - 수단(최초 파괴 방어 또는 파괴방지권) 확인을 골드 차감·주사위 굴림보다 먼저 수행.
+      - '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 소모(단계 유지). 성공·유지 시 미소모.
+      - +0~+9강(파괴 확률 0%)은 방어 수단을 쓰지 않고 안내 후 일반 강화.
+    """
     tier = int(player.get("tier", 1))
     weapon = _weapon_name(player)
     lv = int(player["enhance_level"])
@@ -2436,21 +2491,40 @@ def _cmd_enhance(db, player, now):
             description=f"더 이상 강화할 수 없는 신기의 경지입니다. '검판매'로 2억 골드를 챙기시거나 '진급'으로 2티어 신병기를 여십시오.\n🛡️ {protection_summary(player)}",
             image_url=get_sword_image_url(tier, weapon, lv),
             buttons=[btn("검판매", "검판매"), btn("진급", "진급")],
-            quick_replies=default_quick_replies(),
+            quick_replies=enhance_quick_replies(player),
         )
+
+    manual_note = ""
+    if use_protection:
+        # [v1.1.1] 수단 확인이 먼저! 없으면 골드도 차감하지 않고 주사위도 굴리지 않는다.
+        if not can_manual_protect(player):
+            return kakao_text(
+                "사용 가능한 최초 파괴 방어 또는 파괴방지권이 없습니다. 토벌로 파괴방지권을 얻거나 일반 검강화를 이용해 주세요.",
+                [qr("토벌"), qr("검강화"), qr("내정보"), qr("방지권")],
+            )
+        if lv < 10:
+            # +0~+9강은 파괴 확률 0% — 방어 수단을 쓰지 않고 일반 강화한다.
+            manual_note = f"현재 +{lv}강은 파괴 확률이 0%라 파방을 쓰지 않고 일반 강화합니다.\n"
+            use_protection = False
 
     cost = enhance_cost(lv)
     if player["gold"] < cost:
         return kakao_text(
             f"💸 자금이 부족합니다.\n• 필요 비용: {fmt_gold_full(cost)}\n• 보유 자금: {fmt_gold_full(player['gold'])}\n"
             f"'보급'·'약탈'·'의뢰'로 군자금을 모으십시오.\n🛡️ {protection_summary(player)}",
-            default_quick_replies(),
+            enhance_quick_replies(player),
         )
 
     success, keep, destroy = enhance_rates(lv)
     player["gold"] -= cost
     result = resolve_enhance(lv)
     rates_txt = f"확률: 성공 {success:g}% / 유지 {keep:g}% / 파괴 {destroy:g}%"
+    action_tag = "🛡️ 파방강화" if use_protection else "⚒️ 검강화"
+    # 파방강화로 성공·유지가 나오면 방어 수단은 소모되지 않는다는 안내
+    protect_kept_note = (
+        "· 🛡️ 파방강화 — '파괴' 판정이 아니므로 최초 파괴 방어·파괴방지권은 소모되지 않았습니다.\n"
+        if use_protection else ""
+    )
 
     if result == "success":
         new_lv = lv + 1
@@ -2460,7 +2534,12 @@ def _cmd_enhance(db, player, now):
         if new_lv == MAX_ENHANCE_LEVEL:
             add_week_score(player, "enhance_20", now)
             score_note = f"\n🏳️ 20강 달성! 3국 점수 +{MISSION_POINTS['enhance_20']}점"
-        intro = f"⚒️ {rates_txt}\n· 강화 비용 {fmt_gold_full(cost)} 차감 · {tier}티어 {weapon} +{new_lv}강\n🛡️ {protection_summary(player)}"
+        intro = (
+            f"{manual_note}{action_tag} {rates_txt}\n"
+            f"· 강화 비용 {fmt_gold_full(cost)} 차감 · {tier}티어 {weapon} +{new_lv}강\n"
+            f"{protect_kept_note}"
+            f"🛡️ {protection_summary(player)}"
+        )
         desc = f"{lore}\n남은 자금: {fmt_gold(player['gold'])}{score_note}"
         return kakao_card(
             title=f"🔥 강화 성공! {weapon} +{new_lv}강",
@@ -2468,12 +2547,17 @@ def _cmd_enhance(db, player, now):
             image_url=get_sword_image_url(tier, weapon, new_lv),
             intro_text=intro,
             buttons=[btn("한 번 더", "검강화"), btn("내정보", "내정보")],
-            quick_replies=default_quick_replies(),
+            quick_replies=enhance_quick_replies(player),
         )
 
     if result == "keep":
         lore = _weapon_lore(player, lv) if lv >= 1 else LORE_ZERO
-        intro = f"🛡️ {rates_txt}\n· 강화 비용 {fmt_gold_full(cost)} 차감 — 단계 하락은 없습니다.\n🛡️ {protection_summary(player)}"
+        intro = (
+            f"{manual_note}{action_tag} {rates_txt}\n"
+            f"· 강화 비용 {fmt_gold_full(cost)} 차감 — 단계 하락은 없습니다.\n"
+            f"{protect_kept_note}"
+            f"🛡️ {protection_summary(player)}"
+        )
         desc = f"단계는 그대로 {weapon} +{lv}강입니다.\n{lore}\n남은 자금: {fmt_gold(player['gold'])}"
         return kakao_card(
             title=f"🛡️ 강화 유지 — +{lv}강 그대로",
@@ -2481,58 +2565,67 @@ def _cmd_enhance(db, player, now):
             image_url=get_sword_image_url(tier, weapon, lv),
             intro_text=intro,
             buttons=[btn("다시 도전", "검강화"), btn("내정보", "내정보")],
-            quick_replies=default_quick_replies(),
+            quick_replies=enhance_quick_replies(player),
         )
 
     # destroy — 하락 없음.
-    # ① 최초 파괴 방어(생애 1회 무료, 기존 유저 포함 기본 보유) → ② 파괴방지권(기준 강화 이상이면 1장 소모) → ③ 둘 다 없으면 +0강 초기화
-    # 2티어는 어떤 경우에도 2티어 자격 유지.
-    if player.get("first_destroy_shield", True):
-        player["first_destroy_shield"] = False
-        intro = (
-            f"💥 {rates_txt}\n"
-            f"· 강화 비용 {fmt_gold_full(cost)} 차감 — '파괴' 판정!\n"
-            f"🛡️ 최초 파괴 방어 발동! 생애 첫 파괴를 막고 +{lv}강을 지켜냈습니다! "
-            f"(이후 파괴는 토벌에서 얻은 파괴방지권으로 방어할 수 있습니다.)\n"
-            f"🛡️ {protection_summary(player)}"
-        )
-        desc = (
-            f"{weapon} +{lv}강 그대로 — 최초 파괴 방어 1회 사용 (이제 사용 완료)\n"
-            f"남은 자금: {fmt_gold(player['gold'])}\n"
-            f"{_weapon_lore(player, lv)}"
-        )
-        return kakao_card(
-            title=f"🛡️ 최초 파괴 방어 발동! +{lv}강 보호",
-            description=desc,
-            image_url=get_sword_image_url(tier, weapon, lv),
-            intro_text=intro,
-            buttons=[btn("한 번 더", "검강화"), btn("토벌", "토벌")],
-            quick_replies=default_quick_replies(),
-        )
-    threshold = protect_threshold(player)
-    tickets = int(player.get("protect_tickets", 0) or 0)
-    if threshold is not None and tickets > 0 and lv >= threshold:
-        player["protect_tickets"] = tickets - 1
-        remaining = tickets - 1
-        intro = (
-            f"💥 {rates_txt}\n"
-            f"· 강화 비용 {fmt_gold_full(cost)} 차감 — '파괴' 판정!\n"
-            f"🛡️ 파괴방지권 발동! 파괴를 막고 +{lv}강을 지켜냈습니다. (남은 파괴방지권: {remaining}장)\n"
-            f"🛡️ {protection_summary(player)}"
-        )
-        desc = (
-            f"{weapon} +{lv}강 그대로 — 파괴방지권 1장 소모 (남은 {remaining}장)\n"
-            f"남은 자금: {fmt_gold(player['gold'])}\n"
-            f"{_weapon_lore(player, lv)}"
-        )
-        return kakao_card(
-            title=f"🛡️ 파괴방지권 발동! +{lv}강 보호",
-            description=desc,
-            image_url=get_sword_image_url(tier, weapon, lv),
-            intro_text=intro,
-            buttons=[btn("한 번 더", "검강화"), btn("토벌", "토벌")],
-            quick_replies=default_quick_replies(),
-        )
+    # v1.1.1 규칙:
+    #   · 파방강화(use_protection=True): 수단 확인 완료 → 최초 파괴 방어 → 파괴방지권 1장 순서로 소모(기준 무관), 단계 유지.
+    #   · 일반 검강화: protect_mode != off(자동 보호를 명시적으로 켠 경우)에만 최초 파괴 방어 → 기준 이상이면 파괴방지권 1장 소모.
+    #     기본(off)에서는 어떤 방어 수단도 소모하지 않고 +0강 초기화.
+    #   · 2티어는 어떤 경우에도 2티어 자격 유지.
+    auto_threshold = protect_threshold(player)
+    if use_protection or auto_threshold is not None:
+        if player.get("first_destroy_shield", True):
+            player["first_destroy_shield"] = False
+            lead = "🛡️ 파방강화 발동 — 최초 파괴 방어 발동!" if use_protection else "🛡️ 최초 파괴 방어 발동!"
+            intro = (
+                f"💥 {rates_txt}\n"
+                f"· 강화 비용 {fmt_gold_full(cost)} 차감 — '파괴' 판정!\n"
+                f"{lead} 생애 첫 파괴를 막고 +{lv}강을 지켜냈습니다! "
+                f"(이후 파괴는 토벌에서 얻은 파괴방지권으로 방어할 수 있습니다.)\n"
+                f"🛡️ {protection_summary(player)}"
+            )
+            desc = (
+                f"{weapon} +{lv}강 그대로 — 최초 파괴 방어 1회 사용 (이제 사용 완료)\n"
+                f"남은 자금: {fmt_gold(player['gold'])}\n"
+                f"{_weapon_lore(player, lv)}"
+            )
+            retry = btn("파방강화", "파방강화") if (use_protection and can_manual_protect(player)) else btn("한 번 더", "검강화")
+            return kakao_card(
+                title=f"🛡️ 최초 파괴 방어 발동! +{lv}강 보호",
+                description=desc,
+                image_url=get_sword_image_url(tier, weapon, lv),
+                intro_text=intro,
+                buttons=[retry, btn("토벌", "토벌")],
+                quick_replies=enhance_quick_replies(player),
+            )
+        tickets = int(player.get("protect_tickets", 0) or 0)
+        ticket_ok = tickets > 0 and (use_protection or (auto_threshold is not None and lv >= auto_threshold))
+        if ticket_ok:
+            player["protect_tickets"] = tickets - 1
+            remaining = tickets - 1
+            lead = "🛡️ 파방강화 발동 — 파괴방지권 발동!" if use_protection else "🛡️ 파괴방지권 발동!"
+            intro = (
+                f"💥 {rates_txt}\n"
+                f"· 강화 비용 {fmt_gold_full(cost)} 차감 — '파괴' 판정!\n"
+                f"{lead} 파괴를 막고 +{lv}강을 지켜냈습니다. (남은 파괴방지권: {remaining}장)\n"
+                f"🛡️ {protection_summary(player)}"
+            )
+            desc = (
+                f"{weapon} +{lv}강 그대로 — 파괴방지권 1장 소모 (남은 {remaining}장)\n"
+                f"남은 자금: {fmt_gold(player['gold'])}\n"
+                f"{_weapon_lore(player, lv)}"
+            )
+            retry = btn("파방강화", "파방강화") if (use_protection and can_manual_protect(player)) else btn("한 번 더", "검강화")
+            return kakao_card(
+                title=f"🛡️ 파괴방지권 발동! +{lv}강 보호",
+                description=desc,
+                image_url=get_sword_image_url(tier, weapon, lv),
+                intro_text=intro,
+                buttons=[retry, btn("토벌", "토벌")],
+                quick_replies=enhance_quick_replies(player),
+            )
 
     player["enhance_level"] = 0
     if tier >= 2:
@@ -2541,14 +2634,25 @@ def _cmd_enhance(db, player, now):
     else:
         after_txt = f"{weapon}(1티어) +0강으로 초기화되었습니다."
         desc = f"{weapon} +0강 초기화 (1티어)\n남은 자금: {fmt_gold(player['gold'])}"
-    intro = f"💥 {rates_txt}\n· 강화 비용 {fmt_gold_full(cost)} 차감 — 실패 시 단계 하락 없이 파괴 처리되었습니다.\n· {after_txt}\n🛡️ {protection_summary(player)}"
+    manual_keep_note = ""
+    if auto_threshold is None and can_manual_protect(player):
+        manual_keep_note = (
+            "\n· 🛡️ 파방: 수동 (기본) — 보유한 최초 파괴 방어·파괴방지권은 소모되지 않았습니다. "
+            "원하실 때 '파방강화'로 방어하십시오."
+        )
+    intro = (
+        f"{manual_note}💥 {rates_txt}\n"
+        f"· 강화 비용 {fmt_gold_full(cost)} 차감 — 실패 시 단계 하락 없이 파괴 처리되었습니다.\n"
+        f"· {after_txt}{manual_keep_note}\n"
+        f"🛡️ {protection_summary(player)}"
+    )
     return kakao_card(
         title=f"💥 무기 파괴! +{lv}강 도전 실패",
         description=desc,
         image_url=get_sword_image_url(tier, weapon, 0),
         intro_text=intro,
         buttons=[btn("다시 시작", "검강화"), btn("보급 받기", "보급")],
-        quick_replies=default_quick_replies(),
+        quick_replies=enhance_quick_replies(player),
     )
 
 
@@ -3489,25 +3593,33 @@ def _cmd_raid(db, player, now, tier: str):
 
 
 def _cmd_protect(db, player, now, arg: str = ""):
-    """방지권 — 파괴방지권 보유량·자동 보호 기준 조회/설정 (+10/+15/+18/+19강 · 끔/off)."""
+    """방지권/파방 — 파괴방지권 보유량·파방 모드 조회/설정.
+    [v1.1.1] 기본은 수동(off) — '파방강화'로 원할 때만 사용. '파방 켬'/'방지권 18' 등으로 자동 보호를 명시적으로 켤 수 있다."""
     arg_raw = (arg or "").strip()
     tickets = int(player.get("protect_tickets", 0) or 0)
-    shield_txt = "보유 (생애 1회 — 다음 파괴를 자동으로 막아줍니다)" if player.get("first_destroy_shield", True) else "사용 완료"
+    shield_on = bool(player.get("first_destroy_shield", True))
+    shield_txt = "보유 (생애 1회 — '파방강화' 또는 자동 보호 시 사용)" if shield_on else "사용 완료"
     if not arg_raw:
         th = protect_threshold(player)
-        mode_txt = "꺼짐 (파괴 시 +0강 초기화)" if th is None else f"+{th}강 이상 (파괴 시 1장 자동 소모 → 단계 유지)"
+        if th is None:
+            mode_txt = "수동 (파방강화) — 원하실 때만 '파방강화'로 방어"
+        elif str(player.get("protect_mode")) == "all":
+            mode_txt = "전체 자동 (+10강 이상 — 파괴 확률이 생기는 모든 구간)"
+        else:
+            mode_txt = f"+{th}강 이상 자동 (파괴 시 1장 자동 소모 → 단계 유지)"
         lines = [
             "🛡️ [파괴방지권 — 현황]",
             f"• 최초 파괴 방어: {shield_txt}",
             f"• 보유 파괴방지권: {tickets}장",
-            f"• 자동 보호 기준: {mode_txt}",
-            "• 효과: '검강화'에서 '파괴' 판정이 나오면 기준 강화 이상일 때 방지권 1장을 자동 소모해 강화 단계를 지켜냅니다. (기준 미만에서는 소모되지 않음)",
+            f"• 파방 모드: {mode_txt}",
+            "• 사용: '파방강화'라고 명하시면 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 1회 소모해 단계를 지켜냅니다. (성공·유지 시 미소모)",
+            "• 기본은 파방: 수동 (파방강화) — 일반 '검강화'만으로는 최초 파괴 방어·파괴방지권이 절대 자동 소모되지 않습니다.",
+            "• 자동 보호를 원하시면: '파방 켬' · '파방 18' · '방지권 10/15/18/19' · '파방 끔'",
             "• 획득: '토벌' 승리 (하루 1회)",
-            "• 설정: '방지권 10' · '방지권 15' · '방지권 18' · '방지권 19' · '방지권 끔'",
         ]
         return kakao_text(
             "\n".join(lines),
-            [qr("방지권 10"), qr("방지권 15"), qr("방지권 18"), qr("방지권 19"), qr("방지권 끔"), qr("토벌"), qr("검강화"), qr("내정보")],
+            [qr("파방강화"), qr("파방 켬"), qr("방지권 18"), qr("방지권 끔"), qr("토벌"), qr("검강화"), qr("내정보")],
         )
     a = arg_raw.replace(" ", "").lower()
     if a.endswith("강"):
@@ -3515,27 +3627,35 @@ def _cmd_protect(db, player, now, arg: str = ""):
     if a in ("끔", "끄기", "해제", "off"):
         player["protect_mode"] = "off"
         return kakao_text(
-            "✅ 파괴방지권 자동 보호를 해제했습니다. 이제 '파괴' 판정 시 방지권이 소모되지 않고 +0강으로 초기화됩니다.\n"
-            f"• 보유 파괴방지권: {tickets}장 · 최초 파괴 방어: {'보유' if player.get('first_destroy_shield', True) else '사용 완료'}",
-            [qr("방지권"), qr("방지권 18"), qr("검강화"), qr("내정보")],
+            "✅ 파괴방지권 자동 보호를 해제했습니다 (파방: 수동 (파방강화)). 이제 일반 '검강화'에서는 '파괴' 판정 시 최초 파괴 방어·파괴방지권이 소모되지 않고 +0강으로 초기화됩니다. 원하실 때 '파방강화'로 방어하십시오.\n"
+            f"• 보유 파괴방지권: {tickets}장 · 최초 파괴 방어: {'보유' if shield_on else '사용 완료'}",
+            [qr("파방강화"), qr("방지권"), qr("검강화"), qr("내정보")],
         )
     if a in ("10", "15", "18", "19"):
         player["protect_mode"] = a
         return kakao_text(
-            f"✅ 파괴방지권 자동 보호 기준을 +{a}강 이상으로 설정했습니다.\n"
-            f"• +{a}강 이상에서 '파괴' 판정 시 방지권 1장을 자동 소모하고 단계를 지켜냅니다.\n"
+            f"✅ 파괴방지권 자동 보호 기준을 +{a}강 이상으로 설정했습니다 (파방: +{a}강~ 자동).\n"
+            f"• 이제 일반 '검강화'에서 +{a}강 이상 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 자동 소모하여 단계를 지켜냅니다.\n"
             f"• 보유 파괴방지권: {tickets}장",
-            [qr("방지권"), qr("검강화"), qr("토벌"), qr("내정보")],
+            [qr("파방강화"), qr("방지권"), qr("검강화"), qr("토벌"), qr("내정보")],
+        )
+    if a in ("켬", "켜기", "키기", "on", "all", "전체", "자동"):
+        player["protect_mode"] = "all"
+        return kakao_text(
+            "✅ 파괴방지권 자동 보호를 켰습니다 (파방: 전체 자동).\n"
+            "• 이제 일반 '검강화'에서 +10강 이상 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 자동 소모하여 단계를 지켜냅니다.\n"
+            f"• 보유 파괴방지권: {tickets}장",
+            [qr("파방강화"), qr("방지권"), qr("검강화"), qr("토벌"), qr("내정보")],
         )
     return kakao_text(
-        f"❌ '{arg_raw}'은(는) 설정할 수 없습니다. '10' · '15' · '18' · '19' 또는 '끔(off)' 중에서 선택해 주십시오.",
-        [qr("방지권 10"), qr("방지권 15"), qr("방지권 18"), qr("방지권 19"), qr("방지권 끔"), qr("방지권")],
+        f"❌ '{arg_raw}'은(는) 설정할 수 없습니다. '10' · '15' · '18' · '19' · '켬(on)' · '끔(off)' 중에서 선택해 주십시오.",
+        [qr("파방 10"), qr("파방 15"), qr("파방 18"), qr("파방 19"), qr("파방 켬"), qr("파방 끔"), qr("방지권")],
     )
 
 
 FALLBACK_TEXT = (
     "주군, 아직 정해지지 않은 군령입니다. '튜토리얼'을 명하시면 천하 경영의 도리를 아뢰겠습니다.\n\n"
-    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도"
+    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 파방 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도"
 )
 
 
@@ -3627,14 +3747,18 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
         if compact.startswith(prefix) and len(compact) > len(prefix):
             return _cmd_patrol(db, player, now, compact[len(prefix):])
 
-    if compact in ("방지권", "파괴방지권", "보호권"):
+    # ── v1.1.1 파방 수동 전환: '파방강화'(원할 때만 방어 1회) · '파방' 별칭 ──
+    PA_STRENGTHEN_ALIASES = (
+        "파방강화", "방지강화", "보호강화", "검강화파방", "검강화방지권", "검강화보호",
+    )
+    if compact in PA_STRENGTHEN_ALIASES:
+        return _cmd_enhance(db, player, now, use_protection=True)
+
+    if compact in ("방지권", "파괴방지권", "파괴방지", "보호권", "파방"):
         return _cmd_protect(db, player, now, "")
-    if compact.startswith("방지권") or compact.startswith("파괴방지권"):
-        if compact.startswith("파괴방지권"):
-            arg = compact[len("파괴방지권"):]
-        else:
-            arg = compact[len("방지권"):]
-        return _cmd_protect(db, player, now, arg)
+    for prefix in ("파괴방지권", "방지권", "파괴방지", "보호권", "파방"):
+        if compact.startswith(prefix) and len(compact) > len(prefix):
+            return _cmd_protect(db, player, now, compact[len(prefix):])
 
     if compact in ("토벌", "보스", "던전", "토벌메뉴"):
         return _cmd_raid_menu(db, player, now)
