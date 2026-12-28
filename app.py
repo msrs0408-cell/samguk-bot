@@ -68,6 +68,9 @@
    - 쟁탈 승리: 보유자 골드의 10%(최대 1,000만 G) 탈취 + 새 보유자 영지 중 무작위 자동 은닉 · 패배: 손실 0 · 15분 재시도 대기(군량 30석 즉시 추적) · 방어 성공마다 다음 침입자 승률 +5%p(최대 +30%p, 빼앗기면 초기화) · 탈취 직후 10분 결계.
    - 주간 결산: refresh_weeks에서 매주 월요일 00:00 KST(첫 지급 2026-W53→2027-W01) 보유자에게 파괴방지권 10장 + 3억 골드를 영지 초기화보다 먼저·정확히 1회 지급(사전에 어디에도 보상 문구를 노출하지 않음).
    - 영지쟁탈: 점령된 적국 영지 1곳 공성 — 하루 3회 · 참전비 1,000만 G · 최소 병력 10명 · 승리 시 영지 획득(+Lv 유지, 주간 점수 +20) + 1시간 재쟁탈 보호 · 패배 시 참전비만 소모(검·영지·병력 손실 없음). 승률은 전투력 비율 25~85%에서 수비 영지 (Lv-1)×3%p 차감 후 20~80%로 클램프. 기존 '전쟁'은 100% 불변.
+16. [v1.4.1 영지쟁탈 같은 세력 허용 — 2026-12-29] 은우님 지시 "삼국의 서막 같은 세력도 쟁탈 가능하게 만들어".
+   - 영지쟁탈 목록·공성 대상에서 '같은 세력 제외' 조건 삭제 — 본인 영지(own uid == uid)만 제외하고 다른 주군의 점령 영지 전체(같은 세력 포함)를 쟁탈할 수 있다.
+   - 그 외 모든 수치·규칙 불변: 하루 3회 · 참전비 1,000만 G · 최소 병력 10명 · (Lv-1)×3%p 차감 · 최종 20~80% · 승리 +Lv 유지·주간 +20·1시간 보호 · 패배 시 참전비만 소모 · 옥새 소문 없는 재배치 · 기존 '전쟁' 100% 불변.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -102,7 +105,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.4.1"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -471,7 +474,7 @@ SEAL_CHANCE_MIN = 20.0             # 기본 승률(전투력 비율) 20% ~ 85%
 SEAL_CHANCE_MAX = 85.0
 SEAL_CHANCE_TOTAL_CAP = 95.0       # 피로도 보정 포함 최종 상한 95%
 
-# [v1.4.0] 영지쟁탈 — 점령된 적국 영지 공성
+# [v1.4.0] 영지쟁탈 — 점령된 타 주군 영지 공성 (v1.4.1부터 같은 세력 포함)
 DAILY_CONTEST_LIMIT = 3
 CONTEST_ENTRY_COST = 10_000_000    # 참전비 1,000만 G (시도 시 차감)
 CONTEST_MIN_TROOPS = 10            # 최소 병력 10명 (소모 없음)
@@ -2807,7 +2810,7 @@ def build_tutorial_bubbles() -> list:
         "🏰 영지 · 군사 · 전쟁\n"
         "• 모병 — 10명 500만 G · 영지점령 · 영지강화 (위계: 산 < 일반영지 < 궁)\n"
         "• 약탈 — 일 3회 · 전쟁 — 2일에 3회 (전투력은 전쟁 승패에 일절 반영되지 않으며 일정) · 연습전 · /지도\n"
-        "• 영지쟁탈 — 점령된 적국 영지 1곳 공성 · 하루 3회 · 참전비 1,000만 G · 최소 병력 10명 · 승리 시 영지 획득(+Lv 유지), 패배 시 참전비만 소모\n"
+        "• 영지쟁탈 — 점령된 타 주군 영지 1곳 공성(같은 세력 포함) · 하루 3회 · 참전비 1,000만 G · 최소 병력 10명 · 승리 시 영지 획득(+Lv 유지), 패배 시 참전비만 소모\n"
         "• 주간 초기화 — 매주 월요일 00시(KST) 주간 점수·영지 점령 초기화 (첫 영지 초기화: 2027-01-04)\n"
     )
     part_b = (
@@ -4873,7 +4876,7 @@ def _prepend_notices(resp, notices: list):
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# v1.4.0 ② 영지쟁탈 — 점령된 적국 영지 1곳 공성 (기존 '전쟁'은 100% 불변)
+# v1.4.0 ② 영지쟁탈 — 점령된 타 주군 영지 1곳 공성 (v1.4.1부터 같은 세력 포함 · 기존 '전쟁'은 100% 불변)
 # ──────────────────────────────────────────────────────────────────────────────
 def _territory_shield_until(db: dict, name: str) -> int:
     shields = db.get(TERRITORY_SHIELDS_KEY)
@@ -4905,14 +4908,13 @@ def _add_week_points(player: dict, pts: int, now: int) -> int:
 
 
 def _cmd_contest_list(db, player, uid, now):
-    """'영지쟁탈' — 점령된 적국 영지 목록(등급·+Lv·주인·세력·보호시간·남은 횟수)."""
+    """'영지쟁탈' — 점령된 다른 주군의 영지 목록(등급·+Lv·주인·세력·보호시간·남은 횟수). 같은 세력 포함, 본인 영지만 제외."""
     today = kst_date_str(now)
     used = _safe_int(player.get("contest_count", 0), 0) if player.get("contest_date") == today else 0
     left = max(0, DAILY_CONTEST_LIMIT - used)
     owners = all_territory_owners(db)
-    my_faction = player.get("faction", "")
     lines = [
-        "⚔️ [영지쟁탈 — 점령된 적국 영지 공성]",
+        "⚔️ [영지쟁탈 — 점령된 영지 공성 (같은 세력 포함)]",
         f"• 오늘 남은 쟁탈: {left}/{DAILY_CONTEST_LIMIT}회 · 참전비 {fmt_gold(CONTEST_ENTRY_COST)} · 최소 병력 {CONTEST_MIN_TROOPS}명",
         f"• 승리: 해당 영지 획득(+Lv 유지) + 3국 점수 +{CONTEST_WIN_WEEK_SCORE} · 패배: 참전비만 소모(검·영지·병력 손실 없음)",
         f"• 쟁탈로 주인이 바뀐 영지는 {CONTEST_SHIELD_SECONDS // 60}분간 재쟁탈 보호",
@@ -4921,7 +4923,7 @@ def _cmd_contest_list(db, player, uid, now):
     rows = []
     for ter in TERRITORIES:
         own = owners.get(ter["name"])
-        if not own or own["faction"] == my_faction:
+        if not own or own["uid"] == uid:
             continue
         shield = _territory_shield_until(db, ter["name"])
         sh_txt = f" · 🛡️ {fmt_duration(shield - now)} 보호" if shield > now else ""
@@ -4931,15 +4933,15 @@ def _cmd_contest_list(db, player, uid, now):
     if rows:
         lines.extend(rows)
         lines.append("")
-        lines.append("명령 예: '영지쟁탈 " + next(t["name"] for t in TERRITORIES if t["name"] in owners and owners[t["name"]]["faction"] != my_faction) + "'")
+        lines.append("명령 예: '영지쟁탈 " + next(t["name"] for t in TERRITORIES if t["name"] in owners and owners[t["name"]]["uid"] != uid) + "'")
     else:
-        lines.append("지금은 쟁탈할 수 있는 적국 점령 영지가 없습니다.")
+        lines.append("지금은 쟁탈할 수 있는 다른 주군의 영지가 없습니다.")
     lines.append("※ 무주지는 '영지점령 <영지>'로 점령하십시오.")
     return kakao_text("\n".join(lines), [qr("영지쟁탈"), qr("영지목록"), qr("내정보"), qr("/지도")], scene="war")
 
 
 def _cmd_contest(db, player, uid, now, ter_name: str):
-    """'영지쟁탈 <영지>' — 점령된 적국 영지 1곳 공성.
+    """'영지쟁탈 <영지>' — 점령된 타 주군 영지 1곳 공성 (같은 세력 포함, 본인 영지만 불가).
     참전비 1,000만 G(시도 시 차감) · 최소 병력 10명(소모 없음) · 하루 3회(KST 자정 리셋) · 승리 시 +Lv 유지 이전 +
     주간 점수 +20 + 1시간 보호(옥새가 그곳에 숨어 있었다면 소문 없이 재배치). 패배 시 참전비 외 손실 0."""
     ter_name = (ter_name or "").strip()
@@ -4964,11 +4966,6 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
         return reply(
             f"🏰 {ter_name}은(는) 이미 주군의 영지입니다. ('영지강화 {ter_name}')",
             [qr("영지목록"), qr("내정보")],
-        )
-    if own["faction"] == player.get("faction"):
-        return reply(
-            f"🤝 {ter_name}은(는) 같은 세력 {own['name']}[{own['faction']}] 주군의 영지입니다. 같은 세력은 쟁탈할 수 없습니다.",
-            [qr("영지쟁탈"), qr("영지목록"), qr("내정보")],
         )
     today = kst_date_str(now)
     if player.get("contest_date") != today:
@@ -5219,7 +5216,7 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
     if compact in ("지도펼치기", "비도해독", "봉인해제", "지도확인"):
         return _cmd_open_mystery_map(db, player, uid, now)
 
-    # ── [v1.4.0] 영지쟁탈 — 점령된 적국 영지 공성 (기존 '전쟁'과 별개) ──
+    # ── [v1.4.0] 영지쟁탈 — 점령된 타 주군 영지 공성 (v1.4.1부터 같은 세력 포함 · 기존 '전쟁'과 별개) ──
     if compact in ("영지쟁탈", "쟁탈", "공성"):
         return _cmd_contest_list(db, player, uid, now)
     for prefix in ("영지쟁탈", "쟁탈", "공성"):
