@@ -62,6 +62,12 @@
 14. [v1.3.2 강화 비용 곡선 A안 — 2026-12-27] 은우님 선택 "📈 A안: 35만 시작 → +15 240만 → +20 딱 400만 (기대 52.2억)".
    - 검 강화 비용만 변경: 35만 × (400만/35만)^(lv/19) → 만 원 단위 반올림, 0→1 35만 … +10→+11 126만 … +15→+16 240만 … +18→+19 352만 → +19→+20 정확히 400만 (1.22 거듭제곱으로 13강부터 400만에 조기 상한되던 문제 수정).
    - 그 외 전부 불변: TERRITORY_UPGRADE_COST 1,000만 고정, ENHANCE_TABLE·SELL_PRICES·SUPPLY_BASE_GOLD·주간 영지 초기화(2027-W01)·씬 10종·무기 105장·영지 15곳.
+15. [v1.4.0 전국옥새 이스터에그 쟁탈전 + 영지쟁탈 — 2026-12-28] 은우님 지시.
+   - 옥새: db["imperial_seal"]에 첫 1회만 랜덤 보유자 지정(재시작·재배포에도 절대 재추첨 없음). 초기 보유자·보유자에게만 최초 1회 "옥새를 보유중입니다." 비공개 고지(1회 표시 후 소멸, 내정보·/health·/지도·랭킹·튜토리얼·대장간에 절대 노출 없음).
+   - 대장간 '낡은 지도'(골드 2,000만 + 용린석 2개 → mystery_maps) → '지도 펼치기'로 붉은 인장의 흔적(은닉 영지+주인)을 비공개 확인(여전히 '옥새'라 부르지 않음) → '흔적 추적'으로 쟁탈전.
+   - 쟁탈 승리: 보유자 골드의 10%(최대 1,000만 G) 탈취 + 새 보유자 영지 중 무작위 자동 은닉 · 패배: 손실 0 · 15분 재시도 대기(군량 30석 즉시 추적) · 방어 성공마다 다음 침입자 승률 +5%p(최대 +30%p, 빼앗기면 초기화) · 탈취 직후 10분 결계.
+   - 주간 결산: refresh_weeks에서 매주 월요일 00:00 KST(첫 지급 2026-W53→2027-W01) 보유자에게 파괴방지권 10장 + 3억 골드를 영지 초기화보다 먼저·정확히 1회 지급(사전에 어디에도 보상 문구를 노출하지 않음).
+   - 영지쟁탈: 점령된 적국 영지 1곳 공성 — 하루 3회 · 참전비 1,000만 G · 최소 병력 10명 · 승리 시 영지 획득(+Lv 유지, 주간 점수 +20) + 1시간 재쟁탈 보호 · 패배 시 참전비만 소모(검·영지·병력 손실 없음). 승률은 전투력 비율 25~85%에서 수비 영지 (Lv-1)×3%p 차감 후 20~80%로 클램프. 기존 '전쟁'은 100% 불변.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -96,7 +102,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.4.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -444,6 +450,38 @@ IRON_TICKET_COST = 8              # 파방제작 — 현철 8개 + 용린석 2�
 TICKET_DRAGON_STONE_COST = 2
 WHETSTONE_IRON_COST = 4           # 숫돌 — 현철 4개 → 다음 강화 1회 성공률 +3.0%p
 WHETSTONE_BONUS = 3.0
+
+# [v1.4.0] 전국옥새(傳國玉璽) 이스터에그 쟁탈전 — 비밀 글로벌 상태(db["imperial_seal"])
+IMPERIAL_SEAL_KEY = "imperial_seal"
+TERRITORY_SHIELDS_KEY = "territory_shields"  # [v1.4.0] 영지쟁탈 후 1시간 재쟁탈 보호
+NON_PLAYER_DB_KEYS = (IMPERIAL_SEAL_KEY, TERRITORY_SHIELDS_KEY)
+SEAL_MAP_GOLD_COST = 20_000_000    # 낡은 지도 제작 — 골드 2,000만
+SEAL_MAP_STONE_COST = 2            # + 용린석 2개
+SEAL_MOVE_COOLDOWN = 6 * 3600      # 보유자 은닉 이동 쿨타임 6시간 (첫 은닉은 대기 없음)
+SEAL_SHIELD_SECONDS = 600          # 빼앗긴 직후 10분 결계
+SEAL_RETRY_COOLDOWN = 15 * 60      # 패배 후 15분 재시도 대기
+SEAL_RETRY_FOOD_COST = 30          # '군량 추적' 즉시 재시도 — 군량 30석
+SEAL_STEAL_RATE = 0.10             # 탈취: 보유자 골드의 10%
+SEAL_STEAL_CAP = 10_000_000        # 최대 1,000만 G
+SEAL_WEEK_TICKETS = 10             # 일요일 결산 보상 — 파괴방지권 10장
+SEAL_WEEK_GOLD = 300_000_000       # + 3억 골드
+SEAL_FATIGUE_STEP = 5              # 방어 성공 1회당 다음 침입자 승률 +5%p
+SEAL_FATIGUE_CAP = 30              # 최대 +30%p
+SEAL_CHANCE_MIN = 20.0             # 기본 승률(전투력 비율) 20% ~ 85%
+SEAL_CHANCE_MAX = 85.0
+SEAL_CHANCE_TOTAL_CAP = 95.0       # 피로도 보정 포함 최종 상한 95%
+
+# [v1.4.0] 영지쟁탈 — 점령된 적국 영지 공성
+DAILY_CONTEST_LIMIT = 3
+CONTEST_ENTRY_COST = 10_000_000    # 참전비 1,000만 G (시도 시 차감)
+CONTEST_MIN_TROOPS = 10            # 최소 병력 10명 (소모 없음)
+CONTEST_SHIELD_SECONDS = 3600      # 쟁탈로 주인이 바뀐 영지 1시간 재쟁탈 보호
+CONTEST_BASE_MIN = 25.0            # 전투력 비율 기본 승률 25% ~ 85%
+CONTEST_BASE_MAX = 85.0
+CONTEST_FORTIFY_PER_LEVEL = 3.0    # 수비 영지 (Lv-1)×3%p 차감
+CONTEST_FINAL_MIN = 20.0           # 최종 승률 20% ~ 80%
+CONTEST_FINAL_MAX = 80.0
+CONTEST_WIN_WEEK_SCORE = 20        # 승리 시 주간 3국 점수 +20
 
 # 검 강화 확률표 — 성공 / 유지 / 파괴 (합계 100.0)
 #   * +0→+1 ~ +18→+19: 성공 100%에서 10%까지 5%p씩 매끄럽게 감소
@@ -1035,6 +1073,14 @@ def new_player(name: str, now: int) -> dict:
         "mine_date": "",
         "mine_count": 0,
         "whetstone_bonus": 0.0,
+        # v1.4.0 전국옥새 이스터에그 · 영지쟁탈 필드 (기존 세이브에는 normalize_player가 setdefault로 채움)
+        "mystery_maps": 0,
+        "seal_initial_notice": False,
+        "seal_reward_notice": False,
+        "seal_lost_notice": None,
+        "seal_defend_notice": False,
+        "contest_date": "",
+        "contest_count": 0,
     }
 
 
@@ -1147,14 +1193,41 @@ def normalize_player(p: dict, now: int) -> dict:
     p["dragon_stone"] = max(0, _safe_int(p.get("dragon_stone", 0), 0))
     p["mine_count"] = max(0, _safe_int(p.get("mine_count", 0), 0))
     p["whetstone_bonus"] = WHETSTONE_BONUS if _safe_float(p.get("whetstone_bonus", 0.0), 0.0) > 0 else 0.0
+    # ── v1.4.0 전국옥새 · 영지쟁탈 필드 — 기존 세이브 호환: 기본값만 채움(기존 값 보존) ──
+    p["mystery_maps"] = max(0, _safe_int(p.get("mystery_maps", 0), 0))
+    p.setdefault("seal_initial_notice", False)
+    p.setdefault("seal_reward_notice", False)
+    p.setdefault("seal_lost_notice", None)
+    p.setdefault("seal_defend_notice", False)
+    if not isinstance(p.get("contest_date"), str):
+        p["contest_date"] = ""
+    p["contest_count"] = max(0, _safe_int(p.get("contest_count", 0), 0))
     for obsolete in ("sword_index", "mission_count", "last_supply", "last_war", "last_pillage"):
         p.pop(obsolete, None)
     return p
 
 
+def _is_player_entry(key, value) -> bool:
+    """db의 최상위 비밀/메타 키(imperial_seal·territory_shields)를 플레이어로 오인하지 않는다."""
+    return key not in NON_PLAYER_DB_KEYS and isinstance(value, dict)
+
+
+def player_items(db: dict):
+    """(uid, player) 목록 — 비밀 메타 키 제외."""
+    return [(k, v) for k, v in db.items() if _is_player_entry(k, v)]
+
+
+def player_values(db: dict):
+    return [v for _k, v in player_items(db)]
+
+
+def player_count(db: dict) -> int:
+    return len(player_items(db))
+
+
 def get_or_create_player(db: dict, uid: str, now: int) -> dict:
-    if uid not in db:
-        existing = [p.get("name") for p in db.values() if isinstance(p, dict)]
+    if uid not in db or not isinstance(db.get(uid), dict):
+        existing = [p.get("name") for p in player_values(db)]
         db[uid] = new_player(generate_unique_name(existing), now)
     return normalize_player(db[uid], now)
 
@@ -1163,13 +1236,23 @@ def refresh_weeks(db: dict, now: int) -> bool:
     """주가 바뀐(KST 월요일 기준) 주군의 주간 3국 점수를 0으로 초기화.
     [v1.3.1] TERRITORY_RESET_START_WEEK(2027-W01, 2027-01-04 월)부터는 그 주에 처음 진입할 때
     보유 영지(territories)도 함께 초기화한다. 그 전 주차에는 영지를 그대로 보존하고
-    territory_week_key만 현재 주차로 맞춘다. 실제로 하나라도 바뀌면 True 반환(저장 필요 여부)."""
+    territory_week_key만 현재 주차로 맞춘다. 실제로 하나라도 바뀌면 True 반환(저장 필요 여부).
+    [v1.4.0] 옥새 주간 결산 — 주가 넘어가면 '영지 초기화보다 먼저' 일요일 밤까지 지켜낸 보유자에게
+    파괴방지권 10장 + 3억 골드를 정확히 1회 지급한다(보유자가 접속하지 않아도 전역 지급).
+    보유자가 영지를 모두 잃었으면 은닉처를 조용히 재배치하고 location_version을 올린다."""
     wk = kst_week_key(now)
     changed = False
+    had_seal = isinstance(db.get(IMPERIAL_SEAL_KEY), dict)
+    seal = ensure_imperial_seal(db, now)
+    if seal is not None and not had_seal:
+        changed = True  # 첫 1회 랜덤 보유자 지정 (이후 절대 재추첨 없음)
+    # ── ① 옥새 주간 결산 (영지 초기화보다 먼저 — 일요일 밤까지 지켜낸 보유자 기준) ──
+    if seal is not None and wk > str(seal.get("last_reward_week") or ""):
+        _grant_seal_weekly_reward(db, seal, wk)
+        changed = True
     territory_reset_on = wk >= TERRITORY_RESET_START_WEEK
-    for p in db.values():
-        if not isinstance(p, dict):
-            continue
+    # ── ② 주간 점수 · (2027-W01부터) 영지 점령 초기화 ──
+    for p in player_values(db):
         if p.get("week_key") != wk:
             p["week_key"] = wk
             p["week_score"] = 0
@@ -1180,6 +1263,9 @@ def refresh_weeks(db: dict, now: int) -> bool:
                 p["territories"] = {}
             p["territory_week_key"] = wk
             changed = True
+    # ── ③ 영지 초기화 등으로 은닉처가 사라졌으면 조용히 재배치 (소문 없음) ──
+    if seal is not None and _seal_relocate_if_needed(db, seal):
+        changed = True
     return changed
 
 
@@ -1194,8 +1280,8 @@ def add_week_score(player: dict, key: str, now: int) -> int:
 
 def add_week_score_for(db: dict, name: str, key: str, now: int) -> int:
     """이름으로 플레이어를 찾아 점수 부여 (랭킹·테스트 편의)"""
-    for p in db.values():
-        if isinstance(p, dict) and p.get("name") == name:
+    for p in player_values(db):
+        if p.get("name") == name:
             return add_week_score(p, key, now)
     return 0
 
@@ -1509,9 +1595,7 @@ def supply_routes_connected() -> bool:
 def all_territory_owners(db: dict) -> dict:
     """{영지명: {'uid':..., 'name':..., 'faction':..., 'level':...}}"""
     owners = {}
-    for uid, p in db.items():
-        if not isinstance(p, dict):
-            continue
+    for uid, p in player_items(db):
         for t_name, lv in (p.get("territories") or {}).items():
             if t_name in TERRITORY_MAP:
                 owners[t_name] = {
@@ -1526,9 +1610,7 @@ def all_territory_owners(db: dict) -> dict:
 def faction_totals(db: dict) -> dict:
     """세력별 현황 — 주군 수 · 주간 점수 · 보유 영지 수"""
     out = {f: {"players": 0, "score": 0, "territories": 0} for f in FACTIONS}
-    for p in db.values():
-        if not isinstance(p, dict):
-            continue
+    for p in player_values(db):
         f = p.get("faction")
         if f not in out:
             continue
@@ -1543,8 +1625,8 @@ def find_player_by_name(db: dict, name: str, exclude_uid: str | None = None):
     name = (name or "").strip()
     if not name:
         return None
-    for uid, p in db.items():
-        if uid == exclude_uid or not isinstance(p, dict):
+    for uid, p in player_items(db):
+        if uid == exclude_uid:
             continue
         if p.get("name") == name:
             return uid, p
@@ -2686,7 +2768,7 @@ def health():
         "version": APP_VERSION,
         "time": now,
         "time_kst": kst_now(now).strftime("%Y-%m-%d %H:%M:%S"),
-        "players": len(db),
+        "players": player_count(db),
         "territories": len(TERRITORIES),
         "territory_reset_start_week": TERRITORY_RESET_START_WEEK,
         "weapons": len(WEAPONS_T1),
@@ -2725,6 +2807,7 @@ def build_tutorial_bubbles() -> list:
         "🏰 영지 · 군사 · 전쟁\n"
         "• 모병 — 10명 500만 G · 영지점령 · 영지강화 (위계: 산 < 일반영지 < 궁)\n"
         "• 약탈 — 일 3회 · 전쟁 — 2일에 3회 (전투력은 전쟁 승패에 일절 반영되지 않으며 일정) · 연습전 · /지도\n"
+        "• 영지쟁탈 — 점령된 적국 영지 1곳 공성 · 하루 3회 · 참전비 1,000만 G · 최소 병력 10명 · 승리 시 영지 획득(+Lv 유지), 패배 시 참전비만 소모\n"
         "• 주간 초기화 — 매주 월요일 00시(KST) 주간 점수·영지 점령 초기화 (첫 영지 초기화: 2027-01-04)\n"
     )
     part_b = (
@@ -2735,7 +2818,8 @@ def build_tutorial_bubbles() -> list:
         "⚒️ 채굴 → 대장간 (일 3회 · 0원)\n"
         "• 채굴: 현철 2~5개 (산 보유 시 +1) + 25% 확률 용린석 +1\n"
         "• 철강화 (현철 5→0원 강화) · 철파방강화 (파방 보호 강화)\n"
-        "• 파방제작 (현철 8 + 용린석 2→방지권 1장) · 숫돌 (현철 4→다음 강화 +3.0%p, 파괴율 불변)\n\n"
+        "• 파방제작 (현철 8 + 용린석 2→방지권 1장) · 숫돌 (현철 4→다음 강화 +3.0%p, 파괴율 불변)\n"
+        "• 낡은 지도 (골드 2,000만 + 용린석 2개 → 대장간의 비밀)\n\n"
         "🚀 첫 접속 추천 3수\n"
         "1) 출석 → 2) 모병 → 3) 의뢰 1~5 (무료 둔전·채굴도 챙기십시오!)\n\n"
         "📋 확인 명령: 내정보 · 랭킹 · 미션 · 보급로 · 영지목록 · 확률표 · /지도"
@@ -3163,8 +3247,8 @@ def _cmd_territory_list(db, player, now):
                     f"  • {name} — 무주지 (점령 {fmt_gold(TERRITORY_CAPTURE_COST[rank])}·병력 {TERRITORY_CAPTURE_TROOPS[rank]}명)"
                 )
     lines.append("")
-    lines.append("명령: '영지점령 [영지명]' · '영지강화 [영지명]' · '/지도'")
-    return kakao_text("\n".join(lines), [qr("영지점령"), qr("영지강화"), qr("/지도"), qr("내정보"), qr("보급")])
+    lines.append("명령: '영지점령 [영지명]' · '영지강화 [영지명]' · '영지쟁탈 [영지명]' · '/지도'")
+    return kakao_text("\n".join(lines), [qr("영지점령"), qr("영지강화"), qr("영지쟁탈"), qr("/지도"), qr("내정보")])
 
 
 _current_uid = {"value": None}  # _cmd_territory_list 에서 '주군' 표시용 (요청 처리 중에만 설정)
@@ -3411,8 +3495,8 @@ def _cmd_pillage(db, player, now, arg: str):
 
 def _opponent_lines(db, uid):
     rows = []
-    for other_uid, p in db.items():
-        if other_uid == uid or not isinstance(p, dict):
+    for other_uid, p in player_items(db):
+        if other_uid == uid:
             continue
         rows.append((other_uid, p))
     rows.sort(key=lambda r: (-len(r[1].get("territories") or {}), -int(r[1].get("troops", 0))))
@@ -3518,6 +3602,10 @@ def _cmd_war(db, player, uid, now, args: list):
             player["territories"][target_ter] = 1
         player["gold"] += WAR_WIN_GOLD
         add_week_score(player, "war_win", now)
+        # ★ [v1.4.0] 적이 숨겨 둔 옥새 영지를 빼앗았을 수도 있다 — 전쟁 문구에는 절대 노출하지 않고 조용히 재배치
+        _seal_after = _seal_get(db)
+        if _seal_after is not None:
+            _seal_relocate_if_needed(db, _seal_after)
 
         got_txt = (
             f"{target_ter} 영지 획득 ({TERRITORY_MAP[target_ter]['rank']})" if target_ter else "영지 없음 (상대 보유 영지 없음)"
@@ -3550,6 +3638,10 @@ def _cmd_war(db, player, uid, now, args: list):
         lost_ter = random.choice(list(my_ters.keys()))
         lost_lv = int(my_ters.pop(lost_ter))
         opp.setdefault("territories", {})[lost_ter] = lost_lv
+    # ★ [v1.4.0] 잃은 영지에 옥새가 숨어 있었더라도 전쟁 결과에는 절대 노출하지 않고 조용히 재배치
+    _seal_after = _seal_get(db)
+    if _seal_after is not None:
+        _seal_relocate_if_needed(db, _seal_after)
     was_tier = int(player.get("tier", 1))
     old_lv = int(player["enhance_level"])
     player["enhance_level"] = 0
@@ -3648,7 +3740,7 @@ def _cmd_rates(db, player, now):
 
 
 def _cmd_ranking(db, player, now):
-    rows = [(uid, p) for uid, p in db.items() if isinstance(p, dict)]
+    rows = player_items(db)
     reply = scene_reply("tutorial")
     if not rows:
         return reply("🏆 아직 천하에 주군이 없습니다.", default_quick_replies())
@@ -4335,12 +4427,14 @@ def _cmd_smith_menu(db, player, now):
         f"1) 철강화 — 현철 {IRON_ENHANCE_COST}개 → 0 G 검강화 1회 ('철파방강화'는 파방 보호)",
         f"2) 파방제작 — 현철 {IRON_TICKET_COST}개 + 용린석 {TICKET_DRAGON_STONE_COST}개 → 파괴방지권 1장",
         f"3) 숫돌 — 현철 {WHETSTONE_IRON_COST}개 → 다음 강화 1회 성공률 +{WHETSTONE_BONUS:.1f}%p (유지 확률에서 차감 · 파괴 확률 불변)",
+        f"4) 낡은 지도 — 골드 2,000만 + 용린석 {SEAL_MAP_STONE_COST}개",
+        "    └ 용도가 적히지 않은 빛바랜 비단지도. 펼치면 무언가 보일지도 모른다.",
         "",
-        "명령: '채굴' · '철강화' · '파방제작' · '숫돌'",
+        "명령: '채굴' · '철강화' · '파방제작' · '숫돌' · '지도 제작' · '지도 펼치기'",
     ]
     return reply(
         "\n".join(lines),
-        [qr("채굴"), qr("철강화"), qr("파방제작"), qr("숫돌"), qr("검강화"), qr("내정보")],
+        [qr("채굴"), qr("철강화"), qr("파방제작"), qr("숫돌"), qr("지도 제작"), qr("지도 펼치기"), qr("내정보")],
     )
 
 
@@ -4421,9 +4515,555 @@ def _cmd_whetstone(db, player, now):
     )
 
 
+# ──────────────────────────────────────────────────────────────────────────────
+# v1.4.0 ① 전국옥새(傳國玉璽) 이스터에그 쟁탈전 — 비밀 글로벌 상태
+#   · db["imperial_seal"]은 최초 1회만 랜덤 보유자를 정하고, 재시작·재배포에도 절대 재추첨하지 않는다.
+#   · '옥새'라는 말과 보유 사실은 보유자에게만, 그것도 최초 1회만 스친다(내정보·/health·/지도·랭킹·
+#     튜토리얼·대장간·오류 문구 어디에도 절대 노출하지 않는다).
+#   · 주간 결산 보상(파괴방지권 10장 + 3억 골드)은 실제 지급 순간에만 안내한다 — 사전 스포일러 금지.
+# ──────────────────────────────────────────────────────────────────────────────
+def _seal_get(db: dict):
+    seal = db.get(IMPERIAL_SEAL_KEY)
+    return seal if isinstance(seal, dict) else None
+
+
+def _seal_owned_territories(db: dict, uid: str) -> list:
+    """uid가 현재 점령 중인 영지 이름 목록 (비밀 키·없는 유저 방어)."""
+    if not uid or uid in NON_PLAYER_DB_KEYS:
+        return []
+    p = db.get(uid)
+    if not isinstance(p, dict):
+        return []
+    ters = p.get("territories")
+    if not isinstance(ters, dict):
+        return []
+    return [t for t in ters.keys() if t in TERRITORY_MAP]
+
+
+def ensure_imperial_seal(db: dict, now: int):
+    """옥새 비밀 상태를 1회만 지연 초기화 (플레이어가 1명 이상 있을 때).
+    이미 있으면 빠진 필드만 안전하게 메우고 보유자·버전은 절대 재추첨/초기화하지 않는다."""
+    seal = db.get(IMPERIAL_SEAL_KEY)
+    if isinstance(seal, dict):
+        seal.setdefault("initialized", True)
+        if not isinstance(seal.get("holder_uid"), str):
+            seal["holder_uid"] = ""
+        if not isinstance(seal.get("territory"), str):
+            seal["territory"] = ""
+        seal["location_version"] = max(1, _safe_int(seal.get("location_version", 1), 1))
+        seal.setdefault("acquired_at", now)
+        seal.setdefault("last_moved_at", now)
+        seal["fatigue_defenses"] = max(0, _safe_int(seal.get("fatigue_defenses", 0), 0))
+        seal["shield_until"] = _safe_int(seal.get("shield_until", 0), 0)
+        if not isinstance(seal.get("last_reward_week"), str) or not seal.get("last_reward_week"):
+            seal["last_reward_week"] = kst_week_key(now)
+        seal["history_count"] = max(0, _safe_int(seal.get("history_count", 0), 0))
+        if not isinstance(seal.get("discoveries"), dict):
+            seal["discoveries"] = {}
+        return seal
+    items = player_items(db)
+    if not items:
+        return None
+    holder_uid = random.choice([uid for uid, _p in items])
+    owned = _seal_owned_territories(db, holder_uid)
+    territory = random.choice(owned) if owned else ""
+    seal = {
+        "initialized": True,
+        "holder_uid": holder_uid,
+        "territory": territory,
+        "location_version": 1,
+        "acquired_at": now,
+        "last_moved_at": now,
+        "fatigue_defenses": 0,
+        "shield_until": 0,
+        "last_reward_week": kst_week_key(now),  # 초기 보유자는 '다음' 주간 결산부터 보상
+        "history_count": 0,
+        "discoveries": {},
+    }
+    db[IMPERIAL_SEAL_KEY] = seal
+    holder = db.get(holder_uid)
+    if isinstance(holder, dict):
+        holder["seal_initial_notice"] = True  # 최초 1회만 "옥새를 보유중입니다." — 이번 지급 1회 후 소멸
+    return seal
+
+
+def _grant_seal_weekly_reward(db: dict, seal: dict, wk: str) -> bool:
+    """주간 결산 — 영지 초기화보다 먼저, 보유자가 접속하지 않았어도 전역으로 정확히 1회 지급."""
+    uid = seal.get("holder_uid") or ""
+    holder = db.get(uid) if uid and uid not in NON_PLAYER_DB_KEYS else None
+    if isinstance(holder, dict):
+        holder["protect_tickets"] = max(0, _safe_int(holder.get("protect_tickets", 0), 0)) + SEAL_WEEK_TICKETS
+        holder["gold"] = _safe_int(holder.get("gold", 0), 0) + SEAL_WEEK_GOLD
+        holder["seal_reward_notice"] = True  # 실제 지급 순간에만 안내 (사전 스포일러 없음)
+    seal["last_reward_week"] = wk
+    return True
+
+
+def _seal_relocate_if_needed(db: dict, seal: dict) -> bool:
+    """은닉처가 보유자 수중에서 떠났으면(전쟁 패배·영지쟁탈·월요일 초기화) 소문 없이 재배치.
+    다른 보유 영지가 있으면 그중 무작위, 없으면 소지(품 안)='' — location_version을 올려 옛 지도를 낡게 만든다."""
+    uid = seal.get("holder_uid") or ""
+    ter = seal.get("territory") or ""
+    if not ter:
+        return False
+    owned = _seal_owned_territories(db, uid)
+    if ter in owned:
+        return False
+    seal["territory"] = random.choice(owned) if owned else ""
+    seal["location_version"] = _safe_int(seal.get("location_version", 1), 1) + 1
+    return True
+
+
+def seal_win_chance(challenger: dict, holder: dict, fatigue_defenses: int):
+    """(최종%, 기본%, 피로도%) — 전투력 비율 20~85% + 방어 피로도 min(30, 횟수×5)%p, 최종 상한 95%."""
+    a = max(0, calc_power(challenger))
+    d = max(0, calc_power(holder))
+    total = a + d
+    ratio = (a / total) if total > 0 else 0.5
+    base = max(SEAL_CHANCE_MIN, min(SEAL_CHANCE_MAX, ratio * 100.0))
+    bonus = min(SEAL_FATIGUE_CAP, max(0, _safe_int(fatigue_defenses, 0)) * SEAL_FATIGUE_STEP)
+    return min(SEAL_CHANCE_TOTAL_CAP, base + bonus), base, bonus
+
+
+def _cmd_craft_mystery_map(db, player, now):
+    """대장간 4번 — 낡은 지도 제작: 골드 2,000만 + 용린석 2개 → mystery_maps +1 (여전히 정체 불명)."""
+    reply = scene_reply("forge")
+    gold = _safe_int(player.get("gold", 0), 0)
+    stone = _safe_int(player.get("dragon_stone", 0), 0)
+    lack = []
+    if gold < SEAL_MAP_GOLD_COST:
+        lack.append(f"골드 {SEAL_MAP_GOLD_COST - gold:,} 부족 (필요 {SEAL_MAP_GOLD_COST:,}·보유 {gold:,})")
+    if stone < SEAL_MAP_STONE_COST:
+        lack.append(f"용린석 {SEAL_MAP_STONE_COST - stone}개 부족 (필요 {SEAL_MAP_STONE_COST}·보유 {stone})")
+    if lack:
+        return reply(
+            "📜 낡은 지도를 만들 재료가 부족합니다.\n"
+            f"• {' / '.join(lack)}\n"
+            f"• '채굴'(하루 {MINE_DAILY_LIMIT}회 · 0 G · 용린석 {MINE_DRAGON_STONE_RATE:g}%)로 용린석을 모으십시오.",
+            [qr("대장간"), qr("채굴"), qr("내정보")],
+        )
+    player["gold"] = gold - SEAL_MAP_GOLD_COST
+    player["dragon_stone"] = stone - SEAL_MAP_STONE_COST
+    player["mystery_maps"] = _safe_int(player.get("mystery_maps", 0), 0) + 1
+    return reply(
+        "📜 오래된 비단지도를 손에 넣었습니다. 붉은 실로 봉인된 채 알아볼 수 없는 문양만 희미하게 비칩니다.\n"
+        "• '지도 펼치기'로 봉인을 풀어 보십시오.",
+        [qr("지도 펼치기"), qr("대장간"), qr("내정보")],
+    )
+
+
+def _cmd_open_mystery_map(db, player, uid, now):
+    """지도 펼치기 — 낡은 지도 1장 소모, 붉은 인장의 흔적(은닉 영지 + 주인)을 비공개로 확인.
+    '옥새'라는 말은 여기서도 쓰지 않는다. 보유자가 자기 지도를 열면 소모하지 않고 놀려 준다."""
+    maps = _safe_int(player.get("mystery_maps", 0), 0)
+    if maps < 1:
+        return kakao_text(
+            "📜 보유한 낡은 지도가 없습니다. 대장간에서 만들 수 있습니다.",
+            [qr("대장간"), qr("내정보")],
+        )
+    seal = ensure_imperial_seal(db, now)
+    if seal is None:
+        return kakao_text("📜 지도가 아무것도 가리키지 않습니다.", [qr("대장간"), qr("내정보")])
+    holder_uid = seal.get("holder_uid") or ""
+    if uid == holder_uid:
+        # 보유자 본인 — 지도는 소모되지 않는다
+        return kakao_text(
+            "🗺️ …이 붉은 인장의 기운은 바로 주군 자신의 품에서 나오고 있습니다!",
+            [qr("내정보"), qr("대장간")],
+        )
+    holder = db.get(holder_uid) if holder_uid not in NON_PLAYER_DB_KEYS else None
+    holder_name = holder.get("name", "???") if isinstance(holder, dict) else "???"
+    player["mystery_maps"] = maps - 1
+    prev = seal["discoveries"].get(uid) if isinstance(seal.get("discoveries"), dict) else None
+    retry_after = 0
+    if isinstance(prev, dict) and _safe_int(prev.get("location_version", 0), 0) == seal["location_version"]:
+        if _safe_int(prev.get("retry_after", 0), 0) > now:
+            retry_after = _safe_int(prev.get("retry_after", 0), 0)  # 같은 버전이면 재시도 대기 유지
+    seal["discoveries"][uid] = {
+        "location_version": seal["location_version"],
+        "revealed_at": now,
+        "retry_after": retry_after,
+    }
+    ter = seal.get("territory") or ""
+    if ter:
+        text = (
+            "🗺️ 봉인을 풀자 낡은 먹선 끝에 붉은 인장(印章) 모양의 기운이 스며 나옵니다…\n"
+            f"• 흔적이 가리키는 곳: [{ter}] (주인: {holder_name})\n"
+            "• 이 흔적이 식기 전에 직접 찾아가 보시겠습니까?"
+        )
+    else:
+        text = (
+            "🗺️ 봉인을 풀자 붉은 기운이 땅이 아니라 어떤 사람의 품속에서 어른거립니다…\n"
+            f"• 흔적이 가리키는 자: {holder_name}\n"
+            "• 직접 찾아가 보시겠습니까?"
+        )
+    return kakao_text(text, [qr("흔적 추적"), qr("내정보"), qr("대장간")])
+
+
+def _cmd_seal_status(db, player, uid, now):
+    """'옥새'/'옥새 확인'/'인장'/'인장 확인' — 보유자에게만 최소한의 문구. 비보유자는 평범한 폴백."""
+    seal = _seal_get(db)
+    if seal is None or seal.get("holder_uid") != uid:
+        return kakao_text(FALLBACK_TEXT, default_quick_replies())
+    lines = ["옥새를 보유중입니다."]
+    ter = seal.get("territory") or ""
+    if ter:
+        lines.append(f"위치: {ter}")
+    return kakao_text("\n".join(lines), [qr("옥새"), qr("내정보")])
+
+
+def _cmd_seal_hide(db, player, uid, now, arg):
+    """'옥새 은닉 <영지>' 계열 — 보유자 전용. 소유 영지 확인 · 첫 은닉은 쿨타임 없음 · 이후 6시간.
+    옮기면 location_version+1 → 이전 지도 흔적은 모두 낡은 것이 된다. 응답은 최소한만."""
+    seal = _seal_get(db)
+    if seal is None or seal.get("holder_uid") != uid:
+        return kakao_text(FALLBACK_TEXT, default_quick_replies())
+    arg = (arg or "").strip()
+    owned = _seal_owned_territories(db, uid)
+    if not arg:
+        if owned:
+            return kakao_text(
+                "어느 영지에 두시겠습니까? — 보유 영지: " + ", ".join(owned),
+                [qr(f"옥새 은닉 {t}") for t in owned[:4]] + [qr("옥새"), qr("내정보")],
+            )
+        return kakao_text("점령 중인 영지가 없습니다.", [qr("내정보")])
+    target = LEGACY_TERRITORY_ALIASES.get(arg, arg)
+    if target not in TERRITORY_MAP or target not in owned:
+        return kakao_text("그곳은 주군의 영지가 아닙니다.", [qr("옥새"), qr("내정보")])
+    cur = seal.get("territory") or ""
+    if target == cur:
+        return kakao_text(f"[{target}]에 두었습니다.", [qr("옥새"), qr("내정보")])
+    if cur != "" and now - _safe_int(seal.get("last_moved_at", 0), 0) < SEAL_MOVE_COOLDOWN:
+        return kakao_text("아직 옮길 수 없습니다.", [qr("옥새"), qr("내정보")])
+    seal["territory"] = target
+    seal["last_moved_at"] = now
+    seal["location_version"] = _safe_int(seal.get("location_version", 1), 1) + 1
+    return kakao_text(f"[{target}]에 두었습니다.", [qr("옥새"), qr("내정보")])
+
+
+def _cmd_seal_challenge(db, player, uid, now, instant: bool = False):
+    """'흔적 추적'/'추적 도전'/'인장 쟁탈'/'옥새 쟁탈' — 현재 location_version에 유효한 발견이 있어야만.
+    승리: 옥새 이전 + 보유자 골드의 10%(최대 1,000만 G) 탈취 + 새 보유자 영지 무작위 자동 은닉.
+    패배: 손실 0 · 피로도 +5%p(최대 +30%p) · 15분 대기(군량 30석 '군량 추적' 즉시 재시도)."""
+    seal = ensure_imperial_seal(db, now)
+    if seal is None:
+        return kakao_text("🌫️ 현재 따라갈 수 있는 지도의 흔적이 없습니다.", [qr("대장간"), qr("내정보")])
+    if seal.get("holder_uid") == uid:
+        return kakao_text("옥새를 보유중입니다.", [qr("내정보")])
+    discoveries = seal.get("discoveries") if isinstance(seal.get("discoveries"), dict) else {}
+    disco = discoveries.get(uid)
+    if not isinstance(disco, dict):
+        return kakao_text("🌫️ 현재 따라갈 수 있는 지도의 흔적이 없습니다.", [qr("대장간"), qr("내정보")])
+    if _safe_int(disco.get("location_version", 0), 0) != seal["location_version"]:
+        return kakao_text(
+            "🌫️ 지도에 남았던 붉은 흔적이 흩어졌습니다… 그곳엔 아무것도 없습니다. 새 지도로 다시 찾아야 합니다.",
+            [qr("대장간"), qr("내정보")],
+        )
+    shield_until = _safe_int(seal.get("shield_until", 0), 0)
+    if now < shield_until:
+        return kakao_text(
+            f"🛡️ 인장 주위에 붉은 기운이 잠시 흐릿합니다. {fmt_duration(shield_until - now)} 뒤에 다시 추적할 수 있습니다.",
+            [qr("내정보")],
+        )
+    retry_after = _safe_int(disco.get("retry_after", 0), 0)
+    if retry_after > now:
+        if not instant:
+            return kakao_text(
+                f"🌫️ 아직 흔적이 흐릿합니다. {fmt_duration(retry_after - now)} 뒤에 다시 추적할 수 있습니다."
+                f" (군량 {SEAL_RETRY_FOOD_COST}석으로 즉시 추적: '군량 추적')",
+                [qr("군량 추적"), qr("내정보")],
+            )
+        food = _safe_int(player.get("food", 0), 0)
+        if food < SEAL_RETRY_FOOD_COST:
+            return kakao_text(
+                f"🌾 군량이 부족합니다 — 즉시 추적에는 군량 {SEAL_RETRY_FOOD_COST}석이 필요합니다. (보유 {food}석)",
+                [qr("둔전"), qr("내정보")],
+            )
+        player["food"] = food - SEAL_RETRY_FOOD_COST
+    holder_uid = seal.get("holder_uid") or ""
+    holder = db.get(holder_uid) if holder_uid not in NON_PLAYER_DB_KEYS else None
+    if not isinstance(holder, dict):
+        return kakao_text("🌫️ 흔적이 스러졌습니다.", default_quick_replies())
+    chance, _base, _bonus = seal_win_chance(player, holder, seal.get("fatigue_defenses", 0))
+    won = _rng() * 100.0 < chance
+    if won:
+        old_gold = max(0, _safe_int(holder.get("gold", 0), 0))
+        stolen = min(SEAL_STEAL_CAP, int(old_gold * SEAL_STEAL_RATE))
+        holder["gold"] = old_gold - stolen
+        player["gold"] = _safe_int(player.get("gold", 0), 0) + stolen
+        owned = _seal_owned_territories(db, uid)
+        seal["holder_uid"] = uid
+        seal["territory"] = random.choice(owned) if owned else ""
+        seal["location_version"] = _safe_int(seal.get("location_version", 1), 1) + 1
+        seal["acquired_at"] = now
+        seal["last_moved_at"] = now
+        seal["fatigue_defenses"] = 0
+        seal["shield_until"] = now + SEAL_SHIELD_SECONDS
+        seal["discoveries"] = {}
+        seal["history_count"] = _safe_int(seal.get("history_count", 0), 0) + 1
+        # 패자가 다음 명령 때 알게 될 비공개 통지 (1회 표시 후 소멸)
+        holder["seal_lost_notice"] = stolen
+        holder["seal_initial_notice"] = False
+        holder["seal_defend_notice"] = False
+        # 승자는 이 승리 문구에서 이미 "옥새를 보유중입니다."를 보았으므로 중복 최초 고지를 남기지 않는다
+        player["seal_initial_notice"] = False
+        player["seal_lost_notice"] = None
+        player["seal_defend_notice"] = False
+        return kakao_text(
+            f"옥새를 보유중입니다.\n탈취 골드: {fmt_gold(stolen)}",
+            [qr("옥새"), qr("내정보")],
+        )
+    max_def = SEAL_FATIGUE_CAP // SEAL_FATIGUE_STEP
+    seal["fatigue_defenses"] = min(max_def, max(0, _safe_int(seal.get("fatigue_defenses", 0), 0)) + 1)
+    disco["retry_after"] = now + SEAL_RETRY_COOLDOWN
+    holder["seal_defend_notice"] = True  # 수호자에게 1회 조용히 알림 (규칙·보상 스포일러 없음)
+    return kakao_text(
+        f"🛡️ 수호자에게 막혔습니다. {fmt_duration(SEAL_RETRY_COOLDOWN)} 뒤 같은 흔적을 다시 추적할 수 있습니다.",
+        [qr("내정보"), qr("대장간")],
+    )
+
+
+def _consume_player_notices(player: dict) -> list:
+    """다음 명령 때 1회만 보여 줄 비공개 통지들을 뽑아내고 즉시 지운다."""
+    out = []
+    if player.get("seal_initial_notice"):
+        out.append("옥새를 보유중입니다.")
+        player["seal_initial_notice"] = False
+    if player.get("seal_reward_notice"):
+        out.append("👑 옥새를 지켜내어 파괴방지권 10장 + 3억 골드가 지급되었습니다.")
+        player["seal_reward_notice"] = False
+    if player.get("seal_lost_notice") is not None:
+        stolen = _safe_int(player.get("seal_lost_notice", 0), 0)
+        out.append(f"옥새를 빼앗겼습니다. (-{fmt_gold(stolen)})")
+        player["seal_lost_notice"] = None
+    if player.get("seal_defend_notice"):
+        out.append("누군가 숨겨 둔 곳을 다녀갔으나 지켜 냈습니다.")
+        player["seal_defend_notice"] = False
+    return out
+
+
+def _prepend_notices(resp, notices: list):
+    """응답의 첫 simpleText 맨 앞에 비공개 통지를 한 줄씩 붙인다(이미 같은 문구가 있으면 생략, 1,000자 제한 유지)."""
+    if not notices:
+        return resp
+    data = resp.get_json() if hasattr(resp, "get_json") else None
+    if not isinstance(data, dict):
+        return resp
+    template = data.get("template") or {}
+    outputs = template.get("outputs") or []
+    target = None
+    for o in outputs:
+        if isinstance(o, dict) and "simpleText" in o:
+            target = o
+            break
+    if target is None:
+        prefix = "\n".join(notices)
+        outputs.insert(0, {"simpleText": {"text": _clip(prefix, 1000)}})
+        template["outputs"] = outputs[:3]
+    else:
+        existing = target["simpleText"].get("text", "")
+        fresh = [ln for ln in notices if ln and ln not in existing]
+        if not fresh:
+            return jsonify(data)
+        combined = "\n".join(fresh) + "\n\n" + existing
+        if len(combined) > 1000:
+            combined = combined[:999] + "…"
+        target["simpleText"]["text"] = combined
+    return jsonify(data)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# v1.4.0 ② 영지쟁탈 — 점령된 적국 영지 1곳 공성 (기존 '전쟁'은 100% 불변)
+# ──────────────────────────────────────────────────────────────────────────────
+def _territory_shield_until(db: dict, name: str) -> int:
+    shields = db.get(TERRITORY_SHIELDS_KEY)
+    if not isinstance(shields, dict):
+        return 0
+    return _safe_int(shields.get(name, 0), 0)
+
+
+def territory_contest_chance(attacker: dict, defender: dict, ter_lv: int):
+    """(최종%, 기본%, 요새 차감%p) — 전투력 비율 25~85% 에서 (Lv-1)×3%p 차감, 최종 20~80% 클램프."""
+    a = max(0, calc_power(attacker))
+    d = max(0, calc_power(defender))
+    total = a + d
+    ratio = (a / total) if total > 0 else 0.5
+    base = max(CONTEST_BASE_MIN, min(CONTEST_BASE_MAX, ratio * 100.0))
+    fort = max(0, _safe_int(ter_lv, 1) - 1) * CONTEST_FORTIFY_PER_LEVEL
+    final = max(CONTEST_FINAL_MIN, min(CONTEST_FINAL_MAX, base - fort))
+    return final, base, fort
+
+
+def _add_week_points(player: dict, pts: int, now: int) -> int:
+    """MISSION_POINTS 외 직접 점수 가산(주차가 바뀌었으면 먼저 초기화)."""
+    wk = kst_week_key(now)
+    if player.get("week_key") != wk:
+        player["week_key"] = wk
+        player["week_score"] = 0
+    player["week_score"] = int(player.get("week_score", 0) or 0) + int(pts)
+    return int(player["week_score"])
+
+
+def _cmd_contest_list(db, player, uid, now):
+    """'영지쟁탈' — 점령된 적국 영지 목록(등급·+Lv·주인·세력·보호시간·남은 횟수)."""
+    today = kst_date_str(now)
+    used = _safe_int(player.get("contest_count", 0), 0) if player.get("contest_date") == today else 0
+    left = max(0, DAILY_CONTEST_LIMIT - used)
+    owners = all_territory_owners(db)
+    my_faction = player.get("faction", "")
+    lines = [
+        "⚔️ [영지쟁탈 — 점령된 적국 영지 공성]",
+        f"• 오늘 남은 쟁탈: {left}/{DAILY_CONTEST_LIMIT}회 · 참전비 {fmt_gold(CONTEST_ENTRY_COST)} · 최소 병력 {CONTEST_MIN_TROOPS}명",
+        f"• 승리: 해당 영지 획득(+Lv 유지) + 3국 점수 +{CONTEST_WIN_WEEK_SCORE} · 패배: 참전비만 소모(검·영지·병력 손실 없음)",
+        f"• 쟁탈로 주인이 바뀐 영지는 {CONTEST_SHIELD_SECONDS // 60}분간 재쟁탈 보호",
+        "",
+    ]
+    rows = []
+    for ter in TERRITORIES:
+        own = owners.get(ter["name"])
+        if not own or own["faction"] == my_faction:
+            continue
+        shield = _territory_shield_until(db, ter["name"])
+        sh_txt = f" · 🛡️ {fmt_duration(shield - now)} 보호" if shield > now else ""
+        rows.append(
+            f"• {ter['name']}({ter['rank']}) +{own['level']}강 — {own['name']}[{own['faction']}]{sh_txt}"
+        )
+    if rows:
+        lines.extend(rows)
+        lines.append("")
+        lines.append("명령 예: '영지쟁탈 " + next(t["name"] for t in TERRITORIES if t["name"] in owners and owners[t["name"]]["faction"] != my_faction) + "'")
+    else:
+        lines.append("지금은 쟁탈할 수 있는 적국 점령 영지가 없습니다.")
+    lines.append("※ 무주지는 '영지점령 <영지>'로 점령하십시오.")
+    return kakao_text("\n".join(lines), [qr("영지쟁탈"), qr("영지목록"), qr("내정보"), qr("/지도")], scene="war")
+
+
+def _cmd_contest(db, player, uid, now, ter_name: str):
+    """'영지쟁탈 <영지>' — 점령된 적국 영지 1곳 공성.
+    참전비 1,000만 G(시도 시 차감) · 최소 병력 10명(소모 없음) · 하루 3회(KST 자정 리셋) · 승리 시 +Lv 유지 이전 +
+    주간 점수 +20 + 1시간 보호(옥새가 그곳에 숨어 있었다면 소문 없이 재배치). 패배 시 참전비 외 손실 0."""
+    ter_name = (ter_name or "").strip()
+    ter_name = LEGACY_TERRITORY_ALIASES.get(ter_name, ter_name)
+    if not ter_name:
+        return _cmd_contest_list(db, player, uid, now)
+    reply = scene_reply("war")
+    if ter_name not in TERRITORY_MAP:
+        return reply(
+            f"❌ '{ter_name}'이라는 영지는 없습니다. '영지쟁탈'로 목록을 확인하십시오.",
+            [qr("영지쟁탈"), qr("영지목록"), qr("내정보")],
+        )
+    rank = TERRITORY_MAP[ter_name]["rank"]
+    owners = all_territory_owners(db)
+    own = owners.get(ter_name)
+    if own is None:
+        return reply(
+            f"🏳️ {ter_name}({rank})은(는) 무주지입니다. '영지점령 {ter_name}'으로 점령하십시오.",
+            [qr(f"영지점령 {ter_name}"), qr("영지쟁탈"), qr("영지목록")],
+        )
+    if own["uid"] == uid:
+        return reply(
+            f"🏰 {ter_name}은(는) 이미 주군의 영지입니다. ('영지강화 {ter_name}')",
+            [qr("영지목록"), qr("내정보")],
+        )
+    if own["faction"] == player.get("faction"):
+        return reply(
+            f"🤝 {ter_name}은(는) 같은 세력 {own['name']}[{own['faction']}] 주군의 영지입니다. 같은 세력은 쟁탈할 수 없습니다.",
+            [qr("영지쟁탈"), qr("영지목록"), qr("내정보")],
+        )
+    today = kst_date_str(now)
+    if player.get("contest_date") != today:
+        player["contest_date"] = today
+        player["contest_count"] = 0
+    used = _safe_int(player.get("contest_count", 0), 0)
+    if used >= DAILY_CONTEST_LIMIT:
+        return reply(
+            f"⏳ 주군, 오늘의 영지쟁탈 {DAILY_CONTEST_LIMIT}회를 모두 마치셨습니다. 자정(KST)에 다시 출정할 수 있습니다.",
+            [qr("영지쟁탈"), qr("내정보"), qr("/지도")],
+        )
+    shield = _territory_shield_until(db, ter_name)
+    if shield > now:
+        return reply(
+            f"🛡️ {ter_name}은(는) 방금 주인이 바뀌어 {fmt_duration(shield - now)} 동안 쟁탈할 수 없습니다.",
+            [qr("영지쟁탈"), qr("영지목록"), qr("내정보")],
+        )
+    my_troops = _safe_int(player.get("troops", 0), 0)
+    if my_troops < CONTEST_MIN_TROOPS:
+        return reply(
+            f"🛡️ [영지쟁탈 {ter_name}] — 병력이 부족합니다.\n"
+            f"• 최소 병력: {CONTEST_MIN_TROOPS}명 (현재 {my_troops:,}명 · 병력은 소모되지 않습니다)\n"
+            f"• '모병'은 {TROOP_BATCH}명당 {fmt_gold(TROOP_BATCH_COST)}입니다.",
+            [qr("모병"), qr("영지쟁탈"), qr("내정보")],
+        )
+    my_gold = _safe_int(player.get("gold", 0), 0)
+    if my_gold < CONTEST_ENTRY_COST:
+        return reply(
+            f"💸 [영지쟁탈 {ter_name}] — 참전비가 부족합니다.\n"
+            f"• 필요 참전비: {fmt_gold_full(CONTEST_ENTRY_COST)}\n• 보유 자금: {fmt_gold_full(my_gold)}",
+            [qr("보급"), qr("약탈"), qr("영지쟁탈"), qr("내정보")],
+        )
+    old_owner = db.get(own["uid"])
+    if not isinstance(old_owner, dict):
+        return reply(f"❌ {ter_name}의 주인 정보를 찾지 못했습니다.", [qr("영지쟁탈")])
+    lv = int(own["level"])
+    chance, _base, fort = territory_contest_chance(player, old_owner, lv)
+    player["gold"] = my_gold - CONTEST_ENTRY_COST
+    player["contest_count"] = used + 1
+    used_after = used + 1
+    left_after = max(0, DAILY_CONTEST_LIMIT - used_after)
+    won = _rng() * 100.0 < chance
+    if won:
+        old_ters = old_owner.get("territories") or {}
+        lv_now = int(old_ters.pop(ter_name, lv))
+        player.setdefault("territories", {})[ter_name] = lv_now
+        _add_week_points(player, CONTEST_WIN_WEEK_SCORE, now)
+        shields = db.get(TERRITORY_SHIELDS_KEY)
+        if not isinstance(shields, dict):
+            shields = {}
+            db[TERRITORY_SHIELDS_KEY] = shields
+        shields[ter_name] = now + CONTEST_SHIELD_SECONDS
+        # ★ 비밀: 이 영지에 옥새가 숨어 있었다면 소문 없이 옛 주인의 다른 영지(또는 품 안)로 재배치
+        seal = _seal_get(db)
+        if seal is not None:
+            _seal_relocate_if_needed(db, seal)
+        intro = (
+            f"🏆 영지쟁탈 승리! {own['name']}[{own['faction']}]의 {ter_name}({rank}) +{lv_now}강을 차지했습니다.\n"
+            f"· 승률 {chance:.1f}% (전투력 {calc_power(player):,} vs {calc_power(old_owner):,} · 수비 +{lv_now}강 보정 -{fort:g}%p)\n"
+            f"· 참전비 {fmt_gold(CONTEST_ENTRY_COST)} 차감 · 3국 미션 점수 +{CONTEST_WIN_WEEK_SCORE}점\n"
+            f"· 🛡️ {ter_name}은(는) {CONTEST_SHIELD_SECONDS // 60}분간 재쟁탈 보호됩니다.\n"
+            f"· 오늘 남은 쟁탈: {left_after}/{DAILY_CONTEST_LIMIT}회 · 보유 자금: {fmt_gold(player['gold'])}"
+        )
+        desc = (
+            f"보유 영지 {len(player['territories'])}곳 · {ter_name} +{lv_now}강 그대로 획득\n"
+            f"{CONTEST_SHIELD_SECONDS // 60}분간 재쟁탈 보호 · 남은 자금 {fmt_gold(player['gold'])}"
+        )
+        return kakao_card(
+            title=f"🏆 영지쟁탈 승리! {ter_name} 획득",
+            description=desc,
+            image_url=get_territory_image_url(ter_name, lv_now),
+            intro_text=intro,
+            buttons=[btn("영지쟁탈", "영지쟁탈"), btn("내정보", "내정보")],
+            quick_replies=default_quick_replies(),
+        )
+    intro = (
+        f"🛡️ 영지쟁탈 패배 — {own['name']}[{own['faction']}]의 {ter_name}({rank}) +{lv}강 수비를 뚫지 못했습니다.\n"
+        f"· 승률 {chance:.1f}% (전투력 {calc_power(player):,} vs {calc_power(old_owner):,} · 수비 +{lv}강 보정 -{fort:g}%p)\n"
+        f"· 손실: 참전비 {fmt_gold(CONTEST_ENTRY_COST)}뿐 — 검·영지·병력은 그대로입니다.\n"
+        f"· 오늘 남은 쟁탈: {left_after}/{DAILY_CONTEST_LIMIT}회 · 보유 자금: {fmt_gold(player['gold'])}"
+    )
+    desc = f"검·영지·병력 손실 없음 · 보유 영지 {len(player['territories'])}곳 그대로 · 남은 자금 {fmt_gold(player['gold'])}"
+    return kakao_card(
+        title="🛡️ 영지쟁탈 패배… 참전비만 소모",
+        description=desc,
+        image_url=get_territory_image_url(ter_name, lv),
+        intro_text=intro,
+        buttons=[btn("영지쟁탈", "영지쟁탈"), btn("모병", "모병")],
+        quick_replies=default_quick_replies(),
+    )
+
+
 FALLBACK_TEXT = (
     "주군, 아직 정해지지 않은 군령입니다. '튜토리얼'을 명하시면 천하 경영의 도리를 아뢰겠습니다.\n\n"
-    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 파방 · 둔전 · 군량 · 채굴 · 대장간 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도"
+    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 영지쟁탈 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 파방 · 둔전 · 군량 · 채굴 · 대장간 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도"
 )
 
 
@@ -4562,6 +5202,30 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
             tier = compact[len(prefix):]
             return _cmd_raid(db, player, now, tier)
 
+    # ── [v1.4.0] 전국옥새 이스터에그 — 비밀 명령은 비보유자에게는 평범한 미지의 군령(폴백)으로 보인다 ──
+    #    (옥새 쟁탈/인장 쟁탈을 영지쟁탈보다 먼저 라우팅해야 '쟁탈'과 섞이지 않는다)
+    if compact in ("흔적추적", "추적도전", "인장쟁탈", "옥새쟁탈"):
+        return _cmd_seal_challenge(db, player, uid, now, instant=False)
+    if compact in ("군량추적", "흔적즉시추적", "즉시추적"):
+        return _cmd_seal_challenge(db, player, uid, now, instant=True)
+    if compact in ("옥새", "옥새확인", "인장", "인장확인"):
+        return _cmd_seal_status(db, player, uid, now)
+    for prefix in ("옥새은닉", "인장은닉", "옥새숨기기", "인장숨기기"):
+        if compact.startswith(prefix):
+            return _cmd_seal_hide(db, player, uid, now, compact[len(prefix):])
+    # 대장간 '낡은 지도' 제작·펼치기 (비밀 — '옥새'라는 말은 어디에도 쓰지 않는다)
+    if compact in ("지도제작", "낡은지도", "낡은지도제작", "비도제작", "고서지도", "비도"):
+        return _cmd_craft_mystery_map(db, player, now)
+    if compact in ("지도펼치기", "비도해독", "봉인해제", "지도확인"):
+        return _cmd_open_mystery_map(db, player, uid, now)
+
+    # ── [v1.4.0] 영지쟁탈 — 점령된 적국 영지 공성 (기존 '전쟁'과 별개) ──
+    if compact in ("영지쟁탈", "쟁탈", "공성"):
+        return _cmd_contest_list(db, player, uid, now)
+    for prefix in ("영지쟁탈", "쟁탈", "공성"):
+        if compact.startswith(prefix) and len(compact) > len(prefix):
+            return _cmd_contest(db, player, uid, now, compact[len(prefix):])
+
     if u in ("/지도", "/map", "지도", "맵", "천하지도", "웹지도"):
         return _cmd_map(db, player, now)
 
@@ -4598,7 +5262,12 @@ def webhook():
         before_json = json.dumps(db, ensure_ascii=False, sort_keys=True)
         refresh_weeks(db, now)
         player = get_or_create_player(db, uid, now)
+        ensure_imperial_seal(db, now)  # 첫 플레이어 생성 직후에도 1회 지연 초기화 (재추첨 없음)
         resp = handle_utterance(db, player, uid, utterance, now)
+        # [v1.4.0] 다음 명령 때 1회만 보여 줄 비밀 통지(최초 보유·주간 결산·탈취 당함·방어 성공)를 맨 앞에 붙이고 지운다
+        notices = _consume_player_notices(player)
+        if notices:
+            resp = _prepend_notices(resp, notices)
         after_json = json.dumps(db, ensure_ascii=False, sort_keys=True)
         if after_json != before_json:
             save_db(db)  # 상태가 실제로 바뀐 요청만 저장 (읽기 전용 명령은 Upstash SET 생략)
