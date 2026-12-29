@@ -6,7 +6,7 @@
 
 저장소에 올릴 파일:
 `app.py` · `requirements.txt` · `Procfile` · `DEPLOY.md`(이 파일, 안 올려도 됨)
-+ `static/` 폴더(무기 5종×20강 `static/weapons/cheongryong|jangpal|bangcheon|cheolcheok|samcheom/01.jpg~20.jpg`(+`00.jpg`), 영지 15장 `static/territories/*.jpg`, v1.3.0 씬 10장 `static/scenes/*.jpg`)
++ `static/` 폴더(무기 5종×20강 `static/weapons/cheongryong|jangpal|bangcheon|cheolcheok|samcheom/01.jpg~20.jpg`(+`00.jpg`), 영지 15장 `static/territories/*.jpg`, 씬 11장 `static/scenes/*.jpg`(v1.5.1 `trade.jpg` 포함), 거래소 아이콘 5장 `static/trade/{gold,food,iron,dragon_stone,protect_ticket}.jpg`)
 
 > `static/` 폴더는 저장소 루트(`app.py` 옆)에 그대로 올라가야 `/img/sword.png` · `/img/territory/<영지>.png`가 실사 이미지를 합성합니다. 폴더가 없으면 자동으로 기존 벡터 이미지로 대체됩니다.
 

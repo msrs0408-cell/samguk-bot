@@ -2314,9 +2314,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.4.1] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "1.5.0")
+        self.assertEqual(samguk.APP_VERSION, "1.5.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.5.0")
+        self.assertEqual(h["version"], "1.5.1")
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 기본 500만 불변")
@@ -3202,9 +3202,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "1.5.0")
+        self.assertEqual(samguk.APP_VERSION, "1.5.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.5.0")
+        self.assertEqual(h["version"], "1.5.1")
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[0], (100.0, 0.0, 0.0))
@@ -3421,10 +3421,10 @@ class TestUpstashV12(SamgukTestCase):
 
 # ══════════════════════════════════════════════════════════════════════════════
 class TestV13SceneArtwork(SamgukTestCase):
-    """v1.3.0 — 씬 아트워크 10종(800×400 JPEG) · /img/scene/<name>.jpg · basicCard 헤더 + 본문 simpleText."""
+    """v1.3.0 — 씬 아트워크 11종(800×400 JPEG, v1.5.1 trade 포함) · /img/scene/<name>.jpg · basicCard 헤더 + 본문 simpleText."""
 
     SCENE_KEYS = ["attendance", "commission", "raid_easy", "raid_mid", "raid_hard",
-                  "farm", "mine", "forge", "war", "tutorial"]
+                  "farm", "mine", "forge", "war", "tutorial", "trade"]
 
     def _prepared(self, uid, **fields):
         self.post("내정보", uid)
@@ -4303,7 +4303,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.5.0")
+        self.assertEqual(h["version"], "1.5.1")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4921,7 +4921,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.5.0")
+        self.assertEqual(h["version"], "1.5.1")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6296,7 +6296,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "1.5.0")
+        self.assertEqual(h["version"], "1.5.1")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6425,7 +6425,283 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "1.5.0")
+        self.assertEqual(h["version"], "1.5.1")
+
+
+
+class TestV151TradeArtAndNames(SamgukTestCase):
+    """[v1.5.1] 가운뎃점(·) 없는 이름 로그인 간편화 + 거래소 일러스트(히어로 배너 · 아이콘 5종) · 카카오 거래소/군령 씬 카드."""
+
+    PATH = "/%EA%B1%B0%EB%9E%98%EC%86%8C"  # '/거래소'
+    ICONS = ("gold", "food", "iron", "dragon_stone", "protect_ticket")
+
+    def setUp(self):
+        super().setUp()
+        samguk.reset_trade_rate_limits()
+        self.now = fixed_ts(2026, 12, 29, 17, 0)
+
+    # ── 도우미 ────────────────────────────────────────────────────────────────
+    def _client(self):
+        return samguk.app.test_client()
+
+    def _webhook(self, text, uid, client=None, headers=None):
+        r = (client or self.client).post(
+            "/webhook",
+            json={"userRequest": {"utterance": text, "user": {"id": uid}}},
+            headers=headers or BASE_HEADERS,
+        )
+        self.assertEqual(r.status_code, 200)
+        data = r.get_json()
+        self.assert_skill_format(data)
+        return data
+
+    def _db(self):
+        return self.load_save()
+
+    def _seed_named(self, names=("왕항·형주", "조운·비룡"), pw="pw-aaaa"):
+        """u1..uN 생성 + 같은 군령 비밀번호 설정 + 이름 지정."""
+        for i in range(len(names)):
+            uid = "u%d" % (i + 1)
+            self.post("내정보", uid)
+            self.post("군령 " + pw, uid)
+        def _mut(db):
+            for i, nm in enumerate(names):
+                db["u%d" % (i + 1)]["name"] = nm
+        self.edit_db(_mut)
+        return names
+
+    def _login(self, client, name, pw, headers=None):
+        return client.post(
+            self.PATH + "/login",
+            data={"name": name, "password": pw},
+            headers=headers or BASE_HEADERS,
+        )
+
+    # ── 400: 가운뎃점 없이도 로그인 — 모든 변형 성공 · DB 이름은 그대로 ──────────
+    def test_400_dot_free_name_login_variants(self):
+        self._seed_named(("왕항·형주", "조운·비룡"), "pw-aaaa")
+        for raw in ("왕항·형주", "왕항형주", "왕항 형주", "왕항•형주", "왕항ㆍ형주", "왕항", "왕항형주 "):
+            c = self._client()
+            r = self._login(c, raw, "pw-aaaa")
+            self.assertEqual(r.status_code, 302, f"'{raw}' 로그인 성공해야 함")
+            st, body = c.get(self.PATH, headers=BASE_HEADERS).status_code, c.get(self.PATH, headers=BASE_HEADERS).get_data(as_text=True)
+            self.assertEqual(st, 200, raw)
+            self.assertIn("새 거래 제안", body, raw)
+        # 다른 주군도 압축형·짧은 이름으로
+        self.assertEqual(self._login(self._client(), "조운비룡", "pw-aaaa").status_code, 302)
+        self.assertEqual(self._login(self._client(), "조운", "pw-aaaa").status_code, 302)
+        # 기존 12명 등 DB에 저장된 이름은 절대 바꾸지 않는다
+        self.assertEqual(self._db()["u1"]["name"], "왕항·형주")
+        self.assertEqual(self._db()["u2"]["name"], "조운·비룡")
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            for q in ("왕항·형주", "왕항형주", "왕항 형주", "왕항•형주", "왕항ㆍ형주", "왕항", " 왕항 "):
+                found = samguk.find_player_by_name(db, q)
+                self.assertIsNotNone(found, q)
+                self.assertEqual(found[0], "u1", q)
+            self.assertIsNone(samguk.find_player_by_name(db, "왕항청룡"))
+            self.assertIsNone(samguk.find_player_by_name(db, ""))
+            self.assertIsNone(samguk.find_player_by_name(db, "   "))
+            self.assertIsNone(samguk.find_player_by_name(db, "왕항형주", exclude_uid="u1"))
+        # 잘못된 비밀번호는 여전히 401
+        self.assertEqual(self._login(self._client(), "왕항형주", "wrong-pw").status_code, 401)
+
+    # ── 401: 짧은 이름이 2명과 겹치면 추측하지 않고 401 ─────────────────────────
+    def test_401_ambiguous_short_name_never_guesses(self):
+        self._seed_named(("왕항·형주", "왕항·청룡", "조운·비룡"), "pw-aaaa")
+        c = self._client()
+        r = self._login(c, "왕항", "pw-aaaa")
+        self.assertEqual(r.status_code, 401, "'왕항' 이 2명과 일치하면 추측 로그인 금지")
+        self.assertIn("이름 또는 군령이 올바르지 않습니다", r.get_data(as_text=True))
+        self.assertNotIn("새 거래 제안", r.get_data(as_text=True))
+        # 긴 압축형은 여전히 유일하게 찾는다
+        self.assertEqual(self._login(self._client(), "왕항형주", "pw-aaaa").status_code, 302)
+        self.assertEqual(self._login(self._client(), "왕항청룡", "pw-aaaa").status_code, 302)
+        self.assertEqual(self._login(self._client(), "조운", "pw-aaaa").status_code, 302)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            self.assertIsNone(samguk.find_player_by_name(db, "왕항"))
+            self.assertEqual(samguk.find_player_by_name(db, "왕항형주")[0], "u1")
+            self.assertEqual(samguk.find_player_by_name(db, "왕항청룡")[0], "u2")
+            self.assertIsNone(samguk.find_player_by_name(db, "왕항서량"))
+
+    # ── 402: 실패 횟수 제한 버킷을 모든 이름 표기가 공유 ─────────────────────────
+    def test_402_rate_limit_bucket_shared_across_name_variants(self):
+        self._seed_named(("왕항·형주",), "pw-aaaa")
+        c = self._client()
+        variants = ["왕항·형주", "왕항형주", "왕항 형주", "왕항•형주"]
+        for i in range(8):
+            r = self._login(c, variants[i % len(variants)], "wrong-%d" % i)
+            self.assertEqual(r.status_code, 401, f"{i + 1}번째 실패")
+        r9 = self._login(c, "왕항 형주", "pw-aaaa")
+        self.assertEqual(r9.status_code, 429, "다른 표기를 섞어도 같은 버킷 — 9번째는 429")
+        self.assertIn("로그인 시도가 너무 많습니다", r9.get_data(as_text=True))
+        # 다른 IP 는 별도 버킷
+        other_headers = dict(BASE_HEADERS)
+        other_headers["X-Forwarded-For"] = "203.0.113.9"
+        r_other = self._login(self._client(), "왕항형주", "pw-aaaa", headers=other_headers)
+        self.assertEqual(r_other.status_code, 302, "다른 IP 는 영향 없음")
+        # 600초 뒤 해제
+        self.now += 601
+        self.assertEqual(self._login(c, "왕항형주", "pw-aaaa").status_code, 302)
+
+    # ── 403: 새 랜덤 이름은 가운뎃점을 쓰지 않는다 ──────────────────────────────
+    def test_403_random_names_never_contain_middle_dot(self):
+        for _ in range(500):
+            n = samguk._random_name_candidate()
+            self.assertTrue(n)
+            for sep in ("·", "•", "ㆍ", "・"):
+                self.assertNotIn(sep, n)
+        existing = set()
+        for _ in range(300):
+            n = samguk.generate_unique_name(existing)
+            self.assertNotIn("·", n)
+            self.assertNotIn("•", n)
+            existing.add(n)
+        self.assertEqual(len(existing), 300)
+
+    # ── 404: 거래소 아트워크 엔드포인트 (배너 + 아이콘 5종 + 화이트리스트) ─────────
+    def test_404_trade_scene_and_icon_endpoints(self):
+        c = self.client
+        self.assertIn("trade", samguk.SCENE_ASSETS)
+        self.assertIn("trade", samguk.SCENE_CARDS)
+        banner_path = os.path.join(samguk.SCENE_IMG_DIR, "trade.jpg")
+        self.assertTrue(os.path.isfile(banner_path), "trade.jpg 배너 파일")
+        r = c.get("/img/scene/trade.jpg")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.mimetype, "image/jpeg")
+        cc = r.headers.get("Cache-Control", "")
+        self.assertIn("public", cc)
+        self.assertIn("max-age=86400", cc)
+        self.assertTrue(r.data.startswith(b"\xff\xd8\xff"))
+        self.assertEqual(len(r.data), os.path.getsize(banner_path))
+        self.assertGreater(len(r.data), 30_000)
+        if samguk.PIL_AVAILABLE:
+            from PIL import Image
+            with Image.open(banner_path) as im:
+                self.assertEqual(im.format, "JPEG")
+                self.assertEqual(im.size, (800, 400))
+        # 아이콘 5종
+        self.assertEqual(samguk.TRADE_ICONS, set(self.ICONS))
+        for name in self.ICONS:
+            path = os.path.join(samguk.TRADE_ICON_DIR, name + ".jpg")
+            self.assertTrue(os.path.isfile(path), name)
+            size = os.path.getsize(path)
+            self.assertGreaterEqual(size, 12 * 1024, f"{name}: 12KB 이상")
+            self.assertLessEqual(size, 28 * 1024, f"{name}: 28KB 이하")
+            ri = c.get(f"/img/trade/{name}.jpg")
+            self.assertEqual(ri.status_code, 200, name)
+            self.assertEqual(ri.mimetype, "image/jpeg", name)
+            self.assertIn("public, max-age=86400", ri.headers.get("Cache-Control", ""), name)
+            self.assertTrue(ri.data.startswith(b"\xff\xd8\xff"), name)
+            self.assertEqual(len(ri.data), size, f"{name}: 파일과 동일한 바이트")
+            if samguk.PIL_AVAILABLE:
+                with Image.open(path) as im:
+                    self.assertEqual(im.format, "JPEG", name)
+                    self.assertEqual(im.size, (256, 256), name)
+        # 화이트리스트 외 · 경로 이탈 → 404
+        for bad in ("/img/trade/unknown.jpg", "/img/trade/gold.png", "/img/trade/",
+                    "/img/trade/app.py", "/img/trade/../app.py", "/img/trade/../../app.py",
+                    "/img/trade/%2e%2e%2fapp.py", "/img/trade/..%2Fapp.py", "/img/trade/gold.jpg/.."):
+            rb = c.get(bad)
+            self.assertEqual(rb.status_code, 404, bad)
+            self.assertNotIn(b"APP_VERSION", rb.data, bad)
+
+    # ── 405: /거래소 로그인·대시보드 HTML — 아트워크 포함 · 안내 문구 · 누설 0 ──────
+    def test_405_trade_pages_include_artwork_hints_and_zero_leaks(self):
+        self._seed_named(("왕항·형주", "조운·비룡"), "pw-aaaa")
+        anon = self._client()
+        login_html = anon.get(self.PATH, headers=BASE_HEADERS).get_data(as_text=True)
+        self.assertIn("/img/scene/trade.jpg", login_html)
+        for name in self.ICONS:
+            self.assertIn(f"/img/trade/{name}.jpg", login_html)
+        self.assertIn("가운뎃점", login_html)
+        self.assertIn("왕항형주", login_html)
+        self.assertIn("거래소 입장", login_html)
+        self.assertIn("삼국의 서막 — 웹 거래소", login_html)
+        # 로그인(가운뎃점 없는 이름) → 대시보드
+        c = self._client()
+        self.assertEqual(self._login(c, "왕항형주", "pw-aaaa").status_code, 302)
+        dash = c.get(self.PATH, headers=BASE_HEADERS).get_data(as_text=True)
+        self.assertIn("/img/scene/trade.jpg", dash)
+        for name in self.ICONS:
+            self.assertIn(f"/img/trade/{name}.jpg", dash)
+        self.assertIn("새 거래 제안", dash)
+        self.assertIn("왕항·형주", dash)
+        self.assertIn("조운·비룡", dash)
+        # 비밀·내부 키 누설 0
+        for page in (login_html, dash):
+            for bad in ("옥새", "imperial_seal", "holder_uid", "discoveries", "mystery_maps",
+                        "first_destroy_shield", "gunryeong_hash", "gunryeong_salt", "trade_secret", "trade_offers"):
+                self.assertNotIn(bad, page, f"거래소 페이지 누설: {bad}")
+        # 거래 제안 생성 → 아이콘 ↔ 아이콘 페어링 · 할인 pill · 남은 시간
+        def _rich(db):
+            for uid in ("u1", "u2"):
+                db[uid].update(dict(gold=100_000_000, dragon_stone=10, iron=50, food=100, protect_tickets=5))
+        self.edit_db(_rich)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            ok, code, offer = samguk.create_trade_offer(db, "u1", "1", "sell", "조운·비룡", "10", self.now)
+            self.assertTrue(ok, code)
+            samguk.save_db(db)
+        dash2 = c.get(self.PATH, headers=BASE_HEADERS).get_data(as_text=True)
+        self.assertIn("/img/trade/dragon_stone.jpg", dash2)
+        self.assertIn("/img/trade/gold.jpg", dash2)
+        self.assertIn("10% 할인", dash2)
+        self.assertIn("남은 시간", dash2)
+        # 받는 쪽 대시보드 — 받은 제안 카드 + 수락/거절 버튼 + 아이콘 페어링
+        c2 = self._client()
+        self.assertEqual(self._login(c2, "조운", "pw-aaaa").status_code, 302)
+        dash_u2 = c2.get(self.PATH, headers=BASE_HEADERS).get_data(as_text=True)
+        self.assertIn("왕항·형주님의 제안", dash_u2)
+        self.assertIn("내가 줌", dash_u2)
+        self.assertIn("내가 받음", dash_u2)
+        self.assertIn("수락", dash_u2)
+        self.assertIn("거절", dash_u2)
+        self.assertIn("/img/trade/dragon_stone.jpg", dash_u2)
+        self.assertIn("/img/trade/gold.jpg", dash_u2)
+        for bad in ("옥새", "imperial_seal", "first_destroy_shield", "trade_secret", "gunryeong_hash"):
+            self.assertNotIn(bad, dash_u2, f"받은 제안 대시보드 누설: {bad}")
+
+    # ── 406: 카카오톡 거래소·군령 응답이 거래소 씬 카드를 쓴다 (https 폴백 포함) ────
+    def test_406_kakaotalk_trade_and_gunryeong_use_trade_scene_card(self):
+        self._seed_named(("왕항·형주",), "pw-aaaa")
+        self._webhook("거래소", "u1")
+        data = self._webhook("거래소", "u1")
+        outputs = data["template"]["outputs"]
+        self.assertIn("basicCard", outputs[0])
+        card = outputs[0]["basicCard"]
+        self.assertEqual(
+            card["thumbnail"]["imageUrl"],
+            "https://samguk-bot-1.onrender.com/img/scene/trade.jpg",
+        )
+        self.assertIs(card["thumbnail"].get("fixedRatio"), True)
+        self.assertEqual(card["title"], samguk.SCENE_CARDS["trade"]["title"])
+        self.assertLessEqual(len(card["title"]), 50)
+        self.assertLessEqual(len(card["description"]), 200)
+        self.assertTrue(any("simpleText" in o for o in outputs[1:]))
+        body = "\n".join(o["simpleText"]["text"] for o in outputs[1:] if "simpleText" in o)
+        self.assertIn("가운뎃점(·) 없이 '왕항형주' 또는 '왕항'", body)
+        # 군령 상태도 같은 거래소 씬 카드 + 이름 입력 안내
+        d2 = self._webhook("군령", "u1")
+        outs2 = d2["template"]["outputs"]
+        self.assertIn("basicCard", outs2[0])
+        self.assertEqual(
+            outs2[0]["basicCard"]["thumbnail"]["imageUrl"],
+            "https://samguk-bot-1.onrender.com/img/scene/trade.jpg",
+        )
+        body2 = "\n".join(o["simpleText"]["text"] for o in outs2[1:] if "simpleText" in o)
+        self.assertIn("가운뎃점(·) 없이 '왕항형주' 또는 '왕항'", body2)
+        self.assertIn("군령 상태", body2)
+        # https 없으면 basicCard 없이 simpleText 로 폴백 (본문 보존)
+        h_http = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "samguk-bot-1.onrender.com"}
+        fb = self._webhook("거래소", "u1", headers=h_http)
+        self.assertEqual(self.cards(fb), [])
+        self.assertTrue(all("simpleText" in o for o in fb["template"]["outputs"]))
+        self.assertIn("웹 거래소", self.all_text(fb))
+        fb2 = self._webhook("군령", "u1", headers=h_http)
+        self.assertEqual(self.cards(fb2), [])
+        self.assertIn("군령", self.all_text(fb2))
 
 
 

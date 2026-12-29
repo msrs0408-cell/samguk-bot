@@ -80,6 +80,11 @@
    - 알림은 1회만: 거래 알림을 trade_notices에 넣고 다음 카카오톡 명령 때 1회 표시 후 즉시 삭제.
    - DB 최상위 키 trade_secret(32바이트 랜덤 hex, 세션 서명) · trade_offers(리스트)는 플레이어가 아니며 모든 플레이어 순회에서 제외.
    - 기존 게임 규칙·확률·수치·기존 플레이어 12명의 기존 필드는 100% 불변.
+18. [v1.5.1 이름 입력 간편화 + 거래소 일러스트 — 2026-12-29] 은우님 지시 "•필요 없이 그냥 이름만쓰게", "그리고 이미지도 예쁘게 넣어".
+   - /거래소 로그인: 가운뎃점(· / • / ㆍ / ・) 없이 이름 입력 가능 — ① 정확 일치 ② 구분자·공백 제거 압축형 유일 일치 ③ 구분자 앞 짧은 이름 유일 일치 순(2명 이상 겹치면 추측하지 않고 401). 실패 횟수 제한 키도 압축형 공유. DB의 기존 이름 값은 일절 변경 없음.
+   - 신규 랜덤 이름은 가운뎃점 없이 '성+이름'만 사용. /거래소 로그인·카카오톡 '거래소'·'군령' 안내에 '가운뎃점 없이 이름만 입력 가능' 문구 추가.
+   - static/scenes/trade.jpg(800×400) 히어로 배너 + static/trade/{gold,food,iron,dragon_stone,protect_ticket}.jpg(256×256) 아이콘 5종 → /img/scene/trade.jpg · /img/trade/<name>.jpg(화이트리스트, max-age=86400, 외 404).
+   - /거래소 로그인·대시보드에 히어로 배너·잔고 아이콘·조건 카드·아이콘↔아이콘 제안 카드·할인 pill 적용. 카카오톡 '거래소'·'군령' 응답은 trade 씬 basicCard + simpleText.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -118,7 +123,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -135,6 +140,7 @@ SCENE_ASSETS = {
     "forge": "forge.jpg",
     "war": "war.jpg",
     "tutorial": "tutorial.jpg",
+    "trade": "trade.jpg",
 }
 SCENE_CARDS = {
     "attendance": {
@@ -176,6 +182,10 @@ SCENE_CARDS = {
     "tutorial": {
         "title": "📜 삼국의 서막 입문 안내",
         "description": "검강화·영지 점령·전쟁에 더해\n골드 없이도 군량·현철로 성장하는 삼국지 RPG!",
+    },
+    "trade": {
+        "title": "🏪 웹 거래소 — 삼국의 서막",
+        "description": "달빛 아래 등불이 밝혀진 성시의 야시장 — 용린석·현철·군량·파괴방지권을 주군끼리 거래하십시오.",
     },
 }
 RAID_TIER_SCENES = {"초급": "raid_easy", "중급": "raid_mid", "상급": "raid_hard"}
@@ -489,6 +499,12 @@ TRADE_CONDITIONS = {
 TRADE_CONDITION_ORDER = ("1", "2", "3", "4", "5")
 TRADE_ASSET_FIELDS = ("gold", "dragon_stone", "iron", "food", "protect_tickets")
 TRADE_ASSET_LABELS = {"gold": "골드", "dragon_stone": "용린석", "iron": "현철", "food": "군량", "protect_tickets": "파괴방지권"}
+# [v1.5.1] 거래소 아이콘 화이트리스트 — static/trade/<name>.jpg (256×256, 글자 없는 일러스트)
+TRADE_ICONS = {"gold", "food", "iron", "dragon_stone", "protect_ticket"}
+TRADE_ASSET_ICON_KEYS = {
+    "gold": "gold", "food": "food", "iron": "iron",
+    "dragon_stone": "dragon_stone", "protect_tickets": "protect_ticket",
+}
 TRADE_ASSET_UNITS = {"gold": "", "dragon_stone": "개", "iron": "개", "food": "석", "protect_tickets": "장"}
 TRADE_MAX_PENDING_OUT = 5          # 1인당 동시 대기(보낸) 제안 한도
 TRADE_EXPIRE_SECONDS = 86400       # 24시간 후 자동 만료 · 보관 자산 반환
@@ -789,8 +805,8 @@ TITLES = ["청룡", "백호", "현무", "주작", "비룡", "적토", "절영", 
 
 
 def name_pool_size():
-    """가능한 랜덤 이름 조합 수 (성 × 이름 × (호 없음 or 호 1개))"""
-    return len(SURNAMES) * len(GIVEN_NAMES) * (1 + len(TITLES))
+    """가능한 랜덤 이름 조합 수 (성 × 이름)"""
+    return len(SURNAMES) * len(GIVEN_NAMES)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1058,10 +1074,8 @@ def save_db(db: dict) -> None:
 # 3. 플레이어 · 랜덤 이름
 # ──────────────────────────────────────────────────────────────────────────────
 def _random_name_candidate() -> str:
-    base = random.choice(SURNAMES) + random.choice(GIVEN_NAMES)
-    if random.random() < 0.25:
-        base = f"{base}·{random.choice(TITLES)}"
-    return base
+    """[v1.5.1] 가운뎃점(·) 없는 깔끔한 성+이름 — 예: '왕항', '조운'."""
+    return random.choice(SURNAMES) + random.choice(GIVEN_NAMES)
 
 
 def generate_unique_name(existing_names) -> str:
@@ -1681,16 +1695,55 @@ def faction_totals(db: dict) -> dict:
     return out
 
 
+# [v1.5.1] 이름 매칭 구분자 — 가운뎃점 종류와 공백·기호 제거용 문자
+_NAME_SEP_CHARS = "·•ㆍ・"
+_NAME_STRIP_CHARS = set("·•ㆍ・.-_")
+
+
+def _normalize_name_compact(value) -> str:
+    """[v1.5.1] 이름 비교용 압축형 — 공백과 가운뎃점·구분자를 모두 제거한다. ('왕항·형주' → '왕항형주')"""
+    if not isinstance(value, str):
+        return ""
+    return "".join(ch for ch in value if (not ch.isspace()) and ch not in _NAME_STRIP_CHARS)
+
+
+def _base_name(value) -> str:
+    """[v1.5.1] 구분자 앞의 짧은 이름 — '왕항·형주' → '왕항' (구분자가 없으면 전체 이름의 압축형)."""
+    if not isinstance(value, str):
+        return ""
+    for sep in _NAME_SEP_CHARS:
+        if sep in value:
+            value = value.split(sep, 1)[0]
+            break
+    return _normalize_name_compact(value)
+
+
 def find_player_by_name(db: dict, name: str, exclude_uid: str | None = None):
-    """이름으로 플레이어 찾기. 반환: (uid, player) 또는 None. 동명이 없어 유일."""
-    name = (name or "").strip()
-    if not name:
+    """이름으로 플레이어 찾기. 반환: (uid, player) 또는 None.
+    [v1.5.1] 가운뎃점(· / • / ㆍ / ・) 없이 입력해도 찾는다.
+    우선순위: ① 정확히 일치 ② 구분자·공백 제거 후 유일 일치 ③ 구분자 앞 짧은 이름이 유일 일치.
+    ②·③은 후보가 정확히 1명일 때만 반환하고, 2명 이상이면 추측하지 않고 None."""
+    raw = (name or "").strip() if isinstance(name, str) else ""
+    if not raw:
         return None
-    for uid, p in player_items(db):
-        if uid == exclude_uid:
-            continue
-        if p.get("name") == name:
+    compact = _normalize_name_compact(raw)
+    candidates = [(uid, p) for uid, p in player_items(db) if uid != exclude_uid]
+    # ① 정확히 일치 (앞뒤 공백만 제거)
+    for uid, p in candidates:
+        if str(p.get("name") or "").strip() == raw:
             return uid, p
+    if not compact:
+        return None
+    # ② 구분자·공백 제거 후 유일 일치 ('왕항형주' / '왕항 형주' / '왕항•형주' → '왕항·형주')
+    compact_hits = [(uid, p) for uid, p in candidates if _normalize_name_compact(p.get("name")) == compact]
+    if len(compact_hits) == 1:
+        return compact_hits[0]
+    if len(compact_hits) > 1:
+        return None  # 압축형이 여럿 — 절대 추측하지 않는다
+    # ③ 구분자 앞 짧은 이름이 유일 일치 ('왕항' → '왕항·형주') — 2명 이상이면 None
+    base_hits = [(uid, p) for uid, p in candidates if _base_name(p.get("name")) == compact]
+    if len(base_hits) == 1:
+        return base_hits[0]
     return None
 
 
@@ -1996,6 +2049,7 @@ STATIC_DIR = os.path.join(APP_DIR, "static")
 WEAPON_IMG_DIR = os.path.join(STATIC_DIR, "weapons")
 TERRITORY_IMG_DIR = os.path.join(STATIC_DIR, "territories")
 SCENE_IMG_DIR = os.path.join(STATIC_DIR, "scenes")
+TRADE_ICON_DIR = os.path.join(STATIC_DIR, "trade")  # [v1.5.1] 거래소 자산 아이콘 5종(256×256 JPEG)
 
 WEAPON_IMAGE_KEYS = {
     "청룡언월도": "cheongryong", "장팔사모": "jangpal", "방천화극": "bangcheon",
@@ -2599,6 +2653,19 @@ def img_scene(name):
     path = os.path.join(SCENE_IMG_DIR, filename)
     if not os.path.isfile(path):
         return Response("씬 이미지 파일이 없습니다.", status=404, mimetype="text/plain; charset=utf-8")
+    resp = send_file(path, mimetype="image/jpeg", conditional=True, max_age=86400)
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+@app.route("/img/trade/<name>.jpg", methods=["GET"])
+def img_trade_icon(name):
+    """[v1.5.1] 거래소 자산 아이콘 5종 — TRADE_ICONS 화이트리스트만 허용(경로 이탈 불가), 하루 캐시."""
+    if name not in TRADE_ICONS:
+        return Response("존재하지 않는 거래 아이콘입니다.", status=404, mimetype="text/plain; charset=utf-8")
+    path = os.path.join(TRADE_ICON_DIR, name + ".jpg")
+    if not os.path.isfile(path):
+        return Response("거래 아이콘 파일이 없습니다.", status=404, mimetype="text/plain; charset=utf-8")
     resp = send_file(path, mimetype="image/jpeg", conditional=True, max_age=86400)
     resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
@@ -5212,6 +5279,23 @@ def _trade_asset_text(asset: str, amount) -> str:
     return f"{label} {amt:,}{unit}"
 
 
+def _trade_icon_url(asset) -> str:
+    """[v1.5.1] 자산 타입 → 거래소 아이콘 URL (화이트리스트 키만, 아니면 빈 문자열)."""
+    key = TRADE_ASSET_ICON_KEYS.get(str(asset or ""))
+    return f"/img/trade/{key}.jpg" if key else ""
+
+
+def _trade_name_input_hint(name) -> str:
+    """[v1.5.1] 웹 거래소 이름 입력 안내 — 가운뎃점(·) 없이 입장할 수 있음을 예시와 함께 알린다."""
+    raw = str(name or "").strip()
+    compact = _normalize_name_compact(raw)
+    base = _base_name(raw)
+    has_sep = any(sep in raw for sep in _NAME_SEP_CHARS)
+    if has_sep and base and base != compact:
+        return f"• 이름 입력: 가운뎃점(·) 없이 '{compact}' 또는 '{base}'로 입력해도 됩니다."
+    return "• 이름 입력: 가운뎃점(·)이나 공백 없이 이름만 입력해도 됩니다."
+
+
 def _asset_balance(player: dict, asset: str) -> int:
     if asset not in TRADE_ASSET_FIELDS:
         return 0
@@ -5576,6 +5660,8 @@ def _trade_offer_view(offer: dict, viewer_uid: str, now: int) -> dict:
     else:
         settled = _safe_int(offer.get("settled_at", 0), 0)
         time_text = kst_now(settled).strftime("%m-%d %H:%M") if settled else ""
+    my_give_type = give_type if viewer_is_from else want_type
+    my_get_type = want_type if viewer_is_from else give_type
     return {
         "id": offer.get("id") or "",
         "other_name": other_name,
@@ -5584,6 +5670,8 @@ def _trade_offer_view(offer: dict, viewer_uid: str, now: int) -> dict:
         "status_label": TRADE_STATUS_LABELS.get(status, status),
         "my_give": my_give,
         "my_get": my_get,
+        "my_give_icon": _trade_icon_url(my_give_type),
+        "my_get_icon": _trade_icon_url(my_get_type),
         "discount_pct": disc,
         "can_discount": can_discount,
         "is_pending": is_pending,
@@ -5603,6 +5691,7 @@ def _cmd_gunryeong(db, player, uid, now, arg: str, has_arg: bool):
         lines = [
             "⚔️ [군령 — 웹 거래소 입장 비밀번호]",
             f"• 주군 이름: {name}",
+            _trade_name_input_hint(name),
             f"• 군령 상태: {'등록됨' if is_set else '아직 등록되지 않았습니다'}",
             "• 설정/변경: '군령 <비밀번호>' (4~20자 · 공백 없이)",
             f"• 웹 거래소: {trade_url}",
@@ -5610,7 +5699,7 @@ def _cmd_gunryeong(db, player, uid, now, arg: str, has_arg: bool):
         ]
         if not is_set:
             lines.append("※ 군령은 해시로만 저장하며 원문은 보관하지 않습니다.")
-        return kakao_text("\n".join(lines), qrs)
+        return kakao_text("\n".join(lines), qrs, scene="trade")
     ok, result = validate_gunryeong_password(arg)
     if not ok:
         if result == "whitespace":
@@ -5618,7 +5707,7 @@ def _cmd_gunryeong(db, player, uid, now, arg: str, has_arg: bool):
         else:
             msg = f"⚠️ 군령 비밀번호는 {GUNRYEONG_MIN_LEN}~{GUNRYEONG_MAX_LEN}자여야 합니다. (공백 없이)"
         return kakao_text(
-            msg + f"\n• 주군 이름: {name}\n• 웹 거래소: {trade_url}", qrs
+            msg + f"\n• 주군 이름: {name}\n• 웹 거래소: {trade_url}", qrs, scene="trade"
         )
     salt = _gunryeong_salt()
     player["gunryeong_salt"] = salt
@@ -5626,12 +5715,13 @@ def _cmd_gunryeong(db, player, uid, now, arg: str, has_arg: bool):
     lines = [
         "⚔️ [군령 설정 완료 — 웹 거래소 입장 비밀번호]",
         f"• 주군 이름: {name}",
+        _trade_name_input_hint(name),
         "• 군령: 등록됨 (해시로만 저장 · 원문은 보관·출력하지 않음)",
         f"• 웹 거래소: {trade_url}",
         "• 입장 방법: 거래소 페이지에서 주군 이름 + 방금 정한 군령 비밀번호를 입력하십시오.",
         "• 변경: '군령 <새 비밀번호>' — 바꾸면 기존 웹 접속은 자동으로 해제됩니다.",
     ]
-    return kakao_text("\n".join(lines), qrs)
+    return kakao_text("\n".join(lines), qrs, scene="trade")
 
 
 def _cmd_trade(db, player, uid, now):
@@ -5645,6 +5735,7 @@ def _cmd_trade(db, player, uid, now):
     lines = [
         "🏪 [웹 거래소 — 삼국의 서막]",
         f"• 주군 이름: {name}",
+        _trade_name_input_hint(name),
         f"• 군령: {'등록됨' if is_set else '미등록'} ('군령 <비밀번호>'로 설정·변경)",
         f"• 받은 제안 {recv}건 대기 · 보낸 제안 {sent}건 대기",
         f"• 웹 거래소: {trade_url}",
@@ -5658,7 +5749,7 @@ def _cmd_trade(db, player, uid, now):
         "• 할인: 판매자가 골드 거래(①~④)에서 0~10% 지정 가능 · 수수료 없음",
         "• 보낸 제안은 최대 5건 · 24시간 후 자동 만료(보관 자산 반환) · 알림은 다음 명령 때 1회만",
     ]
-    return kakao_text("\n".join(lines), [qr("군령"), qr("거래소"), qr("내정보"), qr("/지도")])
+    return kakao_text("\n".join(lines), [qr("군령"), qr("거래소"), qr("내정보"), qr("/지도")], scene="trade")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -5817,41 +5908,79 @@ TRADE_LOGIN_TEMPLATE = """<!DOCTYPE html>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { margin:0; padding:16px 12px 40px; background:#0b1020; color:#e2e8f0;
-         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; }
+  body { margin:0; padding:14px 12px 40px; background:radial-gradient(120% 60% at 50% 0%, #14203c 0%, #0b1020 55%, #070b16 100%); color:#e2e8f0;
+         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; min-height:100vh; }
   .wrap { max-width: 560px; margin: 0 auto; }
-  h1 { font-size: 22px; margin: 4px 0 6px; color:#fbbf24; }
-  .sub { color:#94a3b8; font-size: 13px; margin: 0 0 14px; line-height:1.55; }
-  .panel { background:#111a33; border:1px solid #26304d; border-radius:14px; padding:14px; margin-bottom:12px; }
-  label { display:block; font-size:13px; color:#cbd5e1; margin:10px 0 5px; }
-  input[type=text], input[type=password] { width:100%; padding:11px 12px; font-size:16px; border-radius:10px;
+  .hero { position:relative; border-radius:18px; overflow:hidden; border:1px solid #2a3554; margin-bottom:14px;
+          box-shadow:0 14px 34px rgba(0,0,0,.45), inset 0 0 0 1px rgba(251,191,36,.08); }
+  .hero-img { display:block; width:100%; aspect-ratio:2/1; object-fit:cover; }
+  .hero-scrim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(7,11,22,.06) 0%, rgba(7,11,22,.18) 40%, rgba(7,11,22,.82) 78%, #0b1020 100%); }
+  .hero-text { position:absolute; left:0; right:0; bottom:0; padding:14px 16px 12px; }
+  .hero-kicker { font-size:11px; letter-spacing:.14em; color:#fcd34d; opacity:.9; margin-bottom:4px; }
+  .hero-text h1 { font-size:23px; line-height:1.2; margin:0 0 5px; color:#fbbf24;
+                  text-shadow:0 2px 14px rgba(0,0,0,.75), 0 0 22px rgba(251,191,36,.25); }
+  .hero-text p { margin:0; font-size:12.5px; color:#dbe4f3; line-height:1.5; text-shadow:0 1px 6px rgba(0,0,0,.8); }
+  .hero-text p b { color:#fde68a; }
+  .panel { background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:16px; padding:15px; margin-bottom:12px;
+           box-shadow:0 8px 22px rgba(0,0,0,.28); }
+  .panel-title { font-size:14px; font-weight:800; color:#fbbf24; margin:0 0 4px; }
+  label { display:block; font-size:13px; color:#cbd5e1; margin:12px 0 6px; font-weight:600; }
+  input[type=text], input[type=password] { width:100%; padding:12px 13px; font-size:16px; border-radius:11px;
          background:#0b1020; color:#f8fafc; border:1px solid #334155; outline:none; }
-  input:focus { border-color:#fbbf24; }
-  button { width:100%; margin-top:14px; padding:13px; font-size:16px; font-weight:800; border-radius:10px;
-           border:0; background:#fbbf24; color:#0b1020; cursor:pointer; }
-  .flash { padding:10px 12px; border-radius:10px; margin-bottom:12px; font-size:14px; line-height:1.5; }
+  input:focus { border-color:#fbbf24; box-shadow:0 0 0 3px rgba(251,191,36,.16); }
+  .hint { margin:7px 2px 0; font-size:12px; color:#94a3b8; line-height:1.55; }
+  .hint b { color:#fde68a; }
+  button { width:100%; margin-top:16px; padding:14px; font-size:16px; font-weight:800; border-radius:12px;
+           border:0; background:linear-gradient(180deg,#fcd34d,#f59e0b); color:#0b1020; cursor:pointer;
+           box-shadow:0 6px 18px rgba(245,158,11,.28); }
+  .flash { padding:11px 13px; border-radius:11px; margin-bottom:12px; font-size:14px; line-height:1.5; }
   .flash.err { background:#3b1219; border:1px solid #7f1d1d; color:#fecaca; }
   .flash.ok { background:#10281c; border:1px solid #166534; color:#bbf7d0; }
-  ul.rules { margin:6px 0 0; padding-left:18px; font-size:13px; color:#cbd5e1; line-height:1.7; }
-  .note { font-size:12px; color:#94a3b8; line-height:1.6; margin-top:10px; }
+  .item-strip { display:grid; grid-template-columns:repeat(5, 1fr); gap:7px; margin-top:8px; }
+  .item-chip { display:flex; flex-direction:column; align-items:center; gap:4px; padding:7px 3px 6px; border-radius:11px;
+               background:#0b1020; border:1px solid #26304d; }
+  .item-chip img { width:44px; height:44px; border-radius:9px; display:block; border:1px solid #334155; object-fit:cover; }
+  .item-chip span { font-size:10.5px; color:#cbd5e1; white-space:nowrap; }
+  ul.rules { margin:4px 0 0; padding-left:18px; font-size:13px; color:#cbd5e1; line-height:1.75; }
+  .note { font-size:12px; color:#94a3b8; line-height:1.6; margin-top:9px; }
   a { color:#fbbf24; }
+  footer { text-align:center; font-size:12px; margin-top:16px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>🏪 삼국의 서막 — 웹 거래소</h1>
-  <p class="sub">카카오톡에서 <b>군령 &lt;비밀번호&gt;</b>로 정한 비밀번호와 주군 이름으로 입장하십시오.</p>
+  <header class="hero">
+    <img class="hero-img" src="/img/scene/trade.jpg" alt="달빛 아래 열린 삼국 시대 야시장">
+    <div class="hero-scrim"></div>
+    <div class="hero-text">
+      <div class="hero-kicker">달빛 야시장 · 주군간 1:1 거래</div>
+      <h1>삼국의 서막 · 웹 거래소</h1>
+      <p>카카오톡에서 <b>군령 &lt;비밀번호&gt;</b>로 정한 비밀번호와 주군 이름으로 입장하십시오.</p>
+    </div>
+  </header>
   {% if msg %}<div class="flash {{ msg[0] }}">{{ msg[1] }}</div>{% endif %}
   <form class="panel" method="post" action="{{ trade_path }}/login" autocomplete="off">
+    <div class="panel-title">🏪 거래소 입장</div>
     <label for="name">주군 이름</label>
-    <input id="name" name="name" type="text" placeholder="예: 조조맹덕" required maxlength="40" value="{{ name_value }}">
+    <input id="name" name="name" type="text" placeholder="예: 왕항형주 (가운뎃점 없이 OK)" required maxlength="40" value="{{ name_value }}">
+    <p class="hint">이름은 <b>가운뎃점(·) 없이</b> 적어도 됩니다 — 예: <b>왕항·형주</b> → <b>왕항형주</b> 또는 유일한 짧은 이름 <b>왕항</b>.</p>
     <label for="password">군령 비밀번호</label>
     <input id="password" name="password" type="password" placeholder="군령 비밀번호 (4~20자)" required maxlength="40">
     <button type="submit">거래소 입장</button>
     <p class="note">※ 군령을 잊었다면 카카오톡에서 <b>군령 &lt;새 비밀번호&gt;</b>로 다시 정하면 됩니다.</p>
   </form>
   <div class="panel">
-    <b style="color:#fbbf24;">거래 규칙 5종 (모두 양방향 — 사고팔기 모두 가능)</b>
+    <div class="panel-title">💎 거래 가능한 자산 5종</div>
+    <div class="item-strip">
+      <div class="item-chip"><img src="/img/trade/gold.jpg" alt="골드" width="44" height="44"><span>골드</span></div>
+      <div class="item-chip"><img src="/img/trade/food.jpg" alt="군량" width="44" height="44"><span>군량</span></div>
+      <div class="item-chip"><img src="/img/trade/iron.jpg" alt="현철" width="44" height="44"><span>현철</span></div>
+      <div class="item-chip"><img src="/img/trade/dragon_stone.jpg" alt="용린석" width="44" height="44"><span>용린석</span></div>
+      <div class="item-chip"><img src="/img/trade/protect_ticket.jpg" alt="파괴방지권" width="44" height="44"><span>파괴방지권</span></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-title">📜 거래 규칙 5종 (모두 양방향 — 사고팔기 모두 가능)</div>
     <ul class="rules">
       <li>① 용린석 1개 ↔ 1,000만 골드</li>
       <li>② 현철 10개 ↔ 1,000만 골드</li>
@@ -5861,11 +5990,10 @@ TRADE_LOGIN_TEMPLATE = """<!DOCTYPE html>
     </ul>
     <p class="note">판매자는 골드 거래(①~④)에서 0~10% 할인 지정 가능 · 수수료 없음 · 제안은 24시간 후 자동 만료(보관 자산 반환)</p>
   </div>
-  <p class="note" style="text-align:center;"><a href="{{ map_path }}">🗺️ 천하 영지 지도 열기</a></p>
+  <footer><a href="{{ map_path }}">🗺️ 천하 영지 지도 열기</a></footer>
 </div>
 </body>
-</html>
-"""
+</html>"""
 
 
 TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
@@ -5877,65 +6005,105 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { margin:0; padding:14px 12px 44px; background:#0b1020; color:#e2e8f0;
-         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; }
-  .wrap { max-width: 860px; margin: 0 auto; }
-  h1 { font-size: 22px; margin: 4px 0 8px; color:#fbbf24; }
-  h2.sec { font-size: 16px; margin: 18px 2px 8px; color:#fde68a; }
-  h2.sec small { font-size: 12px; color:#94a3b8; font-weight:500; margin-left:6px; }
-  .topbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
-  .who { font-size: 14px; color:#f8fafc; font-weight:700; }
-  .who small { color:#94a3b8; font-weight:500; margin-left:4px; }
+  body { margin:0; padding:12px 12px 44px; background:radial-gradient(120% 55% at 50% 0%, #14203c 0%, #0b1020 55%, #070b16 100%); color:#e2e8f0;
+         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; min-height:100vh; }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  .hero { position:relative; border-radius:18px; overflow:hidden; border:1px solid #2a3554; margin-bottom:12px;
+          box-shadow:0 14px 34px rgba(0,0,0,.45); }
+  .hero-img { display:block; width:100%; aspect-ratio:2/1; max-height:260px; object-fit:cover; }
+  .hero-scrim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(7,11,22,.35) 0%, rgba(7,11,22,.1) 35%, rgba(7,11,22,.78) 76%, #0b1020 100%); }
+  .hero-top { position:absolute; top:0; left:0; right:0; display:flex; align-items:center; justify-content:space-between;
+              gap:8px; padding:10px 12px; }
+  .who { font-size:14px; color:#f8fafc; font-weight:800; padding:6px 11px; border-radius:99px;
+         background:rgba(7,11,22,.62); border:1px solid rgba(51,65,85,.9); }
+  .who small { color:#fcd34d; font-weight:600; margin-left:5px; }
   .logout-form { margin:0; }
-  button.small { margin:0; padding:7px 12px; font-size:13px; font-weight:700; border-radius:9px;
-                 border:1px solid #334155; background:#111a33; color:#cbd5e1; cursor:pointer; }
-  .flash { padding:10px 12px; border-radius:10px; margin-bottom:12px; font-size:14px; line-height:1.5; }
+  button.small { margin:0; padding:7px 13px; font-size:13px; font-weight:700; border-radius:99px;
+                 border:1px solid #334155; background:rgba(17,26,51,.82); color:#cbd5e1; cursor:pointer; }
+  .hero-text { position:absolute; left:0; right:0; bottom:0; padding:12px 16px 11px; }
+  .hero-kicker { font-size:11px; letter-spacing:.14em; color:#fcd34d; opacity:.92; margin-bottom:3px; }
+  .hero-text h1 { font-size:23px; line-height:1.2; margin:0; color:#fbbf24; text-shadow:0 2px 14px rgba(0,0,0,.75); }
+  .flash { padding:11px 13px; border-radius:11px; margin-bottom:12px; font-size:14px; line-height:1.5; }
   .flash.err { background:#3b1219; border:1px solid #7f1d1d; color:#fecaca; }
   .flash.ok { background:#10281c; border:1px solid #166534; color:#bbf7d0; }
-  .balances { display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; margin-bottom:12px; }
-  @media (min-width: 640px) { .balances { grid-template-columns: repeat(5, 1fr); } }
-  .bal { background:#111a33; border:1px solid #26304d; border-radius:12px; padding:10px; text-align:center; }
-  .bal .bl { font-size:12px; color:#94a3b8; }
-  .bal .bv { font-size:15px; font-weight:800; color:#f8fafc; margin-top:3px; word-break:keep-all; }
-  .panel { background:#111a33; border:1px solid #26304d; border-radius:14px; padding:14px; margin-bottom:10px; }
-  .panel h2 { font-size: 16px; margin: 0 0 4px; color:#fbbf24; }
-  label { display:block; font-size:13px; color:#cbd5e1; margin:10px 0 5px; }
-  select, input[type=text], input[type=password] { width:100%; padding:11px 12px; font-size:16px; border-radius:10px;
+  .balances { display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; margin-bottom:14px; }
+  @media (min-width: 700px) { .balances { grid-template-columns: repeat(5, 1fr); } }
+  .bal { display:flex; align-items:center; gap:9px; background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:14px; padding:9px 10px; min-width:0; }
+  .bal-ico { width:40px; height:40px; border-radius:10px; object-fit:cover; border:1px solid #334155; flex:0 0 auto; }
+  .bal-body { min-width:0; }
+  .bal .bl { font-size:11.5px; color:#94a3b8; line-height:1.2; }
+  .bal .bv { font-size:14px; font-weight:800; color:#f8fafc; margin-top:2px; word-break:keep-all; line-height:1.25; }
+  .panel { background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:16px; padding:15px; margin-bottom:12px; box-shadow:0 8px 22px rgba(0,0,0,.28); }
+  .panel h2 { font-size:16px; margin:0 0 6px; color:#fbbf24; }
+  h2.sec { font-size:16px; margin:20px 2px 9px; color:#fde68a; display:flex; align-items:baseline; gap:6px; }
+  h2.sec small { font-size:12px; color:#94a3b8; font-weight:500; }
+  label { display:block; font-size:13px; color:#cbd5e1; margin:12px 0 6px; font-weight:600; }
+  .lab-note { font-size:11px; color:#64748b; font-weight:500; margin-left:5px; }
+  select, input[type=text], input[type=password] { width:100%; padding:11px 12px; font-size:16px; border-radius:11px;
          background:#0b1020; color:#f8fafc; border:1px solid #334155; outline:none; }
-  select:focus, input:focus { border-color:#fbbf24; }
+  select:focus, input:focus { border-color:#fbbf24; box-shadow:0 0 0 3px rgba(251,191,36,.16); }
+  .cond-native { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); border:0; }
+  .cond-grid { display:grid; grid-template-columns: repeat(2, 1fr); gap:7px; margin-top:2px; }
+  @media (min-width: 560px) { .cond-grid { grid-template-columns: repeat(5, 1fr); } }
+  .cond-card { position:relative; display:flex; flex-direction:column; align-items:center; gap:5px; padding:12px 5px 8px;
+               border-radius:12px; border:1px solid #2b3757; background:#0b1020; color:#cbd5e1; cursor:pointer;
+               font-family:inherit; text-align:center; transition:border-color .15s, background .15s, box-shadow .15s; }
+  .cond-card.active { border-color:#fbbf24; background:linear-gradient(180deg, rgba(251,191,36,.16), rgba(11,16,32,.9));
+                      box-shadow:0 0 0 2px rgba(251,191,36,.22), 0 6px 16px rgba(0,0,0,.3); }
+  .cond-icons { display:flex; align-items:center; gap:4px; }
+  .cond-icons img { width:32px; height:32px; border-radius:8px; border:1px solid #334155; object-fit:cover; display:block; }
+  .cond-arrow { font-size:14px; color:#fbbf24; font-weight:800; }
+  .cond-id { position:absolute; top:5px; left:6px; font-size:10px; font-weight:800; color:#fbbf24; opacity:.9; }
+  .cond-label { font-size:11px; line-height:1.35; color:#e2e8f0; word-break:keep-all; }
   .dirs { display:grid; grid-template-columns: 1fr; gap:6px; }
   @media (min-width: 560px) { .dirs { grid-template-columns: 1fr 1fr; } }
-  .radio { display:flex; align-items:center; gap:7px; margin:0; padding:9px 10px; border:1px solid #334155;
-           border-radius:10px; background:#0b1020; font-size:13px; color:#e2e8f0; cursor:pointer; }
+  .radio { display:flex; align-items:center; gap:7px; margin:0; padding:10px 11px; border:1px solid #334155;
+           border-radius:11px; background:#0b1020; font-size:12.5px; color:#e2e8f0; cursor:pointer; font-weight:500; }
   .radio input { width:auto; accent-color:#fbbf24; }
-  .preview { margin-top:10px; padding:10px 12px; border-radius:10px; background:#0b1020; border:1px dashed #334155;
+  .preview { margin-top:10px; padding:10px 12px; border-radius:11px; background:#0b1020; border:1px dashed #334155;
              font-size:13px; line-height:1.6; color:#cbd5e1; }
   .preview b { color:#fde68a; }
-  button.big { width:100%; margin-top:12px; padding:13px; font-size:16px; font-weight:800; border-radius:10px;
-               border:0; background:#fbbf24; color:#0b1020; cursor:pointer; }
-  button.ok-btn { margin:0; padding:10px 16px; font-size:14px; font-weight:800; border-radius:9px; border:0;
-                  background:#16a34a; color:#f0fdf4; cursor:pointer; flex:1; }
-  button.no-btn { margin:0; padding:10px 16px; font-size:14px; font-weight:800; border-radius:9px; border:1px solid #7f1d1d;
+  .pv-icons { display:inline-flex; align-items:center; gap:4px; vertical-align:middle; margin-right:3px; }
+  .pv-icons img { width:24px; height:24px; border-radius:6px; border:1px solid #334155; vertical-align:middle; }
+  button.big { width:100%; margin-top:12px; padding:14px; font-size:16px; font-weight:800; border-radius:12px;
+               border:0; background:linear-gradient(180deg,#fcd34d,#f59e0b); color:#0b1020; cursor:pointer;
+               box-shadow:0 6px 18px rgba(245,158,11,.28); }
+  button.ok-btn { margin:0; padding:11px 16px; font-size:14px; font-weight:800; border-radius:10px; border:0;
+                  background:linear-gradient(180deg,#22c55e,#16a34a); color:#f0fdf4; cursor:pointer; flex:1; }
+  button.no-btn { margin:0; padding:11px 16px; font-size:14px; font-weight:800; border-radius:10px; border:1px solid #7f1d1d;
                   background:#2a1216; color:#fecaca; cursor:pointer; }
-  button.cancel-btn { margin:0; padding:9px 14px; font-size:13px; font-weight:700; border-radius:9px; border:1px solid #334155;
+  button.cancel-btn { margin:0; padding:10px 15px; font-size:13px; font-weight:700; border-radius:10px; border:1px solid #334155;
                       background:#111a33; color:#cbd5e1; cursor:pointer; }
-  .offer { background:#111a33; border:1px solid #26304d; border-radius:14px; padding:12px 14px; margin-bottom:10px; }
-  .offer .otitle { font-size:14px; font-weight:800; color:#f8fafc; }
-  .offer .otitle .cond { display:inline-block; margin-left:6px; padding:2px 8px; border-radius:99px; background:#0b1020;
-                         border:1px solid #334155; color:#fde68a; font-size:12px; font-weight:700; }
-  .offer .line { font-size:14px; margin-top:6px; color:#cbd5e1; }
-  .offer .line .k { display:inline-block; min-width:64px; font-size:12px; color:#94a3b8; }
-  .offer .line b { color:#f8fafc; }
-  .offer .time { font-size:12px; color:#94a3b8; margin-top:6px; }
-  .acts { display:flex; gap:8px; align-items:flex-end; margin-top:10px; flex-wrap:wrap; }
-  .acts form { margin:0; display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; }
+  .offer { background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:16px; padding:13px 14px; margin-bottom:10px;
+           box-shadow:0 6px 18px rgba(0,0,0,.22); }
+  .offer .otitle { font-size:14px; font-weight:800; color:#f8fafc; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .offer .otitle .cond { display:inline-block; padding:2px 9px; border-radius:99px; background:#0b1020;
+                         border:1px solid #334155; color:#fde68a; font-size:11.5px; font-weight:700; }
+  .swap { display:flex; align-items:stretch; gap:7px; margin-top:10px; }
+  .swap-side { flex:1; min-width:0; display:flex; align-items:center; gap:8px; padding:9px 10px; border-radius:12px; background:#0b1020; border:1px solid #26304d; }
+  .swap-side .ico { width:42px; height:42px; border-radius:10px; border:1px solid #334155; object-fit:cover; flex:0 0 auto; }
+  .swap-meta { min-width:0; }
+  .swap-meta .k { display:block; font-size:11px; color:#94a3b8; }
+  .swap-meta b { display:block; font-size:13.5px; color:#f8fafc; line-height:1.35; word-break:keep-all; }
+  .swap-arrow { display:flex; align-items:center; justify-content:center; flex:0 0 auto; width:26px; border-radius:99px;
+                background:linear-gradient(180deg,#fcd34d,#f59e0b); color:#0b1020; font-size:15px; font-weight:900;
+                box-shadow:0 4px 10px rgba(245,158,11,.3); }
+  .pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
+  .pill { display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:99px; font-size:11.5px; font-weight:700; }
+  .pill.time { background:rgba(11,16,32,.9); border:1px solid #334155; color:#cbd5e1; }
+  .pill.disc { background:rgba(251,191,36,.14); border:1px solid rgba(251,191,36,.45); color:#fde68a; }
+  .acts { display:flex; gap:8px; align-items:flex-end; margin-top:11px; flex-wrap:wrap; }
+  .acts form { margin:0; display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; width:100%; }
   .accept-form { flex:1; }
   .dl { margin:0; font-size:12px; color:#cbd5e1; display:flex; align-items:center; gap:6px; }
   .dl select { width:auto; padding:8px 10px; font-size:14px; }
-  .hist { background:#111a33; border:1px solid #26304d; border-radius:12px; padding:10px 12px; margin-bottom:8px; font-size:13px; color:#cbd5e1; }
+  .hist { background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:13px; padding:10px 12px; margin-bottom:8px; font-size:13px; color:#cbd5e1; }
   .hist .hl { display:flex; justify-content:space-between; gap:8px; font-weight:700; color:#f8fafc; }
-  .hist .hm { margin-top:4px; line-height:1.55; }
-  .hist .ht { font-size:12px; color:#94a3b8; margin-top:3px; }
+  .hist .ht { font-size:12px; color:#94a3b8; font-weight:500; }
+  .hist-swap { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; line-height:1.5; }
+  .hist-swap .ico-sm { width:24px; height:24px; border-radius:6px; border:1px solid #334155; object-fit:cover; }
+  .hist-swap .hv { color:#e2e8f0; }
+  .hist-arrow { color:#fbbf24; font-weight:800; }
   .note { font-size:12px; color:#94a3b8; line-height:1.6; margin-top:8px; }
   footer { margin-top:20px; font-size:12px; color:#64748b; text-align:center; line-height:1.7; }
   a { color:#fbbf24; }
@@ -5943,19 +6111,29 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
 </head>
 <body>
 <div class="wrap">
-  <h1>🏪 삼국의 서막 — 웹 거래소</h1>
-  <div class="topbar">
-    <span class="who">{{ me.name }}<small>{{ me.faction }}</small></span>
-    <form method="post" action="{{ trade_path }}/logout" class="logout-form">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="small">나가기</button>
-    </form>
-  </div>
+  <header class="hero">
+    <img class="hero-img" src="/img/scene/trade.jpg" alt="달빛 아래 열린 삼국 시대 야시장">
+    <div class="hero-scrim"></div>
+    <div class="hero-top">
+      <span class="who">{{ me.name }}<small>{{ me.faction }}</small></span>
+      <form method="post" action="{{ trade_path }}/logout" class="logout-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="small">나가기</button>
+      </form>
+    </div>
+    <div class="hero-text">
+      <div class="hero-kicker">달빛 야시장 · 주군간 1:1 거래</div>
+      <h1>삼국의 서막 · 웹 거래소</h1>
+    </div>
+  </header>
   {% if msg %}<div class="flash {{ msg[0] }}">{{ msg[1] }}</div>{% endif %}
 
   <div class="balances">
     {% for b in balances %}
-    <div class="bal"><div class="bl">{{ b.label }}</div><div class="bv">{{ b.value }}</div></div>
+    <div class="bal">
+      <img class="bal-ico" src="{{ b.icon }}" alt="" width="40" height="40" loading="lazy">
+      <div class="bal-body"><div class="bl">{{ b.label }}</div><div class="bv">{{ b.value }}</div></div>
+    </div>
     {% endfor %}
   </div>
 
@@ -5968,10 +6146,23 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
       <select id="to-name" name="to_name" required>
         {% for n in other_names %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
       </select>
-      <label for="cond-select">거래 조건</label>
-      <select id="cond-select" name="cond_id">
+      <label>거래 조건 <span class="lab-note">카드를 누르면 선택됩니다</span></label>
+      <select id="cond-select" name="cond_id" class="cond-native" aria-label="거래 조건">
         {% for c in conditions %}<option value="{{ c.id }}">{{ c.id }}. {{ c.label }}</option>{% endfor %}
       </select>
+      <div class="cond-grid" id="cond-grid">
+        {% for c in conditions %}
+        <button type="button" class="cond-card{% if loop.first %} active{% endif %}" data-cond="{{ c.id }}">
+          <span class="cond-id">{{ c.id }}</span>
+          <span class="cond-icons">
+            <img src="{{ c.item_icon }}" alt="" width="32" height="32" loading="lazy">
+            <span class="cond-arrow">⇄</span>
+            <img src="{{ c.pay_icon }}" alt="" width="32" height="32" loading="lazy">
+          </span>
+          <span class="cond-label">{{ c.label }}</span>
+        </button>
+        {% endfor %}
+      </div>
       <label>방향</label>
       <div class="dirs">
         <label class="radio"><input type="radio" name="direction" value="sell" checked> <span id="dir-sell-text">내가 팔기 (물품 → 골드/교환 자산)</span></label>
@@ -5995,11 +6186,24 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
   <h2 class="sec">📥 받은 제안 <small>{{ received|length }}건 대기</small></h2>
   {% if received %}
     {% for o in received %}
-    <div class="offer">
+    <article class="offer">
       <div class="otitle">{{ o.other_name }}님의 제안 <span class="cond">{{ o.cond_label }}</span></div>
-      <div class="line"><span class="k">내가 줌</span> <b>{{ o.my_give }}</b></div>
-      <div class="line"><span class="k">내가 받음</span> <b>{{ o.my_get }}</b></div>
-      <div class="time">⏳ {{ o.time_text }}</div>
+      <div class="swap">
+        <div class="swap-side">
+          <img class="ico" src="{{ o.my_give_icon }}" alt="" width="42" height="42" loading="lazy">
+          <div class="swap-meta"><span class="k">내가 줌</span><b>{{ o.my_give }}</b></div>
+        </div>
+        <div class="swap-arrow" aria-hidden="true">→</div>
+        <div class="swap-side">
+          <img class="ico" src="{{ o.my_get_icon }}" alt="" width="42" height="42" loading="lazy">
+          <div class="swap-meta"><span class="k">내가 받음</span><b>{{ o.my_get }}</b></div>
+        </div>
+      </div>
+      <div class="pills">
+        <span class="pill time">⏳ {{ o.time_text }}</span>
+        {% if o.discount_pct %}<span class="pill disc">🏷️ {{ o.discount_pct }}% 할인</span>{% endif %}
+        {% if o.can_discount %}<span class="pill disc">🏷️ 수락 시 0~10% 할인 선택</span>{% endif %}
+      </div>
       <div class="acts">
         <form method="post" action="{{ trade_path }}/accept" class="accept-form">
           <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -6019,7 +6223,7 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
           <button type="submit" class="no-btn">거절</button>
         </form>
       </div>
-    </div>
+    </article>
     {% endfor %}
   {% else %}
     <p class="note">받은 대기 제안이 없습니다.</p>
@@ -6028,11 +6232,23 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
   <h2 class="sec">📤 보낸 제안 <small>{{ sent|length }}건 대기</small></h2>
   {% if sent %}
     {% for o in sent %}
-    <div class="offer">
+    <article class="offer">
       <div class="otitle">{{ o.other_name }}님에게 보낸 제안 <span class="cond">{{ o.cond_label }}</span></div>
-      <div class="line"><span class="k">내가 줌</span> <b>{{ o.my_give }}</b></div>
-      <div class="line"><span class="k">내가 받음</span> <b>{{ o.my_get }}</b></div>
-      <div class="time">⏳ {{ o.time_text }}</div>
+      <div class="swap">
+        <div class="swap-side">
+          <img class="ico" src="{{ o.my_give_icon }}" alt="" width="42" height="42" loading="lazy">
+          <div class="swap-meta"><span class="k">내가 줌</span><b>{{ o.my_give }}</b></div>
+        </div>
+        <div class="swap-arrow" aria-hidden="true">→</div>
+        <div class="swap-side">
+          <img class="ico" src="{{ o.my_get_icon }}" alt="" width="42" height="42" loading="lazy">
+          <div class="swap-meta"><span class="k">내가 받음</span><b>{{ o.my_get }}</b></div>
+        </div>
+      </div>
+      <div class="pills">
+        <span class="pill time">⏳ {{ o.time_text }}</span>
+        {% if o.discount_pct %}<span class="pill disc">🏷️ {{ o.discount_pct }}% 할인</span>{% endif %}
+      </div>
       <div class="acts">
         <form method="post" action="{{ trade_path }}/cancel">
           <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -6040,7 +6256,7 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
           <button type="submit" class="cancel-btn">제안 취소</button>
         </form>
       </div>
-    </div>
+    </article>
     {% endfor %}
   {% else %}
     <p class="note">보낸 대기 제안이 없습니다.</p>
@@ -6050,8 +6266,15 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
   {% if history %}
     {% for o in history %}
     <div class="hist">
-      <div class="hl"><span>{{ o.status_label }} · {{ o.other_name }}</span><span style="font-weight:500;color:#94a3b8;">{{ o.time_text }}</span></div>
-      <div class="hm">{{ o.cond_label }} — 내가 줌: {{ o.my_give }} / 내가 받음: {{ o.my_get }}</div>
+      <div class="hl"><span>{{ o.status_label }} · {{ o.other_name }}</span><span class="ht">{{ o.time_text }}</span></div>
+      <div class="hist-swap">
+        <img class="ico-sm" src="{{ o.my_give_icon }}" alt="" width="24" height="24" loading="lazy">
+        <span class="hv">{{ o.my_give }}</span>
+        <span class="hist-arrow">→</span>
+        <img class="ico-sm" src="{{ o.my_get_icon }}" alt="" width="24" height="24" loading="lazy">
+        <span class="hv">{{ o.my_get }}</span>
+      </div>
+      {% if o.discount_pct %}<div class="pills"><span class="pill disc">🏷️ {{ o.discount_pct }}% 할인</span></div>{% endif %}
     </div>
     {% endfor %}
   {% else %}
@@ -6073,6 +6296,7 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
   var preview = document.getElementById('offer-preview');
   var sellText = document.getElementById('dir-sell-text');
   var buyText = document.getElementById('dir-buy-text');
+  var condCards = document.querySelectorAll('.cond-card');
   function fmtGold(n) {
     n = Math.round(Number(n) || 0);
     if (n >= 100000000) {
@@ -6091,6 +6315,14 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
     for (var i = 0; i < CONDS.length; i++) { if (CONDS[i].id === condSel.value) return CONDS[i]; }
     return CONDS[0];
   }
+  function syncCondCards() {
+    for (var i = 0; i < condCards.length; i++) {
+      condCards[i].classList.toggle('active', condCards[i].getAttribute('data-cond') === condSel.value);
+    }
+  }
+  function iconsHtml(a, b) {
+    return '<span class="pv-icons"><img src="' + a + '" alt=""><span class="cond-arrow">⇄</span><img src="' + b + '" alt=""></span>';
+  }
   function render() {
     var cond = currentCond();
     var checked = document.querySelector('input[name=direction]:checked');
@@ -6108,31 +6340,38 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
     var html = '';
     if (dir === 'sell') {
       if (isGold) {
-        html = '내가 줌: <b>' + cond.item_text + '</b> (즉시 보관) · 내가 받음: <b>' + fmtGold(finalGold) + '</b>' + (d ? ' (정가 ' + fmtGold(cond.pay_amount) + ' · ' + d + '% 할인)' : '');
+        html = iconsHtml(cond.item_icon, cond.pay_icon) + ' 내가 줌: <b>' + cond.item_text + '</b> (즉시 보관) · 내가 받음: <b>' + fmtGold(finalGold) + '</b>' + (d ? ' (정가 ' + fmtGold(cond.pay_amount) + ' · ' + d + '% 할인)' : '');
       } else {
-        html = '내가 줌: <b>' + cond.item_text + '</b> (즉시 보관) · 내가 받음: <b>' + cond.pay_text + '</b> · 물물교환(할인 없음)';
+        html = iconsHtml(cond.item_icon, cond.pay_icon) + ' 내가 줌: <b>' + cond.item_text + '</b> (즉시 보관) · 내가 받음: <b>' + cond.pay_text + '</b> · 물물교환(할인 없음)';
       }
       discBox.style.display = isGold ? '' : 'none';
     } else {
       if (isGold) {
-        html = '내가 줌: <b>' + fmtGold(cond.pay_amount) + '</b> (즉시 보관) · 내가 받음: <b>' + cond.item_text + '</b> · 수락 시 판매자가 0~10% 할인 → 차액 반환';
+        html = iconsHtml(cond.pay_icon, cond.item_icon) + ' 내가 줌: <b>' + fmtGold(cond.pay_amount) + '</b> (즉시 보관) · 내가 받음: <b>' + cond.item_text + '</b> · 수락 시 판매자가 0~10% 할인 → 차액 반환';
       } else {
-        html = '내가 줌: <b>' + cond.pay_text + '</b> (즉시 보관) · 내가 받음: <b>' + cond.item_text + '</b> · 물물교환(할인 없음)';
+        html = iconsHtml(cond.pay_icon, cond.item_icon) + ' 내가 줌: <b>' + cond.pay_text + '</b> (즉시 보관) · 내가 받음: <b>' + cond.item_text + '</b> · 물물교환(할인 없음)';
       }
       discBox.style.display = 'none';
     }
     preview.innerHTML = html;
   }
-  condSel.addEventListener('change', render);
+  for (var i = 0; i < condCards.length; i++) {
+    condCards[i].addEventListener('click', function () {
+      condSel.value = this.getAttribute('data-cond');
+      syncCondCards();
+      render();
+    });
+  }
+  condSel.addEventListener('change', function () { syncCondCards(); render(); });
   discSel.addEventListener('change', render);
   var radios = document.querySelectorAll('input[name=direction]');
   for (var i = 0; i < radios.length; i++) radios[i].addEventListener('change', render);
+  syncCondCards();
   render();
 })();
 </script>
 </body>
-</html>
-"""
+</html>"""
 
 
 @app.route("/trade", methods=["GET"])
@@ -6187,28 +6426,43 @@ def trade_home():
         sent = [_trade_offer_view(o, uid, now) for o in sent_raw]
         history = [_trade_offer_view(o, uid, now) for o in history_raw[:10]]
         balances = [
-            {"label": "💰 골드", "value": fmt_gold(_asset_balance(player, "gold"))},
-            {"label": "🌾 군량", "value": f"{_asset_balance(player, 'food'):,}석"},
-            {"label": "⚒️ 현철", "value": f"{_asset_balance(player, 'iron'):,}개"},
-            {"label": "💎 용린석", "value": f"{_asset_balance(player, 'dragon_stone'):,}개"},
-            {"label": "🛡️ 파괴방지권", "value": f"{_asset_balance(player, 'protect_tickets'):,}장"},
+            {"key": "gold", "label": "골드", "value": fmt_gold(_asset_balance(player, "gold")), "icon": _trade_icon_url("gold")},
+            {"key": "food", "label": "군량", "value": f"{_asset_balance(player, 'food'):,}석", "icon": _trade_icon_url("food")},
+            {"key": "iron", "label": "현철", "value": f"{_asset_balance(player, 'iron'):,}개", "icon": _trade_icon_url("iron")},
+            {"key": "dragon_stone", "label": "용린석", "value": f"{_asset_balance(player, 'dragon_stone'):,}개", "icon": _trade_icon_url("dragon_stone")},
+            {"key": "protect_ticket", "label": "파괴방지권", "value": f"{_asset_balance(player, 'protect_tickets'):,}장", "icon": _trade_icon_url("protect_tickets")},
         ]
         other_names = sorted(
             str(p.get("name") or "")
             for k, p in player_items(db)
             if k != uid and p.get("name")
         )
-        conditions = [{"id": cid, "label": TRADE_CONDITIONS[cid]["label"]} for cid in TRADE_CONDITION_ORDER]
+        conditions = []
         cond_js = []
         for cid in TRADE_CONDITION_ORDER:
             c = TRADE_CONDITIONS[cid]
+            item_text = _trade_asset_text(c["item_type"], c["item_amount"])
+            pay_text = _trade_asset_text(c["pay_type"], c["pay_amount"])
+            item_icon = _trade_icon_url(c["item_type"])
+            pay_icon = _trade_icon_url(c["pay_type"])
+            conditions.append({
+                "id": cid,
+                "label": c["label"],
+                "is_gold": bool(c["is_gold"]),
+                "item_text": item_text,
+                "pay_text": pay_text,
+                "item_icon": item_icon,
+                "pay_icon": pay_icon,
+            })
             cond_js.append({
                 "id": cid,
                 "label": c["label"],
                 "is_gold": bool(c["is_gold"]),
-                "item_text": _trade_asset_text(c["item_type"], c["item_amount"]),
-                "pay_text": _trade_asset_text(c["pay_type"], c["pay_amount"]),
+                "item_text": item_text,
+                "pay_text": pay_text,
                 "pay_amount": int(c["pay_amount"]),
+                "item_icon": item_icon,
+                "pay_icon": pay_icon,
             })
         me = {"name": player.get("name", ""), "faction": player.get("faction", "")}
         after = json.dumps(db, ensure_ascii=False, sort_keys=True)
@@ -6237,7 +6491,8 @@ def trade_login():
     now = now_ts()
     name = (request.form.get("name") or "").strip()[:40]
     pw = request.form.get("password") or ""
-    key = f"{_trade_rate_ip()}|{name}"
+    # [v1.5.1] 실패 제한 키는 가운뎃점·공백을 제거한 압축형 — '왕항·형주' / '왕항형주' / '왕항' 이 같은 버킷 공유
+    key = f"{_trade_rate_ip()}|{_normalize_name_compact(name)}"
     if _trade_login_blocked(key, now):
         html_text = render_template_string(
             TRADE_LOGIN_TEMPLATE,
