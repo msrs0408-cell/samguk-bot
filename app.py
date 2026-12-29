@@ -10,6 +10,7 @@
   /health 의 `storage_backend` · `storage_ok` · `storage_loaded` · `storage_error` 로 상태 확인(토큰·URL 비노출).
 - 카카오 스킬 URL: https://<서비스주소>.onrender.com/webhook
 - 웹 지도:       https://<서비스주소>.onrender.com/지도
+- 웹 거래소:     https://<서비스주소>.onrender.com/거래소  (카카오톡 '군령 <비밀번호>'로 입장)
 - 이미지 서버:   /img/map.png · /img/sword.png · /img/territory/<영지>.png · /img/scene/<씬>.jpg
                 /territory-img/<영지>.svg · /map-banner.svg
 
@@ -71,21 +72,33 @@
 16. [v1.4.1 영지쟁탈 같은 세력 허용 — 2026-12-29] 은우님 지시 "삼국의 서막 같은 세력도 쟁탈 가능하게 만들어".
    - 영지쟁탈 목록·공성 대상에서 '같은 세력 제외' 조건 삭제 — 본인 영지(own uid == uid)만 제외하고 다른 주군의 점령 영지 전체(같은 세력 포함)를 쟁탈할 수 있다.
    - 그 외 모든 수치·규칙 불변: 하루 3회 · 참전비 1,000만 G · 최소 병력 10명 · (Lv-1)×3%p 차감 · 최종 20~80% · 승리 +Lv 유지·주간 +20·1시간 보호 · 패배 시 참전비만 소모 · 옥새 소문 없는 재배치 · 기존 '전쟁' 100% 불변.
+17. [v1.5.0 웹 거래소 — 2026-12-29] 은우님 지시 "웹 베이스로 유저들이 특정 거래 몇가지를 서로 할 수 있게", "군령치고 비밀번호 적는거야", "다 반대로 가능하다", "최대 10퍼 할인 가능 판매자가", "알림은 한번만".
+   - 입장: 카카오톡 '군령 <비밀번호>'(4~20자·공백 불가·PBKDF2-HMAC-SHA256 120,000회 + 16바이트 소금 해시만 저장, 평문 절대 미저장) → /거래소 에서 이름 + 군령 비밀번호.
+   - 거래 조건 5종 모두 양방향(팔기/사기): ① 용린석 1개 ↔ 1,000만 골드 ② 현철 10개 ↔ 1,000만 골드 ③ 군량 10석 ↔ 500만 골드 ④ 파괴방지권 1장 ↔ 1,000만 골드(반복 파괴방지권만, 최초 파괴 방어 불가) ⑤ 현철 5개 ↔ 군량 10석(물물교환·할인 없음).
+   - 에스크로: 제안 생성 시 제안자의 지급 자산을 즉시 보관(사기 방향이면 골드 100% 보관) · 수락 시 이전, 거절·취소·24시간 만료 시 전액 반환.
+   - 판매자 할인 0~10%(정수, 골드 거래 ①~④만): 팔기 제안은 제안자가 생성 시 선택 · 사기 제안은 판매자(받는 쪽)가 수락 시 선택하고 차액을 제안자에게 즉시 반환. 수수료 0%.
+   - 알림은 1회만: 거래 알림을 trade_notices에 넣고 다음 카카오톡 명령 때 1회 표시 후 즉시 삭제.
+   - DB 최상위 키 trade_secret(32바이트 랜덤 hex, 세션 서명) · trade_offers(리스트)는 플레이어가 아니며 모든 플레이어 순회에서 제외.
+   - 기존 게임 규칙·확률·수치·기존 플레이어 12명의 기존 필드는 100% 불변.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
 
 from __future__ import annotations
 
+import base64
 import copy
 import datetime
 import glob
+import hashlib
+import hmac
 import html as html_lib
 import io
 import json
 import math
 import os
 import random
+import secrets
 import tempfile
 import threading
 import time
@@ -93,7 +106,7 @@ import urllib.parse
 from collections import deque
 from urllib.request import Request, urlopen
 
-from flask import Flask, Response, jsonify, render_template_string, request, send_file
+from flask import Flask, Response, jsonify, redirect, render_template_string, request, send_file
 
 try:
     from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
@@ -105,7 +118,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.4.1"
+APP_VERSION = "1.5.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -457,7 +470,41 @@ WHETSTONE_BONUS = 3.0
 # [v1.4.0] 전국옥새(傳國玉璽) 이스터에그 쟁탈전 — 비밀 글로벌 상태(db["imperial_seal"])
 IMPERIAL_SEAL_KEY = "imperial_seal"
 TERRITORY_SHIELDS_KEY = "territory_shields"  # [v1.4.0] 영지쟁탈 후 1시간 재쟁탈 보호
-NON_PLAYER_DB_KEYS = (IMPERIAL_SEAL_KEY, TERRITORY_SHIELDS_KEY)
+# [v1.5.0] 웹 거래소(/거래소) — 최상위 메타 키와 거래 상수
+TRADE_SECRET_KEY = "trade_secret"
+TRADE_OFFERS_KEY = "trade_offers"
+NON_PLAYER_DB_KEYS = (IMPERIAL_SEAL_KEY, TERRITORY_SHIELDS_KEY, TRADE_SECRET_KEY, TRADE_OFFERS_KEY)
+TRADE_CONDITIONS = {
+    "1": {"id": "1", "item_type": "dragon_stone", "item_amount": 1, "pay_type": "gold", "pay_amount": 10_000_000, "is_gold": True,
+          "label": "용린석 1개 ↔ 1,000만 골드"},
+    "2": {"id": "2", "item_type": "iron", "item_amount": 10, "pay_type": "gold", "pay_amount": 10_000_000, "is_gold": True,
+          "label": "현철 10개 ↔ 1,000만 골드"},
+    "3": {"id": "3", "item_type": "food", "item_amount": 10, "pay_type": "gold", "pay_amount": 5_000_000, "is_gold": True,
+          "label": "군량 10석 ↔ 500만 골드"},
+    "4": {"id": "4", "item_type": "protect_tickets", "item_amount": 1, "pay_type": "gold", "pay_amount": 10_000_000, "is_gold": True,
+          "label": "파괴방지권 1장 ↔ 1,000만 골드"},
+    "5": {"id": "5", "item_type": "iron", "item_amount": 5, "pay_type": "food", "pay_amount": 10, "is_gold": False,
+          "label": "현철 5개 ↔ 군량 10석"},
+}
+TRADE_CONDITION_ORDER = ("1", "2", "3", "4", "5")
+TRADE_ASSET_FIELDS = ("gold", "dragon_stone", "iron", "food", "protect_tickets")
+TRADE_ASSET_LABELS = {"gold": "골드", "dragon_stone": "용린석", "iron": "현철", "food": "군량", "protect_tickets": "파괴방지권"}
+TRADE_ASSET_UNITS = {"gold": "", "dragon_stone": "개", "iron": "개", "food": "석", "protect_tickets": "장"}
+TRADE_MAX_PENDING_OUT = 5          # 1인당 동시 대기(보낸) 제안 한도
+TRADE_EXPIRE_SECONDS = 86400       # 24시간 후 자동 만료 · 보관 자산 반환
+TRADE_MAX_DISCOUNT = 10            # 판매자 골드 할인 0~10% (정수)
+TRADE_KEPT_SETTLED = 100           # 정산 완료 제안 보관 상한 (대기 제안은 전부 보관)
+TRADE_STATUS_LABELS = {
+    "pending": "⏳ 대기 중", "accepted": "✅ 성립", "rejected": "❌ 거절", "canceled": "↩️ 취소", "expired": "⌛ 만료",
+}
+GUNRYEONG_MIN_LEN = 4
+GUNRYEONG_MAX_LEN = 20
+GUNRYEONG_PBKDF2_ITER = 120_000
+TRADE_PATH = "/거래소"
+TRADE_COOKIE_NAME = "samguk_trade"
+TRADE_COOKIE_MAX_AGE = 30 * 86400
+TRADE_LOGIN_MAX_FAILS = 8
+TRADE_LOGIN_WINDOW = 600
 SEAL_MAP_GOLD_COST = 20_000_000    # 낡은 지도 제작 — 골드 2,000만
 SEAL_MAP_STONE_COST = 2            # + 용린석 2개
 SEAL_MOVE_COOLDOWN = 6 * 3600      # 보유자 은닉 이동 쿨타임 6시간 (첫 은닉은 대기 없음)
@@ -1084,6 +1131,10 @@ def new_player(name: str, now: int) -> dict:
         "seal_defend_notice": False,
         "contest_date": "",
         "contest_count": 0,
+        # v1.5.0 웹 거래소 — 군령 해시(평문 미저장) · 1회 거래 알림
+        "gunryeong_hash": "",
+        "gunryeong_salt": "",
+        "trade_notices": [],
     }
 
 
@@ -1205,6 +1256,13 @@ def normalize_player(p: dict, now: int) -> dict:
     if not isinstance(p.get("contest_date"), str):
         p["contest_date"] = ""
     p["contest_count"] = max(0, _safe_int(p.get("contest_count", 0), 0))
+    # ── v1.5.0 웹 거래소 — 군령 해시·소금 · 거래 알림 (기본값만 채움, 기존 필드 불변) ──
+    if not isinstance(p.get("gunryeong_hash"), str):
+        p["gunryeong_hash"] = ""
+    if not isinstance(p.get("gunryeong_salt"), str):
+        p["gunryeong_salt"] = ""
+    if not isinstance(p.get("trade_notices"), list):
+        p["trade_notices"] = []
     for obsolete in ("sword_index", "mission_count", "last_supply", "last_war", "last_pillage"):
         p.pop(obsolete, None)
     return p
@@ -2759,6 +2817,10 @@ def health():
             storage_ok = True
             storage_loaded = True
             storage_error = None
+        trade_pending = sum(
+            1 for o in _trade_offers_list(db)
+            if isinstance(o, dict) and o.get("status") == "pending"
+        )
     now = now_ts()
     lore_total = sum(len(v) for v in WEAPON_LORE.values())
     payload = {
@@ -2781,6 +2843,7 @@ def health():
         "supply_routes_connected": supply_routes_connected(),
         "pillow": PIL_AVAILABLE,
         "korean_font": korean_font_available(),
+        "trade_pending": trade_pending,
         "save_file": os.path.abspath(SAVE_FILE),
     }
     return jsonify(payload), 200
@@ -2825,7 +2888,9 @@ def build_tutorial_bubbles() -> list:
         "• 낡은 지도 (골드 2,000만 + 용린석 2개 → 대장간의 비밀)\n\n"
         "🚀 첫 접속 추천 3수\n"
         "1) 출석 → 2) 모병 → 3) 의뢰 1~5 (무료 둔전·채굴도 챙기십시오!)\n\n"
-        "📋 확인 명령: 내정보 · 랭킹 · 미션 · 보급로 · 영지목록 · 확률표 · /지도"
+        "🏪 웹 거래소 — '군령 <비밀번호>'(4~20자) → '거래소' → /거래소\n"
+        "• 주군 간 1:1 거래 5종(모두 양방향): 용린석·현철·군량·파괴방지권 ↔ 골드 · 현철 5↔군량 10 · 판매자 0~10% 할인 · 24시간 만료\n\n"
+        "📋 확인 명령: 내정보 · 랭킹 · 미션 · 보급로 · 영지목록 · 확률표 · /지도 · 거래소"
     )
     return [part_a, part_b]
 
@@ -4842,6 +4907,16 @@ def _consume_player_notices(player: dict) -> list:
     if player.get("seal_defend_notice"):
         out.append("누군가 숨겨 둔 곳을 다녀갔으나 지켜 냈습니다.")
         player["seal_defend_notice"] = False
+    # [v1.5.0] 웹 거래소 1회 알림 — 다음 카카오톡 명령 때 한 번만 붙이고 즉시 비운다
+    trade_notices = player.get("trade_notices")
+    if isinstance(trade_notices, list) and trade_notices:
+        for line in trade_notices:
+            text_line = str(line or "").strip()
+            if text_line:
+                out.append(text_line)
+        player["trade_notices"] = []
+    elif not isinstance(trade_notices, list):
+        player["trade_notices"] = []
     return out
 
 
@@ -5058,9 +5133,1252 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
     )
 
 
+# ──────────────────────────────────────────────────────────────────────────────
+# v1.5.0 웹 거래소(/거래소) — 군령 인증 · 5종 양방향 1:1 거래 · 에스크로 · 24시간 만료
+# ──────────────────────────────────────────────────────────────────────────────
+def _trade_url_text() -> str:
+    """카카오톡 안내용 /거래소 URL — 요청 호스트에서 동적으로 만든다(/지도 와 동일)."""
+    base = get_base_url()
+    if base.startswith("https://"):
+        return f"{base}{TRADE_PATH}"
+    return TRADE_PATH
+
+
+def _trade_condition_label(cond_id) -> str:
+    cond = TRADE_CONDITIONS.get(str(cond_id or ""))
+    return cond["label"] if cond else "알 수 없는 조건"
+
+
+def _gunryeong_salt() -> str:
+    return secrets.token_hex(16)
+
+
+def gunryeong_hash_password(password: str, salt_hex: str) -> str:
+    """PBKDF2-HMAC-SHA256 (120,000회) — 평문은 절대 저장하지 않는다."""
+    return hashlib.pbkdf2_hmac(
+        "sha256", str(password).encode("utf-8"), bytes.fromhex(str(salt_hex)), GUNRYEONG_PBKDF2_ITER
+    ).hex()
+
+
+def validate_gunryeong_password(password: str):
+    """(ok, 정규화된 비밀번호 또는 오류 코드) — 공백 불가 · 4~20자."""
+    pw = password if isinstance(password, str) else ""
+    if any(ch.isspace() for ch in pw):
+        return False, "whitespace"
+    if len(pw) < GUNRYEONG_MIN_LEN:
+        return False, "short"
+    if len(pw) > GUNRYEONG_MAX_LEN:
+        return False, "long"
+    return True, pw
+
+
+def verify_gunryeong(player: dict, password: str) -> bool:
+    salt = player.get("gunryeong_salt") or ""
+    stored = player.get("gunryeong_hash") or ""
+    if not isinstance(salt, str) or not isinstance(stored, str) or not salt or not stored:
+        return False
+    try:
+        calc = gunryeong_hash_password(password or "", salt)
+    except Exception:
+        return False
+    return hmac.compare_digest(calc, stored)
+
+
+def _gunryeong_hash_prefix(player: dict) -> str:
+    h = player.get("gunryeong_hash") or ""
+    return h[:16] if isinstance(h, str) else ""
+
+
+def _get_player_by_uid(db: dict, uid):
+    if not isinstance(uid, str) or not uid:
+        return None
+    value = db.get(uid)
+    if not _is_player_entry(uid, value):
+        return None
+    return value
+
+
+def _trade_offers_list(db: dict) -> list:
+    offers = db.get(TRADE_OFFERS_KEY)
+    return offers if isinstance(offers, list) else []
+
+
+def _trade_asset_text(asset: str, amount) -> str:
+    amt = _safe_int(amount, 0)
+    if asset == "gold":
+        return fmt_gold(amt)
+    label = TRADE_ASSET_LABELS.get(asset, asset)
+    unit = TRADE_ASSET_UNITS.get(asset, "개")
+    return f"{label} {amt:,}{unit}"
+
+
+def _asset_balance(player: dict, asset: str) -> int:
+    if asset not in TRADE_ASSET_FIELDS:
+        return 0
+    return max(0, _safe_int(player.get(asset, 0), 0))
+
+
+def _add_asset(player: dict, asset: str, delta: int) -> None:
+    """거래 가능 자산만 가감한다 — imperial_seal·mystery_maps·first_destroy_shield 는 절대 건드리지 않는다."""
+    if asset not in TRADE_ASSET_FIELDS:
+        return
+    player[asset] = max(0, _safe_int(player.get(asset, 0), 0) + int(delta))
+
+
+def _trade_final_gold(base_gold, discount_pct) -> int:
+    base = max(0, _safe_int(base_gold, 0))
+    d = max(0, min(TRADE_MAX_DISCOUNT, _safe_int(discount_pct, 0)))
+    return base * (100 - d) // 100
+
+
+def _parse_trade_discount(raw):
+    """0~10 정수만 허용. 아니면 None."""
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, int):
+        return raw if 0 <= raw <= TRADE_MAX_DISCOUNT else None
+    s = str(raw).strip()
+    if not s or not s.isdigit():
+        return None
+    d = int(s)
+    return d if 0 <= d <= TRADE_MAX_DISCOUNT else None
+
+
+def _add_trade_notice(player: dict, text: str) -> None:
+    """다음 카카오톡 명령 때 1회만 표시할 거래 알림 — 최근 5건만 유지."""
+    if not isinstance(player, dict) or not text:
+        return
+    arr = player.get("trade_notices")
+    if not isinstance(arr, list):
+        arr = []
+    arr.append(str(text))
+    player["trade_notices"] = arr[-5:]
+
+
+def _find_trade_offer(db: dict, offer_id):
+    if not isinstance(offer_id, str) or not offer_id:
+        return None
+    for offer in _trade_offers_list(db):
+        if isinstance(offer, dict) and offer.get("id") == offer_id:
+            return offer
+    return None
+
+
+def _prune_trade_offers(db: dict) -> None:
+    """대기 제안은 전부 유지 + 정산 완료 제안은 최근 100건만 유지."""
+    offers = db.get(TRADE_OFFERS_KEY)
+    if not isinstance(offers, list):
+        db[TRADE_OFFERS_KEY] = []
+        return
+    valid = [o for o in offers if isinstance(o, dict)]
+    pending = [o for o in valid if o.get("status") == "pending"]
+    done = [o for o in valid if o.get("status") != "pending"]
+    if len(done) > TRADE_KEPT_SETTLED:
+        done.sort(key=lambda o: _safe_int(o.get("settled_at") or o.get("created_at") or 0, 0), reverse=True)
+        done = done[:TRADE_KEPT_SETTLED]
+    db[TRADE_OFFERS_KEY] = pending + done
+
+
+def _refund_trade_escrow(db: dict, offer: dict) -> None:
+    proposer = _get_player_by_uid(db, offer.get("from_uid", ""))
+    if proposer is None:
+        return
+    escrow_type = offer.get("escrow_type")
+    escrow_amount = max(0, _safe_int(offer.get("escrow_amount", 0), 0))
+    if escrow_type in TRADE_ASSET_FIELDS and escrow_amount > 0:
+        _add_asset(proposer, escrow_type, escrow_amount)
+
+
+def expire_trade_offers(db: dict, now: int) -> bool:
+    """24시간이 지난 대기 제안을 만료 처리하고 보관 자산을 제안자에게 전액 반환한다."""
+    offers = db.get(TRADE_OFFERS_KEY)
+    if not isinstance(offers, list):
+        return False
+    changed = False
+    for offer in offers:
+        if not isinstance(offer, dict) or offer.get("status") != "pending":
+            continue
+        if _safe_int(offer.get("expires_at", 0), 0) <= now:
+            _expire_single_offer(db, offer, now)
+            changed = True
+    if changed:
+        _prune_trade_offers(db)
+    return changed
+
+
+def _expire_single_offer(db: dict, offer: dict, now: int) -> None:
+    """대기 제안 1건 만료 — 에스크로 전액 반환 + 제안자에게 1회 알림."""
+    _refund_trade_escrow(db, offer)
+    offer["status"] = "expired"
+    offer["settled_at"] = now
+    proposer = _get_player_by_uid(db, offer.get("from_uid", ""))
+    if proposer is not None:
+        _add_trade_notice(
+            proposer,
+            f"⌛ 거래 만료: {offer.get('to_name', '상대')}님에게 보낸 '{_trade_condition_label(offer.get('cond_id'))}' 제안이 24시간 후 만료되어 보관 자산이 반환되었습니다.",
+        )
+
+
+def _pending_trade_count(db: dict, uid: str, role: str = "from") -> int:
+    """만료 전 대기 제안 수 — role: 'from'(보낸) 또는 'to'(받은)."""
+    field = "from_uid" if role == "from" else "to_uid"
+    count = 0
+    for o in _trade_offers_list(db):
+        if not isinstance(o, dict) or o.get("status") != "pending":
+            continue
+        if o.get(field) == uid:
+            count += 1
+    return count
+
+
+def create_trade_offer(db: dict, proposer_uid: str, cond_id, direction, to_name, discount_raw, now: int):
+    """제안 생성 — 에스크로 즉시 차감. 반환: (ok, code, offer)."""
+    if direction not in ("sell", "buy"):
+        return False, "bad_direction", None
+    cond = TRADE_CONDITIONS.get(str(cond_id or "").strip())
+    if cond is None:
+        return False, "bad_cond", None
+    proposer = _get_player_by_uid(db, proposer_uid)
+    if proposer is None:
+        return False, "login_required", None
+    target_name = (to_name or "").strip() if isinstance(to_name, str) else ""
+    if not target_name:
+        return False, "target_not_found", None
+    if target_name == str(proposer.get("name") or "").strip():
+        return False, "self_trade", None
+    found = find_player_by_name(db, target_name, exclude_uid=proposer_uid)
+    if found is None:
+        return False, "target_not_found", None
+    to_uid, recipient = found
+    if to_uid == proposer_uid:
+        return False, "self_trade", None
+    pending_out = sum(
+        1 for o in _trade_offers_list(db)
+        if isinstance(o, dict)
+        and o.get("status") == "pending"
+        and o.get("from_uid") == proposer_uid
+        and _safe_int(o.get("expires_at", 0), 0) > now
+    )
+    if pending_out >= TRADE_MAX_PENDING_OUT:
+        return False, "max_pending", None
+    is_gold = bool(cond["is_gold"])
+    base_gold = int(cond["pay_amount"]) if is_gold else 0
+    discount_pct = 0
+    if direction == "sell":
+        give_type, give_amount = cond["item_type"], int(cond["item_amount"])
+        want_type, want_amount = cond["pay_type"], int(cond["pay_amount"])
+        escrow_type, escrow_amount = give_type, give_amount
+        seller_role = "from"
+        if is_gold:
+            d = _parse_trade_discount(discount_raw if discount_raw not in (None, "") else "0")
+            if d is None:
+                return False, "bad_discount", None
+            discount_pct = d
+    else:  # buy — 제안자는 골드(또는 군량)를 보관하고 물품을 받는다. 할인은 수락 시 판매자(받는 쪽)가 선택.
+        give_type, give_amount = cond["pay_type"], int(cond["pay_amount"])
+        want_type, want_amount = cond["item_type"], int(cond["item_amount"])
+        escrow_type, escrow_amount = give_type, give_amount
+        seller_role = "to"
+    if _asset_balance(proposer, escrow_type) < escrow_amount:
+        return False, "insufficient_funds", None
+    _add_asset(proposer, escrow_type, -escrow_amount)
+    offer = {
+        "id": secrets.token_hex(8),
+        "from_uid": proposer_uid,
+        "from_name": str(proposer.get("name") or "무명장주"),
+        "to_uid": to_uid,
+        "to_name": str(recipient.get("name") or "무명장주"),
+        "cond_id": cond["id"],
+        "direction": direction,
+        "give_type": give_type,
+        "give_amount": give_amount,
+        "want_type": want_type,
+        "want_amount": want_amount,
+        "escrow_type": escrow_type,
+        "escrow_amount": escrow_amount,
+        "discount_pct": discount_pct,
+        "is_gold_trade": is_gold,
+        "base_gold": base_gold,
+        "seller_role": seller_role,
+        "status": "pending",
+        "created_at": now,
+        "expires_at": now + TRADE_EXPIRE_SECONDS,
+        "settled_at": 0,
+    }
+    if not isinstance(db.get(TRADE_OFFERS_KEY), list):
+        db[TRADE_OFFERS_KEY] = []
+    db[TRADE_OFFERS_KEY].append(offer)
+    _prune_trade_offers(db)
+    _add_trade_notice(
+        recipient,
+        f"🏪 거래 제안 도착: {offer['from_name']}님이 '{_trade_condition_label(offer['cond_id'])}' 제안을 보냈습니다. 24시간 내 /거래소 에서 확인하십시오.",
+    )
+    return True, "offer_created", offer
+
+
+def accept_trade_offer(db: dict, actor_uid: str, offer_id, discount_raw, now: int):
+    """받는 쪽이 수락 — 자산 이전(에스크로 정산) · 판매자가 받는 쪽이면 할인 선택 · 부족 시 대기 유지."""
+    offer = _find_trade_offer(db, offer_id)
+    if offer is None or offer.get("to_uid") != actor_uid:
+        return False, "offer_not_found", None
+    if offer.get("status") == "pending" and _safe_int(offer.get("expires_at", 0), 0) <= now:
+        _expire_single_offer(db, offer, now)
+        _prune_trade_offers(db)
+        return False, "not_pending", None
+    if offer.get("status") != "pending":
+        return False, "not_pending", None
+    proposer = _get_player_by_uid(db, offer.get("from_uid", ""))
+    recipient = _get_player_by_uid(db, actor_uid)
+    if proposer is None or recipient is None:
+        return False, "offer_not_found", None
+    is_gold = bool(offer.get("is_gold_trade"))
+    base_gold = max(0, _safe_int(offer.get("base_gold", 0), 0))
+    discount_pct = 0
+    if is_gold:
+        if offer.get("seller_role") == "to":
+            d = _parse_trade_discount(discount_raw if discount_raw not in (None, "") else "0")
+            if d is None:
+                return False, "bad_discount", None
+            discount_pct = d
+        else:
+            discount_pct = max(0, min(TRADE_MAX_DISCOUNT, _safe_int(offer.get("discount_pct", 0), 0)))
+    final_gold = _trade_final_gold(base_gold, discount_pct) if is_gold else 0
+    want_type = offer.get("want_type")
+    pay_type = want_type
+    pay_amount = max(0, _safe_int(offer.get("want_amount", 0), 0))
+    if is_gold and want_type == "gold":
+        pay_amount = final_gold
+    escrow_type = offer.get("escrow_type")
+    escrow_amount = max(0, _safe_int(offer.get("escrow_amount", 0), 0))
+    if escrow_type not in TRADE_ASSET_FIELDS or pay_type not in TRADE_ASSET_FIELDS:
+        return False, "offer_not_found", None
+    # 받는 쪽 자산 부족 → 대기 유지, 어떤 상태도 바꾸지 않는다
+    if _asset_balance(recipient, pay_type) < pay_amount:
+        return False, "recipient_insufficient", None
+    escrow_return = escrow_amount
+    if is_gold and escrow_type == "gold":
+        escrow_return = final_gold
+    refund = max(0, escrow_amount - escrow_return)
+    # 이전: 받는 쪽이 want 를 지불 → 제안자에게 지급, 에스크로를 받는 쪽에게 지급
+    _add_asset(recipient, pay_type, -pay_amount)
+    _add_asset(proposer, pay_type, pay_amount)
+    _add_asset(recipient, escrow_type, escrow_return)
+    if refund > 0:
+        _add_asset(proposer, "gold", refund)
+    offer["discount_pct"] = discount_pct
+    offer["status"] = "accepted"
+    offer["settled_at"] = now
+    _prune_trade_offers(db)
+    detail = ""
+    if is_gold:
+        if offer.get("seller_role") == "from":
+            detail = f" 판매 대금 {fmt_gold(final_gold)} 입금."
+        else:
+            detail = f" {discount_pct}% 할인 적용" + (f" · 차액 {fmt_gold(refund)} 반환" if refund > 0 else "") + "."
+    _add_trade_notice(
+        proposer,
+        f"✅ 거래 성립: {offer.get('to_name', '상대')}님이 '{_trade_condition_label(offer.get('cond_id'))}' 제안을 수락했습니다.{detail}",
+    )
+    return True, "offer_accepted", offer
+
+
+def reject_trade_offer(db: dict, actor_uid: str, offer_id, now: int):
+    offer = _find_trade_offer(db, offer_id)
+    if offer is None or offer.get("to_uid") != actor_uid:
+        return False, "offer_not_found"
+    if offer.get("status") == "pending" and _safe_int(offer.get("expires_at", 0), 0) <= now:
+        _expire_single_offer(db, offer, now)
+        _prune_trade_offers(db)
+        return False, "not_pending"
+    if offer.get("status") != "pending":
+        return False, "not_pending"
+    _refund_trade_escrow(db, offer)
+    offer["status"] = "rejected"
+    offer["settled_at"] = now
+    _prune_trade_offers(db)
+    proposer = _get_player_by_uid(db, offer.get("from_uid", ""))
+    if proposer is not None:
+        _add_trade_notice(
+            proposer,
+            f"❌ 거래 거절: {offer.get('to_name', '상대')}님이 '{_trade_condition_label(offer.get('cond_id'))}' 제안을 거절했습니다. 보관 자산이 반환되었습니다.",
+        )
+    return True, "offer_rejected"
+
+
+def cancel_trade_offer(db: dict, actor_uid: str, offer_id, now: int):
+    offer = _find_trade_offer(db, offer_id)
+    if offer is None or offer.get("from_uid") != actor_uid:
+        return False, "offer_not_found"
+    if offer.get("status") == "pending" and _safe_int(offer.get("expires_at", 0), 0) <= now:
+        _expire_single_offer(db, offer, now)
+        _prune_trade_offers(db)
+        return False, "not_pending"
+    if offer.get("status") != "pending":
+        return False, "not_pending"
+    _refund_trade_escrow(db, offer)
+    offer["status"] = "canceled"
+    offer["settled_at"] = now
+    _prune_trade_offers(db)
+    return True, "offer_canceled"
+
+
+def _trade_offer_view(offer: dict, viewer_uid: str, now: int) -> dict:
+    """화면 표시용 — 보는 사람(제안자/받는 쪽) 기준으로 '내가 줌 / 내가 받음'을 계산."""
+    viewer_is_from = offer.get("from_uid") == viewer_uid
+    is_gold = bool(offer.get("is_gold_trade"))
+    base_gold = max(0, _safe_int(offer.get("base_gold", 0), 0))
+    disc = max(0, min(TRADE_MAX_DISCOUNT, _safe_int(offer.get("discount_pct", 0), 0))) if is_gold else 0
+    final_gold = _trade_final_gold(base_gold, disc) if is_gold else 0
+    give_type = offer.get("give_type")
+    give_amount = max(0, _safe_int(offer.get("give_amount", 0), 0))
+    want_type = offer.get("want_type")
+    want_amount = max(0, _safe_int(offer.get("want_amount", 0), 0))
+    escrow_type = offer.get("escrow_type")
+    escrow_amount = max(0, _safe_int(offer.get("escrow_amount", 0), 0))
+    status = offer.get("status") or ""
+    is_pending = status == "pending"
+    seller_role = offer.get("seller_role")
+    can_discount = bool(is_pending and is_gold and seller_role == "to" and not viewer_is_from)
+    if is_gold:
+        if seller_role == "from":
+            # 제안자가 판매자(물품 → 골드): 할인율은 생성 시 고정
+            proposer_give = _trade_asset_text(give_type, give_amount)
+            proposer_get = fmt_gold(final_gold) + (f" ({disc}% 할인 · 정가 {fmt_gold(base_gold)})" if disc else "")
+            recip_give = fmt_gold(final_gold) + (f" ({disc}% 할인)" if disc else "")
+            recip_get = _trade_asset_text(give_type, give_amount)
+        else:
+            # 제안자가 구매자(골드 → 물품): 받는 쪽(판매자)이 수락 시 0~10% 할인 선택
+            if can_discount:
+                proposer_give = f"{fmt_gold(base_gold)} 보관 중 (판매자 할인 0~10% 선택 시 차액 반환)"
+                recip_get = f"{fmt_gold(base_gold)} (할인 0~10% 선택 시 차액은 제안자에게 반환)"
+            else:
+                proposer_give = fmt_gold(final_gold) + (f" ({disc}% 할인 · 정가 {fmt_gold(base_gold)})" if disc else "")
+                recip_get = fmt_gold(final_gold) + (f" ({disc}% 할인)" if disc else "")
+            proposer_get = _trade_asset_text(want_type, want_amount)
+            recip_give = _trade_asset_text(want_type, want_amount)
+    else:
+        proposer_give = _trade_asset_text(give_type, give_amount)
+        proposer_get = _trade_asset_text(want_type, want_amount)
+        recip_give = proposer_get
+        recip_get = proposer_give
+    if viewer_is_from:
+        my_give, my_get = proposer_give, proposer_get
+        other_name = offer.get("to_name") or ""
+        role_text = "보낸 제안"
+    else:
+        my_give, my_get = recip_give, recip_get
+        other_name = offer.get("from_name") or ""
+        role_text = "받은 제안"
+    expires_at = _safe_int(offer.get("expires_at", 0), 0)
+    if is_pending:
+        remain = max(0, expires_at - now)
+        time_text = f"남은 시간 {fmt_duration(remain)}" if remain > 0 else "만료 처리 대기"
+    else:
+        settled = _safe_int(offer.get("settled_at", 0), 0)
+        time_text = kst_now(settled).strftime("%m-%d %H:%M") if settled else ""
+    return {
+        "id": offer.get("id") or "",
+        "other_name": other_name,
+        "cond_label": _trade_condition_label(offer.get("cond_id")),
+        "status": status,
+        "status_label": TRADE_STATUS_LABELS.get(status, status),
+        "my_give": my_give,
+        "my_get": my_get,
+        "discount_pct": disc,
+        "can_discount": can_discount,
+        "is_pending": is_pending,
+        "time_text": time_text,
+        "role_text": role_text,
+        "viewer_is_from": viewer_is_from,
+    }
+
+
+def _cmd_gunryeong(db, player, uid, now, arg: str, has_arg: bool):
+    """'군령' 상태 / '군령 <비밀번호>' 설정·변경 — 평문 비밀번호는 응답·DB 어디에도 남기지 않는다."""
+    name = player.get("name", "무명장주")
+    trade_url = _trade_url_text()
+    qrs = [qr("군령"), qr("거래소"), qr("내정보")]
+    if not has_arg:
+        is_set = bool(player.get("gunryeong_hash"))
+        lines = [
+            "⚔️ [군령 — 웹 거래소 입장 비밀번호]",
+            f"• 주군 이름: {name}",
+            f"• 군령 상태: {'등록됨' if is_set else '아직 등록되지 않았습니다'}",
+            "• 설정/변경: '군령 <비밀번호>' (4~20자 · 공백 없이)",
+            f"• 웹 거래소: {trade_url}",
+            "• 거래소 페이지에서 주군 이름과 군령 비밀번호를 입력해 입장하십시오.",
+        ]
+        if not is_set:
+            lines.append("※ 군령은 해시로만 저장하며 원문은 보관하지 않습니다.")
+        return kakao_text("\n".join(lines), qrs)
+    ok, result = validate_gunryeong_password(arg)
+    if not ok:
+        if result == "whitespace":
+            msg = "⚠️ 군령 비밀번호에는 공백을 넣을 수 없습니다. (4~20자 · 공백 없이)"
+        else:
+            msg = f"⚠️ 군령 비밀번호는 {GUNRYEONG_MIN_LEN}~{GUNRYEONG_MAX_LEN}자여야 합니다. (공백 없이)"
+        return kakao_text(
+            msg + f"\n• 주군 이름: {name}\n• 웹 거래소: {trade_url}", qrs
+        )
+    salt = _gunryeong_salt()
+    player["gunryeong_salt"] = salt
+    player["gunryeong_hash"] = gunryeong_hash_password(result, salt)
+    lines = [
+        "⚔️ [군령 설정 완료 — 웹 거래소 입장 비밀번호]",
+        f"• 주군 이름: {name}",
+        "• 군령: 등록됨 (해시로만 저장 · 원문은 보관·출력하지 않음)",
+        f"• 웹 거래소: {trade_url}",
+        "• 입장 방법: 거래소 페이지에서 주군 이름 + 방금 정한 군령 비밀번호를 입력하십시오.",
+        "• 변경: '군령 <새 비밀번호>' — 바꾸면 기존 웹 접속은 자동으로 해제됩니다.",
+    ]
+    return kakao_text("\n".join(lines), qrs)
+
+
+def _cmd_trade(db, player, uid, now):
+    """'거래소' — /거래소 링크 · 주군 이름 · 군령 상태 · 대기 제안 수 · 거래 규칙 요약."""
+    expire_trade_offers(db, now)
+    name = player.get("name", "무명장주")
+    recv = _pending_trade_count(db, uid, "to")
+    sent = _pending_trade_count(db, uid, "from")
+    trade_url = _trade_url_text()
+    is_set = bool(player.get("gunryeong_hash"))
+    lines = [
+        "🏪 [웹 거래소 — 삼국의 서막]",
+        f"• 주군 이름: {name}",
+        f"• 군령: {'등록됨' if is_set else '미등록'} ('군령 <비밀번호>'로 설정·변경)",
+        f"• 받은 제안 {recv}건 대기 · 보낸 제안 {sent}건 대기",
+        f"• 웹 거래소: {trade_url}",
+        "",
+        "📜 거래 규칙 5종 (모두 양방향 — 사고팔기 모두 가능)",
+        "① 용린석 1개 ↔ 1,000만 골드",
+        "② 현철 10개 ↔ 1,000만 골드",
+        "③ 군량 10석 ↔ 500만 골드",
+        "④ 파괴방지권 1장 ↔ 1,000만 골드",
+        "⑤ 현철 5개 ↔ 군량 10석 (물물교환 · 할인 없음)",
+        "• 할인: 판매자가 골드 거래(①~④)에서 0~10% 지정 가능 · 수수료 없음",
+        "• 보낸 제안은 최대 5건 · 24시간 후 자동 만료(보관 자산 반환) · 알림은 다음 명령 때 1회만",
+    ]
+    return kakao_text("\n".join(lines), [qr("군령"), qr("거래소"), qr("내정보"), qr("/지도")])
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# v1.5.0 웹 거래소 — 세션(서명 쿠키) · CSRF · 로그인 제한 · HTML 템플릿 · 라우트
+# ──────────────────────────────────────────────────────────────────────────────
+TRADE_FLASH_MESSAGES = {
+    "offer_created": ("ok", "거래 제안을 보냈습니다. 상대가 24시간 안에 수락하면 성립됩니다."),
+    "offer_accepted": ("ok", "거래 제안을 수락했습니다. 자산이 이전되었습니다."),
+    "offer_rejected": ("ok", "거래 제안을 거절했습니다. 상대의 보관 자산이 반환되었습니다."),
+    "offer_canceled": ("ok", "거래 제안을 취소했습니다. 보관 자산이 반환되었습니다."),
+    "logged_out": ("ok", "거래소에서 나왔습니다."),
+    "self_trade": ("err", "자기 자신에게는 거래를 제안할 수 없습니다."),
+    "target_not_found": ("err", "상대 주군을 찾을 수 없습니다. 이름을 정확히 입력하십시오."),
+    "bad_cond": ("err", "거래 조건(1~5)을 선택하십시오."),
+    "bad_direction": ("err", "거래 방향이 올바르지 않습니다."),
+    "bad_discount": ("err", "할인율은 0~10 사이의 정수만 가능합니다."),
+    "insufficient_funds": ("err", "보관할 자산이 부족합니다."),
+    "max_pending": ("err", "대기 중인 보낸 제안은 최대 5건까지입니다."),
+    "offer_not_found": ("err", "해당 제안을 찾을 수 없거나 처리 권한이 없습니다."),
+    "not_pending": ("err", "이미 처리되었거나 만료된 제안입니다."),
+    "recipient_insufficient": ("err", "자산이 부족하여 거래를 성립할 수 없습니다. 제안은 그대로 유지됩니다."),
+    "login_required": ("err", "먼저 군령으로 로그인하십시오."),
+    "csrf_error": ("err", "요청이 만료되었습니다. 거래소로 돌아가 다시 시도하십시오."),
+    "login_failed": ("err", "이름 또는 군령이 올바르지 않습니다."),
+    "gunryeong_not_set": ("err", "아직 군령이 등록되지 않은 주군입니다. 카카오톡에서 '군령 <비밀번호>'로 먼저 설정하십시오."),
+    "login_rate_limited": ("err", "로그인 시도가 너무 많습니다. 잠시 후 다시 시도하십시오."),
+    "session_expired": ("err", "로그인이 만료되었습니다. 군령으로 다시 로그인하십시오."),
+}
+TRADE_CSRF_ERROR_TEXT = "잘못된 요청입니다. 거래소로 돌아가 다시 시도하십시오."
+
+_TRADE_LOGIN_ATTEMPTS: dict = {}  # {(ip, name): [실패 타임스탬프, ...]}
+_TRADE_LOGIN_LOCK = threading.Lock()
+
+
+def reset_trade_rate_limits() -> None:
+    """로그인 실패 횟수 초기화 (테스트·재설정용)."""
+    with _TRADE_LOGIN_LOCK:
+        _TRADE_LOGIN_ATTEMPTS.clear()
+
+
+def _is_https_request() -> bool:
+    proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    if proto:
+        return proto == "https"
+    try:
+        return bool(request.is_secure)
+    except Exception:
+        return False
+
+
+def _trade_rate_ip() -> str:
+    fwd = request.headers.get("X-Forwarded-For") or ""
+    if fwd:
+        return fwd.split(",")[0].strip() or "unknown"
+    return (request.remote_addr or "unknown").strip()
+
+
+def _trade_login_blocked(key: str, now: int) -> bool:
+    with _TRADE_LOGIN_LOCK:
+        arr = [t for t in _TRADE_LOGIN_ATTEMPTS.get(key, []) if now - t < TRADE_LOGIN_WINDOW]
+        if arr:
+            _TRADE_LOGIN_ATTEMPTS[key] = arr
+        else:
+            _TRADE_LOGIN_ATTEMPTS.pop(key, None)
+        return len(arr) >= TRADE_LOGIN_MAX_FAILS
+
+
+def _trade_login_record_fail(key: str, now: int) -> None:
+    with _TRADE_LOGIN_LOCK:
+        arr = [t for t in _TRADE_LOGIN_ATTEMPTS.get(key, []) if now - t < TRADE_LOGIN_WINDOW]
+        arr.append(now)
+        _TRADE_LOGIN_ATTEMPTS[key] = arr
+
+
+def _trade_login_clear(key: str) -> None:
+    with _TRADE_LOGIN_LOCK:
+        _TRADE_LOGIN_ATTEMPTS.pop(key, None)
+
+
+def _get_trade_secret(db: dict, create: bool = True) -> str:
+    """db["trade_secret"] — 32바이트 랜덤 hex 세션 서명 비밀. 없으면 1회 생성해 DB에 보존."""
+    secret = db.get(TRADE_SECRET_KEY)
+    if isinstance(secret, str) and len(secret) >= 32:
+        return secret
+    if not create:
+        return ""
+    secret = secrets.token_hex(32)
+    db[TRADE_SECRET_KEY] = secret
+    return secret
+
+
+def _trade_sign(secret: str, body: str) -> str:
+    return hmac.new(secret.encode("utf-8"), body.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def make_trade_session_token(db: dict, uid: str) -> str:
+    """서명된 세션 토큰 — uid + 군령 해시 접두사(변경 시 자동 무효)를 담는다."""
+    secret = _get_trade_secret(db, create=True)
+    player = _get_player_by_uid(db, uid) or {}
+    payload = {"u": uid, "h": _gunryeong_hash_prefix(player)}
+    body = base64.urlsafe_b64encode(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    return f"{body}.{_trade_sign(secret, body)}"
+
+
+def verify_trade_session_token(db: dict, token: str):
+    """유효하면 (uid, player), 아니면 None. 군령 변경 시 해시 접두사 불일치로 무효."""
+    if not isinstance(token, str) or "." not in token:
+        return None
+    secret = _get_trade_secret(db, create=False)
+    if not secret:
+        return None
+    body, sig = token.split(".", 1)
+    if not body or not sig:
+        return None
+    expected = _trade_sign(secret, body)
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        pad = "=" * (-len(body) % 4)
+        data = json.loads(base64.urlsafe_b64decode(body + pad).decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    uid = data.get("u")
+    if not isinstance(uid, str):
+        return None
+    player = _get_player_by_uid(db, uid)
+    if player is None:
+        return None
+    expected_prefix = _gunryeong_hash_prefix(player)
+    if not expected_prefix or not hmac.compare_digest(str(data.get("h") or ""), expected_prefix):
+        return None
+    return uid, player
+
+
+def trade_csrf_token(secret: str, session_token: str) -> str:
+    return hmac.new(secret.encode("utf-8"), ("csrf:" + session_token).encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
+
+def _trade_csrf_ok(secret: str, session_token: str) -> bool:
+    sent = (request.form.get("csrf") or "").strip()
+    if not secret or not session_token or not sent:
+        return False
+    return hmac.compare_digest(sent, trade_csrf_token(secret, session_token))
+
+
+TRADE_LOGIN_TEMPLATE = """<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>삼국의 서막 — 웹 거래소</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px 12px 40px; background:#0b1020; color:#e2e8f0;
+         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 4px 0 6px; color:#fbbf24; }
+  .sub { color:#94a3b8; font-size: 13px; margin: 0 0 14px; line-height:1.55; }
+  .panel { background:#111a33; border:1px solid #26304d; border-radius:14px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:13px; color:#cbd5e1; margin:10px 0 5px; }
+  input[type=text], input[type=password] { width:100%; padding:11px 12px; font-size:16px; border-radius:10px;
+         background:#0b1020; color:#f8fafc; border:1px solid #334155; outline:none; }
+  input:focus { border-color:#fbbf24; }
+  button { width:100%; margin-top:14px; padding:13px; font-size:16px; font-weight:800; border-radius:10px;
+           border:0; background:#fbbf24; color:#0b1020; cursor:pointer; }
+  .flash { padding:10px 12px; border-radius:10px; margin-bottom:12px; font-size:14px; line-height:1.5; }
+  .flash.err { background:#3b1219; border:1px solid #7f1d1d; color:#fecaca; }
+  .flash.ok { background:#10281c; border:1px solid #166534; color:#bbf7d0; }
+  ul.rules { margin:6px 0 0; padding-left:18px; font-size:13px; color:#cbd5e1; line-height:1.7; }
+  .note { font-size:12px; color:#94a3b8; line-height:1.6; margin-top:10px; }
+  a { color:#fbbf24; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🏪 삼국의 서막 — 웹 거래소</h1>
+  <p class="sub">카카오톡에서 <b>군령 &lt;비밀번호&gt;</b>로 정한 비밀번호와 주군 이름으로 입장하십시오.</p>
+  {% if msg %}<div class="flash {{ msg[0] }}">{{ msg[1] }}</div>{% endif %}
+  <form class="panel" method="post" action="{{ trade_path }}/login" autocomplete="off">
+    <label for="name">주군 이름</label>
+    <input id="name" name="name" type="text" placeholder="예: 조조맹덕" required maxlength="40" value="{{ name_value }}">
+    <label for="password">군령 비밀번호</label>
+    <input id="password" name="password" type="password" placeholder="군령 비밀번호 (4~20자)" required maxlength="40">
+    <button type="submit">거래소 입장</button>
+    <p class="note">※ 군령을 잊었다면 카카오톡에서 <b>군령 &lt;새 비밀번호&gt;</b>로 다시 정하면 됩니다.</p>
+  </form>
+  <div class="panel">
+    <b style="color:#fbbf24;">거래 규칙 5종 (모두 양방향 — 사고팔기 모두 가능)</b>
+    <ul class="rules">
+      <li>① 용린석 1개 ↔ 1,000만 골드</li>
+      <li>② 현철 10개 ↔ 1,000만 골드</li>
+      <li>③ 군량 10석 ↔ 500만 골드</li>
+      <li>④ 파괴방지권 1장 ↔ 1,000만 골드</li>
+      <li>⑤ 현철 5개 ↔ 군량 10석 (물물교환 · 할인 없음)</li>
+    </ul>
+    <p class="note">판매자는 골드 거래(①~④)에서 0~10% 할인 지정 가능 · 수수료 없음 · 제안은 24시간 후 자동 만료(보관 자산 반환)</p>
+  </div>
+  <p class="note" style="text-align:center;"><a href="{{ map_path }}">🗺️ 천하 영지 지도 열기</a></p>
+</div>
+</body>
+</html>
+"""
+
+
+TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>삼국의 서막 — 웹 거래소</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:14px 12px 44px; background:#0b1020; color:#e2e8f0;
+         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 4px 0 8px; color:#fbbf24; }
+  h2.sec { font-size: 16px; margin: 18px 2px 8px; color:#fde68a; }
+  h2.sec small { font-size: 12px; color:#94a3b8; font-weight:500; margin-left:6px; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+  .who { font-size: 14px; color:#f8fafc; font-weight:700; }
+  .who small { color:#94a3b8; font-weight:500; margin-left:4px; }
+  .logout-form { margin:0; }
+  button.small { margin:0; padding:7px 12px; font-size:13px; font-weight:700; border-radius:9px;
+                 border:1px solid #334155; background:#111a33; color:#cbd5e1; cursor:pointer; }
+  .flash { padding:10px 12px; border-radius:10px; margin-bottom:12px; font-size:14px; line-height:1.5; }
+  .flash.err { background:#3b1219; border:1px solid #7f1d1d; color:#fecaca; }
+  .flash.ok { background:#10281c; border:1px solid #166534; color:#bbf7d0; }
+  .balances { display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; margin-bottom:12px; }
+  @media (min-width: 640px) { .balances { grid-template-columns: repeat(5, 1fr); } }
+  .bal { background:#111a33; border:1px solid #26304d; border-radius:12px; padding:10px; text-align:center; }
+  .bal .bl { font-size:12px; color:#94a3b8; }
+  .bal .bv { font-size:15px; font-weight:800; color:#f8fafc; margin-top:3px; word-break:keep-all; }
+  .panel { background:#111a33; border:1px solid #26304d; border-radius:14px; padding:14px; margin-bottom:10px; }
+  .panel h2 { font-size: 16px; margin: 0 0 4px; color:#fbbf24; }
+  label { display:block; font-size:13px; color:#cbd5e1; margin:10px 0 5px; }
+  select, input[type=text], input[type=password] { width:100%; padding:11px 12px; font-size:16px; border-radius:10px;
+         background:#0b1020; color:#f8fafc; border:1px solid #334155; outline:none; }
+  select:focus, input:focus { border-color:#fbbf24; }
+  .dirs { display:grid; grid-template-columns: 1fr; gap:6px; }
+  @media (min-width: 560px) { .dirs { grid-template-columns: 1fr 1fr; } }
+  .radio { display:flex; align-items:center; gap:7px; margin:0; padding:9px 10px; border:1px solid #334155;
+           border-radius:10px; background:#0b1020; font-size:13px; color:#e2e8f0; cursor:pointer; }
+  .radio input { width:auto; accent-color:#fbbf24; }
+  .preview { margin-top:10px; padding:10px 12px; border-radius:10px; background:#0b1020; border:1px dashed #334155;
+             font-size:13px; line-height:1.6; color:#cbd5e1; }
+  .preview b { color:#fde68a; }
+  button.big { width:100%; margin-top:12px; padding:13px; font-size:16px; font-weight:800; border-radius:10px;
+               border:0; background:#fbbf24; color:#0b1020; cursor:pointer; }
+  button.ok-btn { margin:0; padding:10px 16px; font-size:14px; font-weight:800; border-radius:9px; border:0;
+                  background:#16a34a; color:#f0fdf4; cursor:pointer; flex:1; }
+  button.no-btn { margin:0; padding:10px 16px; font-size:14px; font-weight:800; border-radius:9px; border:1px solid #7f1d1d;
+                  background:#2a1216; color:#fecaca; cursor:pointer; }
+  button.cancel-btn { margin:0; padding:9px 14px; font-size:13px; font-weight:700; border-radius:9px; border:1px solid #334155;
+                      background:#111a33; color:#cbd5e1; cursor:pointer; }
+  .offer { background:#111a33; border:1px solid #26304d; border-radius:14px; padding:12px 14px; margin-bottom:10px; }
+  .offer .otitle { font-size:14px; font-weight:800; color:#f8fafc; }
+  .offer .otitle .cond { display:inline-block; margin-left:6px; padding:2px 8px; border-radius:99px; background:#0b1020;
+                         border:1px solid #334155; color:#fde68a; font-size:12px; font-weight:700; }
+  .offer .line { font-size:14px; margin-top:6px; color:#cbd5e1; }
+  .offer .line .k { display:inline-block; min-width:64px; font-size:12px; color:#94a3b8; }
+  .offer .line b { color:#f8fafc; }
+  .offer .time { font-size:12px; color:#94a3b8; margin-top:6px; }
+  .acts { display:flex; gap:8px; align-items:flex-end; margin-top:10px; flex-wrap:wrap; }
+  .acts form { margin:0; display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; }
+  .accept-form { flex:1; }
+  .dl { margin:0; font-size:12px; color:#cbd5e1; display:flex; align-items:center; gap:6px; }
+  .dl select { width:auto; padding:8px 10px; font-size:14px; }
+  .hist { background:#111a33; border:1px solid #26304d; border-radius:12px; padding:10px 12px; margin-bottom:8px; font-size:13px; color:#cbd5e1; }
+  .hist .hl { display:flex; justify-content:space-between; gap:8px; font-weight:700; color:#f8fafc; }
+  .hist .hm { margin-top:4px; line-height:1.55; }
+  .hist .ht { font-size:12px; color:#94a3b8; margin-top:3px; }
+  .note { font-size:12px; color:#94a3b8; line-height:1.6; margin-top:8px; }
+  footer { margin-top:20px; font-size:12px; color:#64748b; text-align:center; line-height:1.7; }
+  a { color:#fbbf24; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🏪 삼국의 서막 — 웹 거래소</h1>
+  <div class="topbar">
+    <span class="who">{{ me.name }}<small>{{ me.faction }}</small></span>
+    <form method="post" action="{{ trade_path }}/logout" class="logout-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="small">나가기</button>
+    </form>
+  </div>
+  {% if msg %}<div class="flash {{ msg[0] }}">{{ msg[1] }}</div>{% endif %}
+
+  <div class="balances">
+    {% for b in balances %}
+    <div class="bal"><div class="bl">{{ b.label }}</div><div class="bv">{{ b.value }}</div></div>
+    {% endfor %}
+  </div>
+
+  <div class="panel">
+    <h2>➕ 새 거래 제안</h2>
+    {% if other_names %}
+    <form method="post" action="{{ trade_path }}/offer" id="offer-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="to-name">상대 주군</label>
+      <select id="to-name" name="to_name" required>
+        {% for n in other_names %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+      </select>
+      <label for="cond-select">거래 조건</label>
+      <select id="cond-select" name="cond_id">
+        {% for c in conditions %}<option value="{{ c.id }}">{{ c.id }}. {{ c.label }}</option>{% endfor %}
+      </select>
+      <label>방향</label>
+      <div class="dirs">
+        <label class="radio"><input type="radio" name="direction" value="sell" checked> <span id="dir-sell-text">내가 팔기 (물품 → 골드/교환 자산)</span></label>
+        <label class="radio"><input type="radio" name="direction" value="buy"> <span id="dir-buy-text">내가 사기 (골드/교환 자산 → 물품)</span></label>
+      </div>
+      <div id="discount-box">
+        <label for="discount-select">판매자 할인 (골드 거래 ①~④ · 0~10%)</label>
+        <select id="discount-select" name="discount_pct">
+          {% for d in range(11) %}<option value="{{ d }}">{{ d }}%</option>{% endfor %}
+        </select>
+      </div>
+      <div class="preview" id="offer-preview">조건과 방향을 고르면 거래 내용이 여기에 표시됩니다.</div>
+      <button type="submit" class="big">제안 보내기 (내 자산 즉시 보관)</button>
+    </form>
+    <p class="note">※ 제안하면 내가 줄 자산이 즉시 보관됩니다. 상대가 수락하면 이전, 거절·취소·24시간 만료 시 전액 반환됩니다.</p>
+    {% else %}
+    <p class="note">아직 다른 주군이 없습니다.</p>
+    {% endif %}
+  </div>
+
+  <h2 class="sec">📥 받은 제안 <small>{{ received|length }}건 대기</small></h2>
+  {% if received %}
+    {% for o in received %}
+    <div class="offer">
+      <div class="otitle">{{ o.other_name }}님의 제안 <span class="cond">{{ o.cond_label }}</span></div>
+      <div class="line"><span class="k">내가 줌</span> <b>{{ o.my_give }}</b></div>
+      <div class="line"><span class="k">내가 받음</span> <b>{{ o.my_get }}</b></div>
+      <div class="time">⏳ {{ o.time_text }}</div>
+      <div class="acts">
+        <form method="post" action="{{ trade_path }}/accept" class="accept-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="offer_id" value="{{ o.id }}">
+          {% if o.can_discount %}
+          <label class="dl">수락 시 판매자 할인
+            <select name="discount_pct">
+              {% for d in range(11) %}<option value="{{ d }}">{{ d }}%</option>{% endfor %}
+            </select>
+          </label>
+          {% endif %}
+          <button type="submit" class="ok-btn">수락</button>
+        </form>
+        <form method="post" action="{{ trade_path }}/reject">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="offer_id" value="{{ o.id }}">
+          <button type="submit" class="no-btn">거절</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <p class="note">받은 대기 제안이 없습니다.</p>
+  {% endif %}
+
+  <h2 class="sec">📤 보낸 제안 <small>{{ sent|length }}건 대기</small></h2>
+  {% if sent %}
+    {% for o in sent %}
+    <div class="offer">
+      <div class="otitle">{{ o.other_name }}님에게 보낸 제안 <span class="cond">{{ o.cond_label }}</span></div>
+      <div class="line"><span class="k">내가 줌</span> <b>{{ o.my_give }}</b></div>
+      <div class="line"><span class="k">내가 받음</span> <b>{{ o.my_get }}</b></div>
+      <div class="time">⏳ {{ o.time_text }}</div>
+      <div class="acts">
+        <form method="post" action="{{ trade_path }}/cancel">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="offer_id" value="{{ o.id }}">
+          <button type="submit" class="cancel-btn">제안 취소</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <p class="note">보낸 대기 제안이 없습니다.</p>
+  {% endif %}
+
+  <h2 class="sec">📜 최근 거래 내역 <small>최근 10건</small></h2>
+  {% if history %}
+    {% for o in history %}
+    <div class="hist">
+      <div class="hl"><span>{{ o.status_label }} · {{ o.other_name }}</span><span style="font-weight:500;color:#94a3b8;">{{ o.time_text }}</span></div>
+      <div class="hm">{{ o.cond_label }} — 내가 줌: {{ o.my_give }} / 내가 받음: {{ o.my_get }}</div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <p class="note">아직 정산된 거래가 없습니다.</p>
+  {% endif %}
+
+  <footer>
+    삼국의 서막 · 웹 거래소 · 수수료 없음 · 제안 24시간 만료<br>
+    <a href="{{ map_path }}">🗺️ 천하 영지 지도</a>
+  </footer>
+</div>
+<script>
+(function () {
+  var CONDS = {{ cond_js | tojson }};
+  var condSel = document.getElementById('cond-select');
+  if (!condSel) return;
+  var discBox = document.getElementById('discount-box');
+  var discSel = document.getElementById('discount-select');
+  var preview = document.getElementById('offer-preview');
+  var sellText = document.getElementById('dir-sell-text');
+  var buyText = document.getElementById('dir-buy-text');
+  function fmtGold(n) {
+    n = Math.round(Number(n) || 0);
+    if (n >= 100000000) {
+      var eok = Math.floor(n / 100000000);
+      var man = Math.floor((n % 100000000) / 10000);
+      return eok + '억' + (man ? ' ' + man + '만' : '') + ' 골드';
+    }
+    if (n >= 10000) {
+      var m = Math.floor(n / 10000);
+      var r = n % 10000;
+      return m + '만' + (r ? ' ' + r : '') + ' 골드';
+    }
+    return n + ' 골드';
+  }
+  function currentCond() {
+    for (var i = 0; i < CONDS.length; i++) { if (CONDS[i].id === condSel.value) return CONDS[i]; }
+    return CONDS[0];
+  }
+  function render() {
+    var cond = currentCond();
+    var checked = document.querySelector('input[name=direction]:checked');
+    var dir = checked ? checked.value : 'sell';
+    var isGold = !!cond.is_gold;
+    var d = parseInt(discSel.value || '0', 10);
+    var finalGold = isGold ? Math.floor(cond.pay_amount * (100 - d) / 100) : 0;
+    if (isGold) {
+      sellText.textContent = '내가 팔기: ' + cond.item_text + ' → ' + fmtGold(finalGold) + (d ? ' (' + d + '% 할인)' : '');
+      buyText.textContent = '내가 사기: ' + fmtGold(cond.pay_amount) + ' → ' + cond.item_text + ' (수락 시 판매자가 0~10% 할인 선택)';
+    } else {
+      sellText.textContent = '내가 팔기: ' + cond.item_text + ' → ' + cond.pay_text;
+      buyText.textContent = '내가 사기: ' + cond.pay_text + ' → ' + cond.item_text;
+    }
+    var html = '';
+    if (dir === 'sell') {
+      if (isGold) {
+        html = '내가 줌: <b>' + cond.item_text + '</b> (즉시 보관) · 내가 받음: <b>' + fmtGold(finalGold) + '</b>' + (d ? ' (정가 ' + fmtGold(cond.pay_amount) + ' · ' + d + '% 할인)' : '');
+      } else {
+        html = '내가 줌: <b>' + cond.item_text + '</b> (즉시 보관) · 내가 받음: <b>' + cond.pay_text + '</b> · 물물교환(할인 없음)';
+      }
+      discBox.style.display = isGold ? '' : 'none';
+    } else {
+      if (isGold) {
+        html = '내가 줌: <b>' + fmtGold(cond.pay_amount) + '</b> (즉시 보관) · 내가 받음: <b>' + cond.item_text + '</b> · 수락 시 판매자가 0~10% 할인 → 차액 반환';
+      } else {
+        html = '내가 줌: <b>' + cond.pay_text + '</b> (즉시 보관) · 내가 받음: <b>' + cond.item_text + '</b> · 물물교환(할인 없음)';
+      }
+      discBox.style.display = 'none';
+    }
+    preview.innerHTML = html;
+  }
+  condSel.addEventListener('change', render);
+  discSel.addEventListener('change', render);
+  var radios = document.querySelectorAll('input[name=direction]');
+  for (var i = 0; i < radios.length; i++) radios[i].addEventListener('change', render);
+  render();
+})();
+</script>
+</body>
+</html>
+"""
+
+
+@app.route("/trade", methods=["GET"])
+def trade_alias():
+    return redirect(TRADE_PATH, code=302)
+
+
+@app.route(TRADE_PATH, methods=["GET"])
+def trade_home():
+    now = now_ts()
+    code = (request.args.get("msg") or "").strip()
+    msg = TRADE_FLASH_MESSAGES.get(code) if code else None
+    token = request.cookies.get(TRADE_COOKIE_NAME, "")
+    with DB_LOCK:
+        db = load_db()
+        before = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        expire_trade_offers(db, now)
+        session = verify_trade_session_token(db, token) if token else None
+        if session is None:
+            after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+            if after != before:
+                save_db(db)
+            if msg is None and token:
+                msg = TRADE_FLASH_MESSAGES["session_expired"]
+            html_text = render_template_string(
+                TRADE_LOGIN_TEMPLATE,
+                msg=msg,
+                trade_path=TRADE_PATH,
+                map_path="/지도",
+                name_value="",
+            )
+            return Response(html_text, mimetype="text/html", headers={"Cache-Control": "no-store"})
+        uid, player = session
+        secret = _get_trade_secret(db, create=False)
+        csrf = trade_csrf_token(secret, token) if secret else ""
+        offers = [o for o in _trade_offers_list(db) if isinstance(o, dict)]
+        received_raw, sent_raw, history_raw = [], [], []
+        for o in offers:
+            if o.get("from_uid") != uid and o.get("to_uid") != uid:
+                continue
+            if o.get("status") == "pending":
+                if o.get("to_uid") == uid:
+                    received_raw.append(o)
+                elif o.get("from_uid") == uid:
+                    sent_raw.append(o)
+            else:
+                history_raw.append(o)
+        received_raw.sort(key=lambda o: _safe_int(o.get("created_at", 0), 0), reverse=True)
+        sent_raw.sort(key=lambda o: _safe_int(o.get("created_at", 0), 0), reverse=True)
+        history_raw.sort(key=lambda o: _safe_int(o.get("settled_at") or o.get("created_at") or 0, 0), reverse=True)
+        received = [_trade_offer_view(o, uid, now) for o in received_raw]
+        sent = [_trade_offer_view(o, uid, now) for o in sent_raw]
+        history = [_trade_offer_view(o, uid, now) for o in history_raw[:10]]
+        balances = [
+            {"label": "💰 골드", "value": fmt_gold(_asset_balance(player, "gold"))},
+            {"label": "🌾 군량", "value": f"{_asset_balance(player, 'food'):,}석"},
+            {"label": "⚒️ 현철", "value": f"{_asset_balance(player, 'iron'):,}개"},
+            {"label": "💎 용린석", "value": f"{_asset_balance(player, 'dragon_stone'):,}개"},
+            {"label": "🛡️ 파괴방지권", "value": f"{_asset_balance(player, 'protect_tickets'):,}장"},
+        ]
+        other_names = sorted(
+            str(p.get("name") or "")
+            for k, p in player_items(db)
+            if k != uid and p.get("name")
+        )
+        conditions = [{"id": cid, "label": TRADE_CONDITIONS[cid]["label"]} for cid in TRADE_CONDITION_ORDER]
+        cond_js = []
+        for cid in TRADE_CONDITION_ORDER:
+            c = TRADE_CONDITIONS[cid]
+            cond_js.append({
+                "id": cid,
+                "label": c["label"],
+                "is_gold": bool(c["is_gold"]),
+                "item_text": _trade_asset_text(c["item_type"], c["item_amount"]),
+                "pay_text": _trade_asset_text(c["pay_type"], c["pay_amount"]),
+                "pay_amount": int(c["pay_amount"]),
+            })
+        me = {"name": player.get("name", ""), "faction": player.get("faction", "")}
+        after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        if after != before:
+            save_db(db)
+    html_text = render_template_string(
+        TRADE_PAGE_TEMPLATE,
+        me=me,
+        balances=balances,
+        other_names=other_names,
+        conditions=conditions,
+        cond_js=cond_js,
+        received=received,
+        sent=sent,
+        history=history,
+        csrf=csrf,
+        msg=msg,
+        trade_path=TRADE_PATH,
+        map_path="/지도",
+    )
+    return Response(html_text, mimetype="text/html", headers={"Cache-Control": "no-store"})
+
+
+@app.route(TRADE_PATH + "/login", methods=["POST"])
+def trade_login():
+    now = now_ts()
+    name = (request.form.get("name") or "").strip()[:40]
+    pw = request.form.get("password") or ""
+    key = f"{_trade_rate_ip()}|{name}"
+    if _trade_login_blocked(key, now):
+        html_text = render_template_string(
+            TRADE_LOGIN_TEMPLATE,
+            msg=TRADE_FLASH_MESSAGES["login_rate_limited"],
+            trade_path=TRADE_PATH,
+            map_path="/지도",
+            name_value=name,
+        )
+        return Response(html_text, status=429, mimetype="text/html", headers={"Cache-Control": "no-store"})
+    ok = False
+    code = "login_failed"
+    token = ""
+    with DB_LOCK:
+        db = load_db()
+        before = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        found = find_player_by_name(db, name)
+        if found is not None:
+            uid, player = found
+            if not (player.get("gunryeong_hash") or ""):
+                code = "gunryeong_not_set"
+            elif verify_gunryeong(player, pw):
+                ok = True
+                token = make_trade_session_token(db, uid)
+        after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        if after != before:
+            save_db(db)
+    if not ok:
+        _trade_login_record_fail(key, now)
+        html_text = render_template_string(
+            TRADE_LOGIN_TEMPLATE,
+            msg=TRADE_FLASH_MESSAGES.get(code, TRADE_FLASH_MESSAGES["login_failed"]),
+            trade_path=TRADE_PATH,
+            map_path="/지도",
+            name_value=name,
+        )
+        return Response(html_text, status=401, mimetype="text/html", headers={"Cache-Control": "no-store"})
+    _trade_login_clear(key)
+    resp = redirect(TRADE_PATH, code=302)
+    resp.set_cookie(
+        TRADE_COOKIE_NAME,
+        token,
+        max_age=TRADE_COOKIE_MAX_AGE,
+        httponly=True,
+        samesite="Lax",
+        secure=_is_https_request(),
+        path="/",
+    )
+    return resp
+
+
+@app.route(TRADE_PATH + "/logout", methods=["POST"])
+def trade_logout():
+    resp = redirect(TRADE_PATH + "?msg=logged_out", code=302)
+    resp.delete_cookie(TRADE_COOKIE_NAME, path="/")
+    return resp
+
+
+def _trade_handle_action(action_fn, now: int):
+    """인증·CSRF 확인 뒤 action_fn(db, uid, player) → flash code. DB_LOCK 안에서 저장까지."""
+    with DB_LOCK:
+        db = load_db()
+        before = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        expire_trade_offers(db, now)
+        token = request.cookies.get(TRADE_COOKIE_NAME, "")
+        session = verify_trade_session_token(db, token) if token else None
+        if session is None:
+            after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+            if after != before:
+                save_db(db)
+            return redirect(TRADE_PATH + "?msg=login_required", code=302)
+        uid, _player = session
+        secret = _get_trade_secret(db, create=False)
+        if not secret or not _trade_csrf_ok(secret, token):
+            after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+            if after != before:
+                save_db(db)
+            return Response(TRADE_CSRF_ERROR_TEXT, status=400, mimetype="text/plain")
+        code = action_fn(db, uid)
+        after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        if after != before:
+            save_db(db)
+    return redirect(TRADE_PATH + "?msg=" + urllib.parse.quote(str(code or "")), code=302)
+
+
+@app.route(TRADE_PATH + "/offer", methods=["POST"])
+def trade_offer_create():
+    now = now_ts()
+
+    def _action(db, uid):
+        _ok, code, _offer = create_trade_offer(
+            db,
+            uid,
+            request.form.get("cond_id"),
+            request.form.get("direction"),
+            request.form.get("to_name"),
+            request.form.get("discount_pct"),
+            now,
+        )
+        return code
+
+    return _trade_handle_action(_action, now)
+
+
+@app.route(TRADE_PATH + "/accept", methods=["POST"])
+def trade_offer_accept():
+    now = now_ts()
+
+    def _action(db, uid):
+        _ok, code, _offer = accept_trade_offer(
+            db, uid, request.form.get("offer_id"), request.form.get("discount_pct"), now
+        )
+        return code
+
+    return _trade_handle_action(_action, now)
+
+
+@app.route(TRADE_PATH + "/reject", methods=["POST"])
+def trade_offer_reject():
+    now = now_ts()
+
+    def _action(db, uid):
+        _ok, code = reject_trade_offer(db, uid, request.form.get("offer_id"), now)
+        return code
+
+    return _trade_handle_action(_action, now)
+
+
+@app.route(TRADE_PATH + "/cancel", methods=["POST"])
+def trade_offer_cancel():
+    now = now_ts()
+
+    def _action(db, uid):
+        _ok, code = cancel_trade_offer(db, uid, request.form.get("offer_id"), now)
+        return code
+
+    return _trade_handle_action(_action, now)
+
+
 FALLBACK_TEXT = (
     "주군, 아직 정해지지 않은 군령입니다. '튜토리얼'을 명하시면 천하 경영의 도리를 아뢰겠습니다.\n\n"
-    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 영지쟁탈 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 파방 · 둔전 · 군량 · 채굴 · 대장간 · 전쟁 · 미션 · 확률표 · 랭킹 · /지도"
+    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 영지쟁탈 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 파방 · 둔전 · 군량 · 채굴 · 대장간 · 전쟁 · 미션 · 확률표 · 랭킹 · 거래소 · 군령 · /지도"
 )
 
 
@@ -5071,6 +6389,16 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
         raw = raw.lstrip("/").strip()  # '/내정보' 같은 슬래시 입력도 허용
     u = raw
     low = u.lower()
+
+    # ── [v1.5.0] 웹 거래소 — '군령' 상태 · '군령설정 <비밀번호>' / '군령 <비밀번호>' 설정·변경 ──
+    if u == "군령" or u == "군령설정":
+        return _cmd_gunryeong(db, player, uid, now, "", False)
+    if u.startswith("군령설정"):
+        arg = u[len("군령설정"):].strip()
+        return _cmd_gunryeong(db, player, uid, now, arg, bool(arg))
+    if u.startswith("군령") and len(u) > 2 and u[2].isspace():
+        arg = u[2:].strip()
+        return _cmd_gunryeong(db, player, uid, now, arg, True)
 
     # ── 기본/도움말 ──
     if u == "" or u in ("튜토리얼", "도움말", "가이드", "시작", "처음", "help", "tutorial"):
@@ -5143,6 +6471,10 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
 
     # ── v1.1.0 수급처 확장 명령 (출석 · 의뢰/순찰 · 토벌 · 방지권) ──
     compact = "".join(u.split())
+
+    # ── [v1.5.0] 웹 거래소 안내 명령 (/거래소 · 상단 · 시장) ──
+    if compact in ("거래소", "상단", "시장"):
+        return _cmd_trade(db, player, uid, now)
     if compact in ("출석", "출석체크", "출첵", "일일출석"):
         return _cmd_attendance(db, player, now)
 
@@ -5260,6 +6592,7 @@ def webhook():
         refresh_weeks(db, now)
         player = get_or_create_player(db, uid, now)
         ensure_imperial_seal(db, now)  # 첫 플레이어 생성 직후에도 1회 지연 초기화 (재추첨 없음)
+        expire_trade_offers(db, now)  # [v1.5.0] 24시간 지난 거래 제안 만료·보관 자산 반환 (다음 명령 때 알림 전달)
         resp = handle_utterance(db, player, uid, utterance, now)
         # [v1.4.0] 다음 명령 때 1회만 보여 줄 비밀 통지(최초 보유·주간 결산·탈취 당함·방어 성공)를 맨 앞에 붙이고 지운다
         notices = _consume_player_notices(player)

@@ -17,6 +17,7 @@
 """
 
 import datetime
+import hashlib
 import http.server
 import io
 import json
@@ -27,6 +28,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -2312,9 +2314,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.4.1] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "1.4.1")
+        self.assertEqual(samguk.APP_VERSION, "1.5.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.4.1")
+        self.assertEqual(h["version"], "1.5.0")
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 기본 500만 불변")
@@ -3200,9 +3202,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "1.4.1")
+        self.assertEqual(samguk.APP_VERSION, "1.5.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.4.1")
+        self.assertEqual(h["version"], "1.5.0")
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[0], (100.0, 0.0, 0.0))
@@ -4301,7 +4303,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.4.1")
+        self.assertEqual(h["version"], "1.5.0")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4919,7 +4921,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.4.1")
+        self.assertEqual(h["version"], "1.5.0")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -5399,6 +5401,1032 @@ class TestV141SameFactionContest(SamgukTestCase):
         # 같은 세력 간 쟁탈 성공/실패 문구 어디에도 '같은 세력 불가' 문구는 없다
         for cmd in ("영지쟁탈", "영지쟁탈 남양"):
             self.assertNotIn("같은 세력은 쟁탈할 수 없습니다", self.all_text(self.post(cmd, "att")))
+
+
+class TestV150TradePost(SamgukTestCase):
+    """[v1.5.0] 🏪 웹 거래소(/거래소) — 군령 인증 · 5종 양방향 1:1 거래 · 할인 0~10% · 에스크로 · 24시간 만료 · 1회 알림.
+
+    - '군령 <비밀번호>'(4~20자·공백 불가) PBKDF2-HMAC-SHA256(120,000회) + 16B 소금 해시만 저장, 평문 절대 미저장
+    - '거래소' 안내 · /거래소 로그인(서명 쿠키) · 실패 8회 후 429 · CSRF 거부 · 비밀번호 변경 시 기존 세션 무효
+    - 5조건 × 양방향(10조합) 에스크로 차감·정확한 자산 이전 · 판매자 0~10% 할인(양쪽 역할) · 물물교환 할인 무시
+    - 거절·취소·24시간 만료 시 전액 반환 · 수락 자산 부족 시 대기 유지(부분 변경 없음) · 자기거래/5건 한도
+    - 알림은 다음 카카오톡 명령 때 1회만 표시 후 즉시 삭제 · /거래소·/지도·/health 에 비밀 누설 0
+    """
+
+    PATH = "/%EA%B1%B0%EB%9E%98%EC%86%8C"  # '/거래소' 의 퍼센트 인코딩
+
+    def setUp(self):
+        super().setUp()
+        samguk.reset_trade_rate_limits()
+        self.now = fixed_ts(2026, 12, 29, 16, 0)
+
+    # ── 도우미 ────────────────────────────────────────────────────────────────
+    def _client(self):
+        return samguk.app.test_client()
+
+    def _webhook(self, text, uid, client=None):
+        r = (client or self.client).post(
+            "/webhook",
+            json={"userRequest": {"utterance": text, "user": {"id": uid}}},
+            headers=BASE_HEADERS,
+        )
+        self.assertEqual(r.status_code, 200)
+        data = r.get_json()
+        self.assert_skill_format(data)
+        return self.all_text(data)
+
+    def _db(self):
+        return self.load_save()
+
+    def _set(self, uid, **fields):
+        def _mut(db):
+            db[uid].update(fields)
+        self.edit_db(_mut)
+
+    def _seed(self, pw_a="pw-aaaa", pw_b="pw-bbbb"):
+        """u1(가)·u2(나) 생성 + 군령 설정 + 넉넉한 자산."""
+        self.post("군령 " + pw_a, "u1")
+        self.post("군령 " + pw_b, "u2")
+        rich = dict(gold=100_000_000, dragon_stone=10, iron=50, food=100, protect_tickets=5)
+        self._set("u1", **rich)
+        self._set("u2", **rich)
+        db = self._db()
+        return db["u1"]["name"], db["u2"]["name"]
+
+    def _login(self, client, name, pw):
+        return client.post(self.PATH + "/login", data={"name": name, "password": pw}, headers=BASE_HEADERS)
+
+    def _dashboard(self, client, query=""):
+        r = client.get(self.PATH + query, headers=BASE_HEADERS)
+        return r.status_code, r.get_data(as_text=True)
+
+    def _csrf(self, client):
+        _status, html_text = self._dashboard(client)
+        m = re.search(r'name="csrf" value="([0-9a-f]{32})"', html_text)
+        self.assertIsNotNone(m, "로그인된 대시보드에 CSRF 토큰이 있어야 함")
+        return m.group(1)
+
+    def _login_ok(self, pw_a="pw-aaaa", pw_b="pw-bbbb"):
+        """u1·u2 생성 후 각자 로그인한 클라이언트 반환: (ca, cb, na, nb, csrf_a, csrf_b)."""
+        na, nb = self._seed(pw_a, pw_b)
+        ca, cb = self._client(), self._client()
+        ra = self._login(ca, na, pw_a)
+        rb = self._login(cb, nb, pw_b)
+        self.assertEqual(ra.status_code, 302, "u1 로그인 성공")
+        self.assertEqual(rb.status_code, 302, "u2 로그인 성공")
+        return ca, cb, na, nb, self._csrf(ca), self._csrf(cb)
+
+    def _form_offer(self, client, csrf, to_name, cond_id, direction="sell", discount="0"):
+        return client.post(
+            self.PATH + "/offer",
+            data={
+                "csrf": csrf,
+                "to_name": to_name,
+                "cond_id": str(cond_id),
+                "direction": direction,
+                "discount_pct": str(discount),
+            },
+            headers=BASE_HEADERS,
+        )
+
+    def _form_action(self, client, csrf, action, offer_id, discount=None):
+        data = {"csrf": csrf, "offer_id": offer_id}
+        if discount is not None:
+            data["discount_pct"] = str(discount)
+        return client.post(self.PATH + "/" + action, data=data, headers=BASE_HEADERS)
+
+    def _pending(self, uid=None):
+        return [
+            o for o in self._db().get("trade_offers", [])
+            if o.get("status") == "pending" and (uid is None or o.get("from_uid") == uid)
+        ]
+
+    def _offer_direct(self, from_uid, cond_id, direction, to_name, discount="0", now=None):
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            ok, code, offer = samguk.create_trade_offer(
+                db, from_uid, cond_id, direction, to_name, discount, self.now if now is None else now
+            )
+            samguk.save_db(db)
+        return ok, code, (dict(offer) if offer else None)
+
+    # ── 300: 군령 설정 · 상태 · 변경 · 검증(길이/공백) · 평문 미저장 ────────────
+    def test_300_gunryeong_set_status_change_validation_and_no_plaintext(self):
+        self.post("내정보", "u1")  # 플레이어 생성
+        name = self._db()["u1"]["name"]
+        # 미등록 상태
+        t0 = self.all_text(self.post("군령", "u1"))
+        self.assertIn("아직 등록되지 않았습니다", t0)
+        self.assertIn(name, t0)
+        self.assertIn("https://samguk-bot-1.onrender.com/거래소", t0)
+        self.assertIn("군령 <비밀번호>", t0)
+        self.assertEqual(self._db()["u1"]["gunryeong_hash"], "")
+        self.assertEqual(self._db()["u1"]["gunryeong_salt"], "")
+        # 길이 부족 / 초과 / 공백 포함 → 거절
+        for bad in ("군령 abc", "군령 " + "a" * 21, "군령 ab cd"):
+            t = self.all_text(self.post(bad, "u1"))
+            self.assertIn("⚠️", t, bad)
+            self.assertIn(name, t)
+            self.assertEqual(self._db()["u1"]["gunryeong_hash"], "", f"{bad}: 해시 미변경")
+        self.assertIn("공백", self.all_text(self.post("군령 ab cd", "u1")))
+        self.assertIn("4~20자", self.all_text(self.post("군령 abc", "u1")))
+        # 정상 설정 (4자 경계 · 20자 경계)
+        pw = "Seongju-2026!"
+        t = self.all_text(self.post("군령 " + pw, "u1"))
+        self.assertIn("군령 설정 완료", t)
+        self.assertIn(name, t)
+        self.assertIn("https://samguk-bot-1.onrender.com/거래소", t)
+        self.assertNotIn(pw, t, "응답에 평문 비밀번호가 절대 나오면 안 됨")
+        p = self._db()["u1"]
+        self.assertEqual(len(p["gunryeong_salt"]), 32, "16바이트 랜덤 소금 hex(32자)")
+        self.assertEqual(len(p["gunryeong_hash"]), 64, "PBKDF2-SHA256 해시 hex(64자)")
+        expected_hash = hashlib.pbkdf2_hmac(
+            "sha256", pw.encode("utf-8"), bytes.fromhex(p["gunryeong_salt"]), 120_000
+        ).hex()
+        self.assertEqual(p["gunryeong_hash"], expected_hash, "PBKDF2-HMAC-SHA256 120,000회")
+        self.assertNotIn(pw, json.dumps(self._db(), ensure_ascii=False), "DB 어디에도 평문 비밀번호 금지")
+        # 상태 표시
+        t1 = self.all_text(self.post("군령", "u1"))
+        self.assertIn("등록됨", t1)
+        self.assertNotIn(pw, t1)
+        # 변경 (별칭 '군령설정') — 소금·해시 모두 새로
+        pw2 = "a" * 20  # 20자 경계
+        t2 = self.all_text(self.post("군령설정 " + pw2, "u1"))
+        self.assertIn("군령 설정 완료", t2)
+        self.assertNotIn(pw2, t2)
+        p2 = self._db()["u1"]
+        self.assertNotEqual(p2["gunryeong_hash"], p["gunryeong_hash"])
+        self.assertNotEqual(p2["gunryeong_salt"], p["gunryeong_salt"])
+        self.assertTrue(samguk.verify_gunryeong(self._db()["u1"], pw2))
+        self.assertFalse(samguk.verify_gunryeong(self._db()["u1"], pw))
+        # 4자 경계
+        t3 = self.all_text(self.post("군령 1234", "u2"))
+        self.assertIn("군령 설정 완료", t3)
+        self.assertNotIn("1234", t3)
+        # '군령설정' 단독 → 상태
+        self.assertIn("군령 상태", self.all_text(self.post("군령설정", "u1")))
+
+    # ── 301: '거래소' 명령 · 별칭 · 링크 · 대기 건수 · 튜토리얼 ────────────────
+    def test_301_trade_command_aliases_pending_counts_and_tutorial(self):
+        na, nb = self._seed()
+        self.all_text(self.post("거래소", "u1"))  # 첫 응답(옥새 최초 고지 등) 소비
+        t = self.all_text(self.post("거래소", "u1"))
+        self.assertIn("웹 거래소", t)
+        self.assertIn(na, t)
+        self.assertIn("https://samguk-bot-1.onrender.com/거래소", t)
+        self.assertIn("등록됨", t)
+        self.assertIn("받은 제안 0건 대기 · 보낸 제안 0건 대기", t)
+        for rule in ("용린석 1개 ↔ 1,000만 골드", "현철 10개 ↔ 1,000만 골드", "군량 10석 ↔ 500만 골드",
+                     "파괴방지권 1장 ↔ 1,000만 골드", "현철 5개 ↔ 군량 10석", "0~10%", "24시간", "1회만"):
+            self.assertIn(rule, t)
+        # 별칭 동일 (/거래소 슬래시 · 상단 · 시장)
+        self.assertEqual(self.all_text(self.post("/거래소", "u1")), t)
+        self.assertEqual(self.all_text(self.post("상단", "u1")), t)
+        self.assertEqual(self.all_text(self.post("시장", "u1")), t)
+        # 제안 생성 후 대기 건수 반영 (u1 → u2 1건 · u1 받은 1건)
+        ok, code, offer = self._offer_direct("u1", "1", "sell", nb, "0")
+        self.assertTrue(ok, code)
+        tu1 = self.all_text(self.post("거래소", "u1"))
+        self.assertIn("받은 제안 0건 대기 · 보낸 제안 1건 대기", tu1)
+        tu2 = self.all_text(self.post("거래소", "u2"))
+        self.assertIn("받은 제안 1건 대기 · 보낸 제안 0건 대기", tu2)
+        # 미등록 사용자에게는 미등록으로 안내
+        self.post("내정보", "u3")
+        self.assertIn("미등록", self.all_text(self.post("거래소", "u3")))
+        # 튜토리얼 — 거래소·군령 안내 포함, 말풍선 950자 이하, 비밀 단어 없음
+        tut = self.all_text(self.post("튜토리얼", "u1"))
+        self.assertIn("군령", tut)
+        self.assertIn("거래소", tut)
+        self.assertIn("/거래소", tut)
+        for b in samguk.build_tutorial_bubbles():
+            self.assertLessEqual(len(b), 950)
+        self.assertNotIn("옥새", tut)
+        self.assertNotIn("옥새", "".join(samguk.build_tutorial_bubbles()))
+
+    # ── 302: 최상위 비플레이어 키(trade_secret · trade_offers)를 모든 루프가 무시 ──
+    def test_302_non_player_top_level_keys_skipped_by_all_player_loops(self):
+        na, nb = self._seed()
+        self._offer_direct("u1", "5", "sell", nb, "0")  # trade_offers 리스트 생성
+        db = self._db()
+        self.assertIsInstance(db.get("trade_offers"), list)
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            d["trade_secret"] = samguk._get_trade_secret(d, create=True)
+            d["trade_secret"] = "f" * 64
+            samguk.save_db(d)
+        db = self._db()
+        self.assertEqual(db["trade_secret"], "f" * 64)
+        self.assertEqual(samguk.player_count(db), 2, "trade_secret·trade_offers 는 플레이어가 아님")
+        self.assertEqual({k for k, _v in samguk.player_items(db)}, {"u1", "u2"})
+        self.assertEqual({p["name"] for p in samguk.player_values(db)}, {na, nb})
+        # all_territory_owners · faction_totals
+        self.assertEqual(samguk.all_territory_owners(db), {})
+        totals = samguk.faction_totals(db)
+        self.assertEqual(sum(v["players"] for v in totals.values()), 2)
+        # refresh_weeks — 예외 없이 통과, players 만 주차 갱신
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            samguk.refresh_weeks(d, self.now + 7 * 86400)
+            self.assertEqual(d["trade_secret"], "f" * 64)
+            self.assertEqual(samguk.player_count(d), 2)
+        # ensure_imperial_seal — 보유자는 실제 플레이어 uid 중 하나
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            seal = samguk.ensure_imperial_seal(d, self.now)
+            self.assertIn(seal["holder_uid"], ("u1", "u2"))
+            self.assertEqual(seal["holder_uid"] in samguk.NON_PLAYER_DB_KEYS, False)
+        # 랭킹 · 전쟁 목록 — 2명만, 비밀 문자열 0
+        rank = self.all_text(self.post("랭킹", "u1"))
+        self.assertIn("총 2명의 주군", rank)
+        self.assertNotIn("trade_secret", rank)
+        self.assertNotIn("f" * 32, rank)
+        self.assertNotIn("trade_offers", rank)
+        war = self.all_text(self.post("전쟁", "u1"))
+        self.assertIn(nb, war)
+        self.assertNotIn("trade_secret", war)
+        # /health · /지도 — players 2, trade_pending 1, 비밀 문자열 0
+        h = self.client.get("/health").get_json()
+        self.assertEqual(h["players"], 2)
+        self.assertEqual(h["trade_pending"], 1)
+        self.assertNotIn("f" * 32, json.dumps(h, ensure_ascii=False))
+        m = self.client.get("/지도", headers=BASE_HEADERS)
+        self.assertEqual(m.status_code, 200)
+        self.assertNotIn("f" * 32, m.get_data(as_text=True))
+        self.assertNotIn("trade_secret", m.get_data(as_text=True))
+
+    # ── 303: 웹 로그인/로그아웃 · 한글 경로 인코딩 · /trade 리다이렉트 ──────────
+    def test_303_web_login_logout_encoding_alias_and_cookie_flags(self):
+        na, nb = self._seed()
+        anon = self._client()
+        # 로그인 페이지: 원문 / 인코딩 경로 모두 200
+        for url in ("/거래소", self.PATH):
+            r = anon.get(url, headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 200, url)
+            body = r.get_data(as_text=True)
+            self.assertIn("삼국의 서막 — 웹 거래소", body)
+            self.assertIn("거래소 입장", body)
+            self.assertIn("군령", body)
+        # /trade → /거래소 리다이렉트
+        r_alias = anon.get("/trade", headers=BASE_HEADERS)
+        self.assertEqual(r_alias.status_code, 302)
+        self.assertEqual(urllib.parse.unquote(r_alias.headers["Location"]), "/거래소")
+        # 잘못된 비밀번호 → 401, 대시보드 아님
+        c = self._client()
+        r_bad = self._login(c, na, "wrong-pw")
+        self.assertEqual(r_bad.status_code, 401)
+        self.assertIn("이름 또는 군령이 올바르지 않습니다", r_bad.get_data(as_text=True))
+        st_after, body_after = self._dashboard(c)
+        self.assertEqual(st_after, 200)
+        self.assertIn("거래소 입장", body_after, "로그인 실패 후에는 로그인 페이지만")
+        # 없는 이름 → 401 (존재 여부 노출하지 않는 동일 문구)
+        r_none = self._login(c, "없는주군", "whatever")
+        self.assertEqual(r_none.status_code, 401)
+        self.assertIn("이름 또는 군령이 올바르지 않습니다", r_none.get_data(as_text=True))
+        # 군령 미등록 사용자 → 401 + 안내
+        self.post("내정보", "u3")
+        n3 = self._db()["u3"]["name"]
+        r_noset = self._login(c, n3, "1234")
+        self.assertEqual(r_noset.status_code, 401)
+        self.assertIn("아직 군령이 등록되지 않은", r_noset.get_data(as_text=True))
+        samguk.reset_trade_rate_limits()
+        # 정상 로그인 → 302 + 보안 쿠키(HttpOnly · SameSite=Lax · Secure)
+        r_ok = self._login(c, na, "pw-aaaa")
+        self.assertEqual(r_ok.status_code, 302)
+        self.assertEqual(urllib.parse.unquote(r_ok.headers["Location"]), "/거래소")
+        set_cookie = r_ok.headers.get("Set-Cookie", "")
+        self.assertIn("samguk_trade=", set_cookie)
+        self.assertIn("HttpOnly", set_cookie)
+        self.assertIn("SameSite=Lax", set_cookie)
+        self.assertIn("Secure", set_cookie, "HTTPS(X-Forwarded-Proto: https) 요청에는 Secure")
+        # 대시보드: 이름 · 잔고 5종(비밀 자산 제외) · 새 제안 폼
+        st, html_text = self._dashboard(c)
+        self.assertEqual(st, 200)
+        self.assertIn(na, html_text)
+        self.assertIn("새 거래 제안", html_text)
+        for bal in ("골드", "군량", "현철", "용린석", "파괴방지권"):
+            self.assertIn(bal, html_text)
+        for hidden in ("mystery_maps", "first_destroy_shield", "imperial_seal", "holder_uid", "discoveries"):
+            self.assertNotIn(hidden, html_text)
+        # 다른 사용자 이름이 상대 선택지에 있음
+        self.assertIn(nb, html_text)
+        self.assertNotIn(f'<option value="{na}">', html_text, "자기 자신은 상대 목록에서 제외")
+        # 로그아웃 → 쿠키 삭제 + 로그인 페이지
+        r_out = c.post(self.PATH + "/logout", data={"csrf": self._csrf(c)}, headers=BASE_HEADERS)
+        self.assertEqual(r_out.status_code, 302)
+        self.assertIn("logged_out", r_out.headers["Location"])
+        st2, body2 = self._dashboard(c)
+        self.assertEqual(st2, 200)
+        self.assertIn("거래소 입장", body2)
+        # HTTP 요청(프록시 헤더 없음)에서는 Secure 쿠키를 붙이지 않는다
+        c2 = self._client()
+        r_http = c2.post(
+            self.PATH + "/login", data={"name": nb, "password": "pw-bbbb"},
+            headers={"X-Forwarded-Proto": "http", "Host": "localhost"},
+        )
+        self.assertEqual(r_http.status_code, 302)
+        self.assertNotIn("Secure", r_http.headers.get("Set-Cookie", ""))
+
+    # ── 304: 로그인 실패 8회 후 429 · 600초 뒤 해제 ────────────────────────────
+    def test_304_login_rate_limit_429_after_8_fails(self):
+        na, _nb = self._seed()
+        c = self._client()
+        for i in range(8):
+            r = self._login(c, na, "wrong-%d" % i)
+            self.assertEqual(r.status_code, 401, f"{i + 1}번째 실패는 401")
+        r9 = self._login(c, na, "wrong-9")
+        self.assertEqual(r9.status_code, 429, "8회 실패 후 9번째는 429")
+        self.assertIn("로그인 시도가 너무 많습니다", r9.get_data(as_text=True))
+        # 잠금 중에는 올바른 비밀번호도 429
+        r_ok_blocked = self._login(c, na, "pw-aaaa")
+        self.assertEqual(r_ok_blocked.status_code, 429)
+        # 다른 이름은 영향 없음 (키: ip + name)
+        nb = self._db()["u2"]["name"]
+        self.assertEqual(self._login(self._client(), nb, "pw-bbbb").status_code, 302)
+        # 600초가 지나면 해제
+        self.now += 601
+        self.assertEqual(self._login(c, na, "pw-aaaa").status_code, 302)
+
+    # ── 305: 세션 없는 요청 · CSRF 거부 · 남의 제안 조작 불가 ──────────────────
+    def test_305_csrf_rejection_and_unauthorized_actions(self):
+        ca, cb, na, nb, csrf_a, csrf_b = self._login_ok()
+        anon = self._client()
+        # 세션 없이 제안 → login_required 리다이렉트, 제안 0
+        r = self._form_offer(anon, "0" * 32, nb, "1", "sell", "0")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("login_required", r.headers["Location"])
+        self.assertEqual(self._db().get("trade_offers", []), [])
+        # 세션은 있으나 CSRF 불일치 → 400, 제안 0 · 에스크로 차감 0
+        r_bad = self._form_offer(ca, "0" * 32, nb, "1", "sell", "0")
+        self.assertEqual(r_bad.status_code, 400)
+        self.assertEqual(self._db().get("trade_offers", []), [])
+        self.assertEqual(self._db()["u1"]["dragon_stone"], 10)
+        # CSRF 누락 → 400
+        r_missing = ca.post(
+            self.PATH + "/offer",
+            data={"to_name": nb, "cond_id": "1", "direction": "sell", "discount_pct": "0"},
+            headers=BASE_HEADERS,
+        )
+        self.assertEqual(r_missing.status_code, 400)
+        # 정상 제안 → 상대(cb)가 수락. 그러나 ca(제안자)는 수락/거절 불가, cb는 취소 불가
+        r = self._form_offer(ca, csrf_a, nb, "1", "sell", "0")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("offer_created", r.headers["Location"])
+        oid = self._pending()[0]["id"]
+        snap = json.dumps(self._db(), ensure_ascii=False, sort_keys=True)
+        r_self_accept = self._form_action(ca, csrf_a, "accept", oid)
+        self.assertIn("offer_not_found", r_self_accept.headers["Location"])
+        r_self_reject = self._form_action(ca, csrf_a, "reject", oid)
+        self.assertIn("offer_not_found", r_self_reject.headers["Location"])
+        r_rec_cancel = self._form_action(cb, csrf_b, "cancel", oid)
+        self.assertIn("offer_not_found", r_rec_cancel.headers["Location"])
+        self.assertEqual(json.dumps(self._db(), ensure_ascii=False, sort_keys=True), snap, "권한 없는 조작은 상태 불변")
+        # 상대 cb가 잘못된 CSRF로 수락 시도 → 400 · 여전히 pending
+        r_bad2 = self._form_action(cb, "f" * 32, "accept", oid)
+        self.assertEqual(r_bad2.status_code, 400)
+        self.assertEqual(self._pending()[0]["id"], oid)
+        # 위조된 세션 쿠키 → 로그인 페이지
+        forged = self._client()
+        forged.set_cookie("samguk_trade", "eyJ1IjoidTEifQ.deadbeef", domain="localhost")
+        st, body = self._dashboard(forged)
+        self.assertEqual(st, 200)
+        self.assertIn("거래소 입장", body)
+
+    # ── 306: 군령 변경 → 기존 웹 세션 자동 무효 ─────────────────────────────────
+    def test_306_password_change_invalidates_old_session_and_tampered_token(self):
+        ca, cb, na, nb, csrf_a, _ = self._login_ok()
+        st, body = self._dashboard(ca)
+        self.assertEqual(st, 200)
+        self.assertIn("새 거래 제안", body)
+        token_before = None
+        # 쿠키 값 확보
+        ck = ca.get_cookie("samguk_trade", domain="localhost")
+        token_before = ck.value if ck is not None else None
+        self.assertTrue(token_before)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            self.assertIsNotNone(samguk.verify_trade_session_token(db, token_before))
+            # 토큰 서명 변조 → 무효
+            self.assertIsNone(samguk.verify_trade_session_token(db, token_before[:-2] + "00"))
+        # 비밀번호 변경
+        self.post("군령 new-pw-9999", "u1")
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            self.assertIsNone(samguk.verify_trade_session_token(db, token_before), "군령 변경 시 기존 세션 무효")
+        st2, body2 = self._dashboard(ca)
+        self.assertEqual(st2, 200)
+        self.assertIn("거래소 입장", body2)
+        self.assertIn("로그인이 만료되었습니다", body2)
+        # 기존 세션으로 제안 시도 → login_required
+        r = self._form_offer(ca, csrf_a, nb, "1", "sell", "0")
+        self.assertIn("login_required", r.headers["Location"])
+        # 옛 비밀번호 실패 · 새 비밀번호 성공
+        self.assertEqual(self._login(self._client(), na, "pw-aaaa").status_code, 401)
+        self.assertEqual(self._login(self._client(), na, "new-pw-9999").status_code, 302)
+        # cb 세션은 영향 없음
+        st_b, body_b = self._dashboard(cb)
+        self.assertIn("새 거래 제안", body_b)
+
+    # ── 307: 5조건 × 양방향(10조합) — 에스크로 차감 · 정확한 자산 이전 ──────────
+    def test_307_all_five_conditions_both_directions_escrow_and_transfer(self):
+        na, nb = self._seed()
+        base = dict(gold=100_000_000, dragon_stone=10, iron=50, food=100, protect_tickets=5)
+        keys = ("gold", "dragon_stone", "iron", "food", "protect_tickets")
+        for cid in samguk.TRADE_CONDITION_ORDER:
+            cond = samguk.TRADE_CONDITIONS[cid]
+            for direction in ("sell", "buy"):
+                def _reset(db):
+                    for uid in ("u1", "u2"):
+                        db[uid].update(dict(base))
+                        db[uid]["first_destroy_shield"] = True
+                    db["trade_offers"] = []
+                self.edit_db(_reset)
+                with samguk.DB_LOCK:
+                    db = samguk.load_db()
+                    ok, code, offer = samguk.create_trade_offer(db, "u1", cid, direction, nb, "0", self.now)
+                    self.assertTrue(ok, f"{cid}/{direction}: {code}")
+                    # 에스크로 즉시 차감
+                    if direction == "sell":
+                        self.assertEqual(db["u1"][cond["item_type"]], base[cond["item_type"]] - cond["item_amount"],
+                                         f"{cid}/{direction}: 제안자 물품 에스크로 차감")
+                        self.assertEqual(offer["escrow_type"], cond["item_type"])
+                        self.assertEqual(offer["escrow_amount"], cond["item_amount"])
+                        self.assertEqual(offer["seller_role"], "from")
+                        self.assertEqual(offer["give_type"], cond["item_type"])
+                        self.assertEqual(offer["want_type"], cond["pay_type"])
+                    else:
+                        self.assertEqual(db["u1"][cond["pay_type"]], base[cond["pay_type"]] - cond["pay_amount"],
+                                         f"{cid}/{direction}: 제안자 골드/군량 100% 에스크로 차감")
+                        self.assertEqual(offer["escrow_type"], cond["pay_type"])
+                        self.assertEqual(offer["escrow_amount"], cond["pay_amount"])
+                        self.assertEqual(offer["seller_role"], "to")
+                        self.assertEqual(offer["give_type"], cond["pay_type"])
+                        self.assertEqual(offer["want_type"], cond["item_type"])
+                    self.assertEqual(offer["status"], "pending")
+                    self.assertEqual(offer["created_at"], self.now)
+                    self.assertEqual(offer["expires_at"], self.now + 86400)
+                    self.assertEqual(offer["is_gold_trade"], cond["is_gold"])
+                    self.assertEqual(offer["base_gold"], cond["pay_amount"] if cond["is_gold"] else 0)
+                    self.assertEqual(offer["discount_pct"], 0)
+                    # 수락 → 정확한 자산 이전
+                    ok2, code2, accepted = samguk.accept_trade_offer(db, "u2", offer["id"], "0", self.now + 5)
+                    self.assertTrue(ok2, f"{cid}/{direction}: {code2}")
+                    self.assertEqual(accepted["status"], "accepted")
+                    self.assertEqual(accepted["settled_at"], self.now + 5)
+                    exp_a, exp_b = dict(base), dict(base)
+                    if direction == "sell":
+                        exp_a[cond["item_type"]] -= cond["item_amount"]
+                        exp_a[cond["pay_type"]] += cond["pay_amount"]
+                        exp_b[cond["item_type"]] += cond["item_amount"]
+                        exp_b[cond["pay_type"]] -= cond["pay_amount"]
+                    else:
+                        exp_a[cond["pay_type"]] -= cond["pay_amount"]
+                        exp_a[cond["item_type"]] += cond["item_amount"]
+                        exp_b[cond["pay_type"]] += cond["pay_amount"]
+                        exp_b[cond["item_type"]] -= cond["item_amount"]
+                    for k in keys:
+                        self.assertEqual(db["u1"][k], exp_a[k], f"{cid}/{direction} u1 {k}")
+                        self.assertEqual(db["u2"][k], exp_b[k], f"{cid}/{direction} u2 {k}")
+                    self.assertTrue(db["u1"]["first_destroy_shield"], "최초 파괴 방어 절대 미소모")
+                    self.assertTrue(db["u2"]["first_destroy_shield"])
+                    samguk.save_db(db)
+
+    # ── 308: 판매자 할인 — 제안자가 팔 때(생성 시 0~10%) ────────────────────────
+    def test_308_discount_when_proposer_sells_and_invalid_discount(self):
+        na, nb = self._seed()
+        # 10% 할인: 1,000만 → 900만
+        ok, code, o = self._offer_direct("u1", "1", "sell", nb, "10")
+        self.assertTrue(ok, code)
+        self.assertEqual(o["discount_pct"], 10)
+        self.assertEqual(o["base_gold"], 10_000_000)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            # 수락 시 받는 쪽이 보낸 할인 값은 무시되고 제안의 할인이 적용된다
+            ok2, code2, acc = samguk.accept_trade_offer(db, "u2", o["id"], "0", self.now + 1)
+            self.assertTrue(ok2, code2)
+            self.assertEqual(acc["discount_pct"], 10)
+            self.assertEqual(db["u1"]["gold"], 100_000_000 + 9_000_000)
+            self.assertEqual(db["u2"]["gold"], 100_000_000 - 9_000_000)
+            self.assertEqual(db["u1"]["dragon_stone"], 9)
+            self.assertEqual(db["u2"]["dragon_stone"], 11)
+            samguk.save_db(db)
+        # 0% 할인: 정가 1,000만
+        ok, code, o0 = self._offer_direct("u1", "2", "sell", nb, "0")
+        self.assertTrue(ok, code)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            ok2, code2, _ = samguk.accept_trade_offer(db, "u2", o0["id"], "10", self.now + 1)
+            self.assertTrue(ok2, code2)
+            self.assertEqual(o0["discount_pct"], 0)
+            self.assertEqual(db["u1"]["gold"], 109_000_000 + 10_000_000, "0% 할인은 정가 1,000만")
+            samguk.save_db(db)
+        # 7% 할인 (cond3: 500만 × 93 / 100 = 465만)
+        ok, code, o7 = self._offer_direct("u1", "3", "sell", nb, "7")
+        self.assertTrue(ok, code)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            before_u1 = db["u1"]["gold"]
+            before_u2 = db["u2"]["gold"]
+            ok2, code2, acc7 = samguk.accept_trade_offer(db, "u2", o7["id"], "0", self.now + 1)
+            self.assertTrue(ok2, code2)
+            self.assertEqual(acc7["discount_pct"], 7)
+            self.assertEqual(db["u1"]["gold"] - before_u1, 4_650_000)
+            self.assertEqual(before_u2 - db["u2"]["gold"], 4_650_000)
+            self.assertEqual(db["u1"]["food"], 90)
+            self.assertEqual(db["u2"]["food"], 110)
+            samguk.save_db(db)
+        # 잘못된 할인율 (음수 · 11 · 문자 · 소수) → bad_discount, 에스크로 차감 없음
+        snapshot = json.dumps(self._db(), ensure_ascii=False, sort_keys=True)
+        for bad in ("-1", "11", "abc", "5.5"):
+            ok, code, _ = self._offer_direct("u1", "1", "sell", nb, bad)
+            self.assertFalse(ok, bad)
+            self.assertEqual(code, "bad_discount", bad)
+        self.assertEqual(json.dumps(self._db(), ensure_ascii=False, sort_keys=True), snapshot, "거절된 제안은 상태 불변")
+
+    # ── 309: 판매자 할인 — 받는 쪽이 팔 때(수락 시 0~10%) + 차액 즉시 반환 ────────
+    def test_309_discount_when_recipient_sells_refunds_excess_gold(self):
+        na, nb = self._seed()
+        # 제안자(u1)가 사기: 현철 10개 ↔ 1,000만 골드 — 골드 100% 보관, 생성 시 할인값은 무시
+        ok, code, o = self._offer_direct("u1", "2", "buy", nb, "5")
+        self.assertTrue(ok, code)
+        self.assertEqual(o["discount_pct"], 0, "사기 제안의 할인은 수락 시 판매자가 선택")
+        self.assertEqual(o["seller_role"], "to")
+        db = self._db()
+        self.assertEqual(db["u1"]["gold"], 90_000_000, "골드 100% 보관")
+        # 잘못된 할인율로 수락 → 거절 · 대기 유지 · 자산 불변
+        snap = json.dumps(self._db(), ensure_ascii=False, sort_keys=True)
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            for bad in ("11", "-1", "abc"):
+                ok2, code2, _ = samguk.accept_trade_offer(d, "u2", o["id"], bad, self.now + 1)
+                self.assertFalse(ok2, bad)
+                self.assertEqual(code2, "bad_discount", bad)
+            self.assertEqual(json.dumps(d, ensure_ascii=False, sort_keys=True), json.dumps(self._db(), ensure_ascii=False, sort_keys=True))
+        # 판매자(u2)가 10% 할인으로 수락 → 최종 900만: 100만 골드 즉시 반환 · u2는 900만 수령
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            ok2, code2, acc = samguk.accept_trade_offer(d, "u2", o["id"], "10", self.now + 1)
+            self.assertTrue(ok2, code2)
+            self.assertEqual(acc["discount_pct"], 10)
+            self.assertEqual(acc["status"], "accepted")
+            self.assertEqual(d["u1"]["gold"], 91_000_000, "90,000,000 + 차액 1,000,000 반환 = 91,000,000 (순지출 900만)")
+            self.assertEqual(d["u2"]["gold"], 109_000_000, "판매 대금 900만 입금")
+            self.assertEqual(d["u1"]["iron"], 60)
+            self.assertEqual(d["u2"]["iron"], 40)
+            samguk.save_db(d)
+        # 할인 0%로 수락 → 차액 없음: u1 순 -1,000만 · u2 +1,000만
+        ok, code, o2 = self._offer_direct("u2", "4", "buy", na, "0")  # u2가 u1의 파괴방지권 1장 구매
+        self.assertTrue(ok, code)
+        snap_a = self._db()["u1"]
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            ok2, code2, acc2 = samguk.accept_trade_offer(d, "u1", o2["id"], "0", self.now + 1)
+            self.assertTrue(ok2, code2)
+            self.assertEqual(acc2["discount_pct"], 0)
+            self.assertEqual(d["u1"]["gold"], 91_000_000 + 10_000_000, "판매 대금 정가 1,000만")
+            self.assertEqual(d["u2"]["gold"], 109_000_000 - 10_000_000)
+            self.assertEqual(d["u1"]["protect_tickets"], 4)
+            self.assertEqual(d["u2"]["protect_tickets"], 6)
+            samguk.save_db(d)
+        # 물물교환(#5)은 할인 무시 — buy: u1이 군량 10석 보관, u2의 현철 5개 받음. 수락 시 할인 10 보내도 무시
+        ok, code, o5 = self._offer_direct("u1", "5", "buy", nb, "10")
+        self.assertTrue(ok, code)
+        self.assertEqual(o5["discount_pct"], 0, "물물교환은 생성 시 할인 무시")
+        self.assertEqual(o5["escrow_type"], "food")
+        self.assertEqual(o5["escrow_amount"], 10)
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            g1, g2 = d["u1"]["gold"], d["u2"]["gold"]
+            f1, f2 = d["u1"]["food"], d["u2"]["food"]
+            i1, i2 = d["u1"]["iron"], d["u2"]["iron"]
+            ok2, code2, acc5 = samguk.accept_trade_offer(d, "u2", o5["id"], "10", self.now + 1)
+            self.assertTrue(ok2, code2)
+            self.assertEqual(acc5["discount_pct"], 0, "물물교환 수락 시 할인 파라미터 무시")
+            self.assertEqual((d["u1"]["gold"], d["u2"]["gold"]), (g1, g2), "골드 변동 없음")
+            self.assertEqual((d["u1"]["food"], d["u2"]["food"]), (f1, f2 + 10), "제안자 군량은 이미 보관(차감)된 상태 그대로 · 받는 쪽 +10석")
+            self.assertEqual((d["u1"]["iron"], d["u2"]["iron"]), (i1 + 5, i2 - 5))
+            samguk.save_db(d)
+
+    # ── 310: 거절 · 취소 → 에스크로 전액 반환 ──────────────────────────────────
+    def test_310_reject_and_cancel_full_refund_and_no_double_settle(self):
+        na, nb = self._seed()
+        # 파괴방지권 판매 → 거절 → 전액 반환 · first_destroy_shield 불변
+        ok, code, o = self._offer_direct("u1", "4", "sell", nb, "0")
+        self.assertTrue(ok, code)
+        self.assertEqual(self._db()["u1"]["protect_tickets"], 4, "반복 파괴방지권만 에스크로")
+        self.assertTrue(self._db()["u1"]["first_destroy_shield"])
+        self.assertEqual(len(self._db()["u2"]["trade_notices"]), 1, "제안 도착 알림 1회")
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            ok2, code2 = samguk.reject_trade_offer(db, "u2", o["id"], self.now + 30)
+            self.assertTrue(ok2, code2)
+            self.assertEqual(db["u1"]["protect_tickets"], 5, "거절 시 전액 반환")
+            self.assertTrue(db["u1"]["first_destroy_shield"])
+            self.assertEqual(db["u1"]["gold"], 100_000_000)
+            self.assertEqual(db["u2"]["gold"], 100_000_000)
+            self.assertEqual(len(db["u1"]["trade_notices"]), 1, "제안자에게 거절 알림 1회")
+            self.assertIn("거절", db["u1"]["trade_notices"][0])
+            # 이미 거절된 제안 재수락 불가
+            ok3, code3, _ = samguk.accept_trade_offer(db, "u2", o["id"], "0", self.now + 31)
+            self.assertFalse(ok3)
+            self.assertEqual(code3, "not_pending")
+            # 거절 알림은 1회만
+            ok4, code4 = samguk.reject_trade_offer(db, "u2", o["id"], self.now + 32)
+            self.assertFalse(ok4)
+            self.assertEqual(len(db["u1"]["trade_notices"]), 1)
+            samguk.save_db(db)
+        # 취소 → 전액 반환 · 받는 쪽에 추가 알림 없음
+        b_notices_before = list(self._db()["u2"]["trade_notices"])
+        ok, code, o2 = self._offer_direct("u1", "1", "sell", nb, "0")
+        self.assertTrue(ok, code)
+        self.assertEqual(self._db()["u1"]["dragon_stone"], 9)
+        b_after_create = list(self._db()["u2"]["trade_notices"])
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            # 받는 쪽은 취소 불가
+            bad, bad_code = samguk.cancel_trade_offer(db, "u2", o2["id"], self.now + 5)
+            self.assertFalse(bad)
+            self.assertEqual(bad_code, "offer_not_found")
+            ok2, code2 = samguk.cancel_trade_offer(db, "u1", o2["id"], self.now + 6)
+            self.assertTrue(ok2, code2)
+            self.assertEqual(db["u1"]["dragon_stone"], 10, "취소 시 전액 반환")
+            self.assertEqual(db["u1"]["gold"], 100_000_000)
+            self.assertEqual([x["status"] for x in db["trade_offers"] if x["id"] == o2["id"]], ["canceled"])
+            self.assertEqual(db["u2"]["trade_notices"], b_after_create, "취소는 받는 쪽에 추가 알림 없음")
+            # 취소된 제안은 수락 불가
+            ok3, code3, _ = samguk.accept_trade_offer(db, "u2", o2["id"], "0", self.now + 7)
+            self.assertFalse(ok3)
+            self.assertEqual(code3, "not_pending")
+            samguk.save_db(db)
+
+    # ── 311: 24시간 만료 — webhook 및 /거래소 요청에서 전액 반환 + 1회 알림 ──────
+    def test_311_expiry_24h_full_refund_on_webhook_and_trade_page(self):
+        na, nb = self._seed()
+        t0 = self.now
+        ok1, c1, o1 = self._offer_direct("u1", "3", "sell", nb, "0", now=t0)   # 군량 10석 에스크로
+        ok2, c2, o2 = self._offer_direct("u1", "2", "buy", nb, "0", now=t0)    # 골드 1,000만 에스크로
+        self.assertTrue(ok1 and ok2, (c1, c2))
+        db = self._db()
+        self.assertEqual(db["u1"]["food"], 90)
+        self.assertEqual(db["u1"]["gold"], 90_000_000)
+        self.assertEqual(db["u1"]["trade_notices"], [])
+        # 23시간 59분 59초 — 아직 만료 아님
+        self.now = t0 + 86399
+        self._webhook("거래소", "u1")
+        self.assertEqual(len(self._pending()), 2, "24시간 전에는 만료되지 않음")
+        self.assertEqual(self._db()["u1"]["food"], 90)
+        self.assertEqual(self._db()["u1"]["gold"], 90_000_000)
+        # 정확히 24시간 — 다음 카카오톡 명령에서 만료 · 전액 반환 · 알림 1회
+        self.now = t0 + 86400
+        txt = self._webhook("내정보", "u1")
+        self.assertIn("거래 만료", txt)
+        self.assertIn("보관 자산이 반환", txt)
+        db = self._db()
+        self.assertEqual(db["u1"]["food"], 100, "만료 시 군량 전액 반환")
+        self.assertEqual(db["u1"]["gold"], 100_000_000, "만료 시 골드 전액 반환")
+        statuses = {x["id"]: x["status"] for x in db["trade_offers"]}
+        self.assertEqual(statuses[o1["id"]], "expired")
+        self.assertEqual(statuses[o2["id"]], "expired")
+        self.assertEqual(db["u1"]["trade_notices"], [], "알림은 1회 표시 후 즉시 삭제")
+        txt_next = self._webhook("내정보", "u1")
+        self.assertNotIn("거래 만료", txt_next, "다음 명령에 다시 나오지 않음")
+        # 만료된 제안은 수락 불가 · 상태 불변
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            ok, code, _ = samguk.accept_trade_offer(db, "u2", o1["id"], "0", self.now + 1)
+            self.assertFalse(ok)
+            self.assertEqual(code, "not_pending")
+            ok_r, code_r = samguk.reject_trade_offer(db, "u2", o2["id"], self.now + 1)
+            self.assertFalse(ok_r)
+            self.assertEqual(code_r, "not_pending")
+        # /거래소 GET 에서도 만료 처리 (비로그인 요청도 포함)
+        self._set("u2", trade_notices=[])
+        ok3, c3, o3 = self._offer_direct("u2", "1", "sell", na, "0", now=self.now)
+        self.assertTrue(ok3, c3)
+        self.assertEqual(self._db()["u2"]["dragon_stone"], 9)
+        self.now += 86400
+        r = self._client().get(self.PATH, headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 200)
+        db = self._db()
+        self.assertEqual(db["u2"]["dragon_stone"], 10, "/거래소 요청에서 만료 · 전액 반환")
+        self.assertEqual([x["status"] for x in db["trade_offers"] if x["id"] == o3["id"]], ["expired"])
+        self.assertEqual(len(db["u2"]["trade_notices"]), 1, "만료 알림 1회 적립")
+        self.assertIn("거래 만료", db["u2"]["trade_notices"][0])
+
+    # ── 312: 수락 시 상대 자산 부족 → 대기 유지 · 부분 변경 없음 ─────────────────
+    def test_312_accept_insufficient_funds_keeps_pending_without_partial_mutation(self):
+        na, nb = self._seed()
+        # (a) 받는 쪽 골드 부족 (cond1 sell 1,000만 · 할인 0)
+        self._set("u2", gold=9_999_999)
+        ok, code, o = self._offer_direct("u1", "1", "sell", nb, "0")
+        self.assertTrue(ok, code)
+        snap = json.dumps(self._db(), ensure_ascii=False, sort_keys=True)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            ok2, code2, _ = samguk.accept_trade_offer(db, "u2", o["id"], "0", self.now + 1)
+            self.assertFalse(ok2)
+            self.assertEqual(code2, "recipient_insufficient")
+            self.assertEqual(json.dumps(db, ensure_ascii=False, sort_keys=True), snap, "부분 변경 0")
+        # 같은 제안을 10% 할인가(900만)로 수락 → 잔고 9,999,999 로 성공
+        # (판매자가 제안자이므로 제안의 할인율 10%로 다시 생성)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            samguk.cancel_trade_offer(db, "u1", o["id"], self.now + 2)
+            samguk.save_db(db)
+        ok, code, o10 = self._offer_direct("u1", "1", "sell", nb, "10")
+        self.assertTrue(ok, code)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            ok2, code2, acc = samguk.accept_trade_offer(db, "u2", o10["id"], "0", self.now + 3)
+            self.assertTrue(ok2, code2)
+            self.assertEqual(db["u2"]["gold"], 9_999_999 - 9_000_000)
+            self.assertEqual(db["u1"]["gold"], 100_000_000 + 9_000_000)
+            samguk.save_db(db)
+        # (b) 사기 방향: 받는 쪽(판매자)이 물품 부족 (cond4 · u2 파괴방지권 0장)
+        self._set("u1", gold=100_000_000)
+        self._set("u2", gold=100_000_000, protect_tickets=0)
+        ok, code, ob = self._offer_direct("u1", "4", "buy", nb, "0")
+        self.assertTrue(ok, code)
+        self.assertEqual(self._db()["u1"]["gold"], 90_000_000, "골드 100% 보관")
+        snap = json.dumps(self._db(), ensure_ascii=False, sort_keys=True)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            ok2, code2, _ = samguk.accept_trade_offer(db, "u2", ob["id"], "0", self.now + 1)
+            self.assertFalse(ok2)
+            self.assertEqual(code2, "recipient_insufficient")
+            self.assertEqual(json.dumps(db, ensure_ascii=False, sort_keys=True), snap, "부분 변경 0 · 골드 보관 유지")
+            # 파괴방지권을 얻게 되면 같은 제안 성립
+            db["u2"]["protect_tickets"] = 1
+            ok3, code3, acc3 = samguk.accept_trade_offer(db, "u2", ob["id"], "0", self.now + 2)
+            self.assertTrue(ok3, code3)
+            self.assertEqual(db["u1"]["gold"], 90_000_000)
+            self.assertEqual(db["u2"]["gold"], 110_000_000)
+            self.assertEqual(db["u1"]["protect_tickets"], 6)
+            self.assertEqual(db["u2"]["protect_tickets"], 0)
+            self.assertTrue(db["u1"]["first_destroy_shield"] and db["u2"]["first_destroy_shield"])
+
+    # ── 313: 자기거래 금지 · 5건 대기 한도 · 잘못된 입력 · 보관 자산 부족 ─────────
+    def test_313_self_trade_max_pending_and_create_validation(self):
+        na, nb = self._seed()
+        # 자기 자신
+        ok, code, _ = self._offer_direct("u1", "1", "sell", na, "0")
+        self.assertFalse(ok)
+        self.assertEqual(code, "self_trade")
+        self.assertEqual(self._db()["u1"]["dragon_stone"], 10, "자기거래 거절 시 차감 없음")
+        # 없는 상대 · 잘못된 조건 · 잘못된 방향
+        ok, code, _ = self._offer_direct("u1", "1", "sell", "없는주군", "0")
+        self.assertEqual((ok, code), (False, "target_not_found"))
+        ok, code, _ = self._offer_direct("u1", "9", "sell", nb, "0")
+        self.assertEqual((ok, code), (False, "bad_cond"))
+        ok, code, _ = self._offer_direct("u1", "1", "hold", nb, "0")
+        self.assertEqual((ok, code), (False, "bad_direction"))
+        # 보관 자산 부족 (u2 현철 0개로 cond2 판매 시도)
+        self._set("u2", iron=0)
+        ok, code, _ = self._offer_direct("u2", "2", "sell", na, "0")
+        self.assertEqual((ok, code), (False, "insufficient_funds"))
+        self.assertEqual(self._pending(), [])
+        # 보낸 제안 5건까지 가능
+        self._set("u1", dragon_stone=10, food=100)
+        ids = []
+        for i in range(5):
+            ok, code, o = self._offer_direct("u1", "1", "sell", nb, "0")
+            self.assertTrue(ok, f"{i + 1}번째: {code}")
+            ids.append(o["id"])
+        self.assertEqual(len(self._pending("u1")), 5)
+        self.assertEqual(self._db()["u1"]["dragon_stone"], 5, "5건 각각 1개씩 보관")
+        snap = {k: self._db()["u1"][k] for k in ("dragon_stone", "food", "gold")}
+        ok6, code6, _ = self._offer_direct("u1", "3", "sell", nb, "0")
+        self.assertFalse(ok6)
+        self.assertEqual(code6, "max_pending")
+        self.assertEqual({k: self._db()["u1"][k] for k in ("dragon_stone", "food", "gold")}, snap, "6번째 거절 시 차감 없음")
+        # 하나 취소하면 다시 제안 가능
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            okc, codec = samguk.cancel_trade_offer(db, "u1", ids[0], self.now + 1)
+            self.assertTrue(okc, codec)
+            samguk.save_db(db)
+        ok, code, _ = self._offer_direct("u1", "3", "sell", nb, "0")
+        self.assertTrue(ok, code)
+        self.assertEqual(len(self._pending("u1")), 5)
+        # u2도 u1에게 제안할 수 있다 (쌍방향)
+        ok, code, _ = self._offer_direct("u2", "5", "buy", na, "0")
+        self.assertTrue(ok, code)
+
+    # ── 314: 1회 알림 — 다음 카카오톡 명령 때 1회만 표시 후 즉시 비움 ──────────────
+    def test_314_one_time_trade_notices_consumed_once_and_cleared(self):
+        na, nb = self._seed()
+        # 생성 → 받는 쪽(u2)에 1건
+        ok, code, o = self._offer_direct("u1", "1", "sell", nb, "0")
+        self.assertTrue(ok, code)
+        db = self._db()
+        self.assertEqual(len(db["u2"]["trade_notices"]), 1)
+        self.assertIn("거래 제안 도착", db["u2"]["trade_notices"][0])
+        self.assertIn(na, db["u2"]["trade_notices"][0])
+        self.assertIn("용린석 1개 ↔ 1,000만 골드", db["u2"]["trade_notices"][0])
+        # 다음 명령에서 1회 표시 + 즉시 비움 (DB 저장에도 반영)
+        t1 = self._webhook("내정보", "u2")
+        self.assertIn("거래 제안 도착", t1)
+        self.assertEqual(t1.count("거래 제안 도착"), 1, "1회만")
+        self.assertEqual(self._db()["u2"]["trade_notices"], [], "표시 직후 즉시 비움")
+        # 그 다음 명령에는 다시 나오지 않는다
+        t2 = self._webhook("내정보", "u2")
+        self.assertNotIn("거래 제안 도착", t2)
+        self.assertEqual(self._db()["u2"]["trade_notices"], [])
+        # 수락 → 제안자(u1)에게 성립 알림 1건 → 다음 명령 1회 표시 후 삭제
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            ok2, code2, _ = samguk.accept_trade_offer(d, "u2", o["id"], "0", self.now + 1)
+            self.assertTrue(ok2, code2)
+            samguk.save_db(d)
+        self.assertEqual(len(self._db()["u1"]["trade_notices"]), 1)
+        self.assertIn("거래 성립", self._db()["u1"]["trade_notices"][0])
+        t3 = self._webhook("내정보", "u1")
+        self.assertIn("거래 성립", t3)
+        self.assertEqual(t3.count("거래 성립"), 1)
+        self.assertEqual(self._db()["u1"]["trade_notices"], [])
+        t4 = self._webhook("내정보", "u1")
+        self.assertNotIn("거래 성립", t4)
+        # 거절 → 제안자에게 1건
+        ok, code, o2 = self._offer_direct("u1", "2", "sell", nb, "0")
+        self.assertTrue(ok, code)
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            samguk.reject_trade_offer(d, "u2", o2["id"], self.now + 2)
+            samguk.save_db(d)
+        self.assertEqual(len(self._db()["u1"]["trade_notices"]), 1)
+        self.assertIn("거래 거절", self._db()["u1"]["trade_notices"][0])
+        t5 = self._webhook("내정보", "u1")
+        self.assertIn("거래 거절", t5)
+        self.assertEqual(self._db()["u1"]["trade_notices"], [])
+        t6 = self._webhook("내정보", "u1")
+        self.assertNotIn("거래 거절", t6)
+
+    # ── 315: /거래소 · /지도 · /health · 명령 응답에 비밀 누설 0 ──────────────────
+    def test_315_zero_secret_leaks_in_trade_map_health_and_commands(self):
+        pw_a = "SecretPw123!"
+        pw_b = "SecretPw456!"
+        ca, cb, na, nb, csrf_a, csrf_b = self._login_ok(pw_a, pw_b)
+        # 거래 2건(성립 1 · 대기 1) 생성 — 알림·해시 등 모든 데이터가 존재하는 상태
+        r = self._form_offer(ca, csrf_a, nb, "1", "sell", "10")
+        self.assertEqual(r.status_code, 302)
+        oid = self._pending()[0]["id"]
+        self._form_action(cb, csrf_b, "accept", oid)
+        self._form_offer(ca, csrf_a, nb, "4", "buy", "0")
+        db = self._db()
+        secret = db["trade_secret"]
+        self.assertEqual(len(secret), 64, "32바이트 랜덤 hex")
+        u1 = db["u1"]
+        sensitive = [pw_a, pw_b, secret, u1["gunryeong_hash"], u1["gunryeong_salt"], db["u2"]["gunryeong_hash"]]
+        seal = db.get("imperial_seal", {})
+        if seal.get("holder_uid"):
+            sensitive.append(str(seal["holder_uid"]) + "-holder-marker")
+        # (1) /거래소 — 비로그인 로그인 페이지 · 로그인 대시보드
+        anon = self._client()
+        pages = [
+            anon.get(self.PATH, headers=BASE_HEADERS).get_data(as_text=True),
+            self._dashboard(ca)[1],
+            self._dashboard(cb)[1],
+        ]
+        for page in pages:
+            for tok in sensitive:
+                self.assertNotIn(tok, page, "웹 거래소에 비밀 값 누설")
+            for bad in ("옥새", "imperial_seal", "holder_uid", "discoveries", "mystery_maps",
+                        "first_destroy_shield", "gunryeong_hash", "gunryeong_salt", "trade_secret", "trade_offers"):
+                self.assertNotIn(bad, page, f"웹 거래소에 내부 키 누설: {bad}")
+        # (2) /지도 · /health
+        map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
+        health_json = anon.get("/health").get_data(as_text=True)
+        h = json.loads(health_json)
+        self.assertEqual(h["version"], "1.5.0")
+        for text in (map_html, health_json):
+            for tok in sensitive:
+                self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
+            for bad in ("옥새", "imperial", "trade_secret", "gunryeong_hash", "gunryeong_salt",
+                        "holder_uid", "discoveries", "trade_offers"):
+                self.assertNotIn(bad, text, f"/지도·/health 에 내부 키 누설: {bad}")
+        # (3) 명령 응답(군령·거래소·내정보·랭킹·튜토리얼·폴백) — 비밀번호/해시/세션비밀 0
+        for uid in ("u1", "u2"):
+            for cmd in ("군령", "거래소", "내정보", "랭킹", "튜토리얼", "알수없는명령"):
+                t = self._webhook(cmd, uid)
+                for tok in (pw_a, pw_b, secret, u1["gunryeong_hash"], u1["gunryeong_salt"]):
+                    self.assertNotIn(tok, t, f"'{cmd}' 응답에 비밀 누설")
+        # 거래 알림에도 '옥새'·'imperial' 등 누설 없음
+        for p in samguk.player_values(db):
+            for n in p.get("trade_notices", []):
+                self.assertNotIn("옥새", n)
+                self.assertNotIn("imperial", n)
+
+    # ── 316: 웹 전체 흐름(폼) — 제안→수락/거절/취소 · 플래시 코드 매핑 · XSS 이스케이프 ──
+    def test_316_full_web_form_flow_flash_codes_and_xss_escape(self):
+        ca, cb, na, nb, csrf_a, csrf_b = self._login_ok()
+        # 제안 (u1 → u2, cond1 sell 10%) — 폼 전송 그대로
+        r = self._form_offer(ca, csrf_a, nb, "1", "sell", 10)
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("msg=offer_created", r.headers["Location"])
+        # PRG 후 플래시 메시지 표시
+        st, dash = self._dashboard(ca, "?msg=offer_created")
+        self.assertEqual(st, 200)
+        self.assertIn("거래 제안을 보냈습니다", dash)
+        self.assertIn("용린석 1개 ↔ 1,000만 골드", dash)
+        self.assertIn("900만 골드", dash, "할인 10% 미리보기 반영")
+        # 받는 쪽 대시보드 — 수락/거절 버튼 · 내가 줌/받음 표시
+        st_b, dash_b = self._dashboard(cb)
+        self.assertEqual(st_b, 200)
+        self.assertIn(na + "님의 제안", dash_b)
+        self.assertIn("내가 줌", dash_b)
+        self.assertIn("내가 받음", dash_b)
+        self.assertIn("900만 골드", dash_b)
+        oid = self._pending()[0]["id"]
+        self.assertIn('value="%s"' % oid, dash_b)
+        # 수락
+        r_acc = self._form_action(cb, csrf_b, "accept", oid)
+        self.assertEqual(r_acc.status_code, 302)
+        self.assertIn("msg=offer_accepted", r_acc.headers["Location"])
+        db = self._db()
+        self.assertEqual(db["u1"]["gold"], 109_000_000)
+        self.assertEqual(db["u2"]["gold"], 91_000_000)
+        self.assertEqual(db["u2"]["dragon_stone"], 11)
+        # 거절 흐름
+        self._form_offer(ca, csrf_a, nb, "2", "sell", 0)
+        oid2 = self._pending()[0]["id"]
+        r_rej = self._form_action(cb, csrf_b, "reject", oid2)
+        self.assertIn("msg=offer_rejected", r_rej.headers["Location"])
+        # 취소 흐름
+        self._form_offer(ca, csrf_a, nb, "3", "sell", 0)
+        oid3 = self._pending()[0]["id"]
+        r_can = self._form_action(ca, csrf_a, "cancel", oid3)
+        self.assertIn("msg=offer_canceled", r_can.headers["Location"])
+        # 최근 거래 내역: 정산된 3건(성립·거절·취소)이 대시보드에 표시 · 대기 0
+        st, dash2 = self._dashboard(ca)
+        self.assertIn("성립", dash2)
+        self.assertIn("거절", dash2)
+        self.assertIn("취소", dash2)
+        self.assertNotIn("받은 대기 제안", dash2.replace("받은 대기 제안이 없습니다", ""))
+        # 플래시: 알 수 없는/악성 msg 코드는 HTML에 반사되지 않는다
+        evil = "%3Cscript%3Ealert(1)%3C%2Fscript%3E"
+        st_e, dash_e = self._dashboard(ca, "?msg=" + evil)
+        self.assertEqual(st_e, 200)
+        self.assertNotIn("<script>alert(1)</script>", dash_e)
+        self.assertNotIn("alert(1)", dash_e)
+        # 상대 이름에 HTML이 들어가도 이스케이프 (Jinja autoescape)
+        self._set("u2", name="<img src=x onerror=alert(1)>")
+        st_x, dash_x = self._dashboard(ca)
+        self.assertEqual(st_x, 200)
+        self.assertNotIn("<img src=x onerror=alert(1)>", dash_x)
+        self.assertIn("&lt;img src=x onerror=alert(1)&gt;", dash_x)
+        # XSS 페이로드 이름이여도 새 제안은 정상 동작 (서버는 실제 이름으로 조회)
+        r_x = self._form_offer(ca, csrf_a, "<img src=x onerror=alert(1)>", "1", "sell", 0)
+        self.assertEqual(r_x.status_code, 302)
+        self.assertIn("msg=offer_created", r_x.headers["Location"])
+
+    # ── 317: trade_secret 지연 생성·재시작 세션 유지 · 실패 로그인은 미생성 · 정리/보관 한도 ──
+    def test_317_secret_lazily_created_persists_across_restart_and_prune(self):
+        na, nb = self._seed()
+        self.assertNotIn("trade_secret", self._db(), "로그인 전에는 trade_secret 미생성")
+        # 실패한 로그인은 trade_secret 을 만들지 않는다
+        self.assertEqual(self._login(self._client(), na, "wrong").status_code, 401)
+        self.assertNotIn("trade_secret", self._db())
+        # 성공 로그인 → trade_secret 생성 (64자 hex)
+        ca = self._client()
+        self.assertEqual(self._login(ca, na, "pw-aaaa").status_code, 302)
+        secret = self._db()["trade_secret"]
+        self.assertEqual(len(secret), 64)
+        int(secret, 16)  # hex
+        # '재시작' 시뮬레이션(캐시 초기화 후 파일에서 재로드) → 같은 비밀로 세션 유효
+        samguk.reset_storage_state()
+        st, body = self._dashboard(ca)
+        self.assertEqual(st, 200)
+        self.assertIn("새 거래 제안", body)
+        self.assertEqual(self._db()["trade_secret"], secret, "trade_secret 은 DB에 보존되어 재시작에도 유지")
+        # 정리(prune): 대기 전부 + 정산 최근 100건만 유지
+        def _fill(db):
+            db["trade_offers"] = (
+                [{"id": "pend-%d" % i, "status": "pending", "from_uid": "u1", "to_uid": "u2",
+                  "created_at": self.now, "expires_at": self.now + 9999, "settled_at": 0} for i in range(3)]
+                + [{"id": "done-%d" % i, "status": "canceled", "from_uid": "u1", "to_uid": "u2",
+                    "created_at": self.now - 100000 + i, "expires_at": self.now, "settled_at": self.now - 100000 + i}
+                   for i in range(120)]
+            )
+        self.edit_db(_fill)
+        with samguk.DB_LOCK:
+            d = samguk.load_db()
+            samguk._prune_trade_offers(d)
+            ids = [o["id"] for o in d["trade_offers"]]
+            self.assertEqual(len([i for i in ids if i.startswith("pend-")]), 3, "대기 제안은 전부 유지")
+            done = [o for o in d["trade_offers"] if o["status"] != "pending"]
+            self.assertEqual(len(done), 100, "정산 제안은 최근 100건만")
+            # 가장 오래된 20건(done-0..done-19)은 잘리고 최신(done-119)은 남는다
+            self.assertNotIn("done-0", ids)
+            self.assertIn("done-119", ids)
+        # 대시보드 최근 거래 내역은 최대 10건
+        self.edit_db(_fill)
+        st, dash = self._dashboard(ca)
+        self.assertEqual(st, 200)
+        self.assertEqual(dash.count('class="hist"'), 10, "최근 거래 내역은 최대 10건")
+        # /health trade_pending — 대기 제안 수(3)
+        h = self.client.get("/health").get_json()
+        self.assertEqual(h["trade_pending"], 3)
+        self.assertEqual(h["version"], "1.5.0")
+
 
 
 if __name__ == "__main__":
