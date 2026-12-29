@@ -54,7 +54,7 @@
      · '대장간' 제작(3종) — 철강화(현철 5개→0 G 강화, '철파방강화'는 파방 보호) / 파방제작(현철 8+용린석 2→파괴방지권 1장) / 숫돌(현철 4→다음 강화 1회 성공률 +3.0%p, 유지 확률에서 차감·파괴 확률 불변)
    - 기존 확률표(ENHANCE_TABLE)·판매가·보급·출석·의뢰·토벌·전쟁·영지 규칙은 일절 변경 없음. 숫돌 없으면 기존과 완전 동일.
 12. [v1.3.0 씬 아트워크·튜토리얼 개편 — 2026-12-27] 은우님 지시 "필요한 이미지 네가 다 생성해줘 그리고 네가 다 넣어줘" · "튜토리얼도 잘 수정해서 넣여줘".
-   - static/scenes/*.jpg 10장(800×400 JPEG) → /img/scene/<name>.jpg (SCENE_ASSETS 화이트리스트, max-age=86400, 그 외 404).
+   - static/scenes/*.jpg 15장(800×400 JPEG, v1.6.0 명장 공방 4장 포함) → /img/scene/<name>.jpg (SCENE_ASSETS 화이트리스트, max-age=86400, 그 외 404).
    - 각 명령 응답은 basicCard(씬 아트워크+짧은 설명 ≤200자) + 본문 simpleText(≤1,000자 × 최대 2개) = outputs ≤ 3. https 베이스 없으면 카드 없이 simpleText 폴백(2461 방지).
    - '튜토리얼'은 tutorial.jpg 카드 + [1/2]·[2/2] 말풍선 2개(각 950자 이내)로 전면 개편. 게임 규칙·확률·수치·세이브 스키마 변경 없음.
 13. [v1.3.1 주간 영지 초기화 — 2026-12-27] 은우님 선택 "🔄 영지 점령 + 주간 점수 둘 다 매주 월요일 00시 초기화 (다음 주 1/4부터)".
@@ -85,6 +85,12 @@
    - 신규 랜덤 이름은 가운뎃점 없이 '성+이름'만 사용. /거래소 로그인·카카오톡 '거래소'·'군령' 안내에 '가운뎃점 없이 이름만 입력 가능' 문구 추가.
    - static/scenes/trade.jpg(800×400) 히어로 배너 + static/trade/{gold,food,iron,dragon_stone,protect_ticket}.jpg(256×256) 아이콘 5종 → /img/scene/trade.jpg · /img/trade/<name>.jpg(화이트리스트, max-age=86400, 외 404).
    - /거래소 로그인·대시보드에 히어로 배너·잔고 아이콘·조건 카드·아이콘↔아이콘 제안 카드·할인 pill 적용. 카카오톡 '거래소'·'군령' 응답은 trade 씬 basicCard + simpleText.
+19. [v1.6.0 명장 공방 — 2026-12-29] 은우님 선택 "혼자 즐길 수도 있는 거" · "🔥 명장 공방" · "💬 카톡 명령어 (채팅 버튼으로 턴제 온도·타격 진행)".
+   - '공방'·'제작'·'공방 도감'·'제작 <1~8>'·'공방 풀무/조절/강타/정밀/식히기/포기'·담금질 '찬물/기름/소금물'만의 솔로 턴제 제작. 기존 대장간('대장간'·'철강화'·'파방제작'·'숫돌')과 완전 별개이며 '제작' 단독 입력은 이제 명장 공방 입구다.
+   - 장인 등급 Lv.1~Lv.6 명장(숙련 XP 80/200/380/600/900) · 도안 8종(7 현철 장궁·8 칠성 보검은 현철 1개 즉시 차감·환불 없음) · 품질 등급 하품/양품/상품/명품/전설.
+   - 납품 대금 = round((등급 기본×도안 배율)/1만)×1만, 하루 5,000만 G 한도(KST 자정 초기화) · 도감 최초 완성 +100만·첫 전설 +500만 G는 한도와 별도로 도안당 1회 · 숙련 XP(하품 10~전설 65, 현철 도안 +15).
+   - ~15% 화로 돌풍(+60℃/-45℃/품질 +4) · 턴마다 화로 냉각 -20~35℃ · 내구/턴 소진 시 품질 35 이하 강제 하품 · 기본 대금: 하품 500,000 / 양품 1,200,000 / 상품 2,000,000 / 명품 3,500,000 / 전설 6,000,000.
+   - 씬 아트워크 4종 추가(workshop · workshop_forge · workshop_quench · workshop_legend, 800×400 JPEG) → 씬 15종. 기존 12명 플레이어 자산·영지·거래·옥새 데이터 불변.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -94,6 +100,7 @@ from __future__ import annotations
 import base64
 import copy
 import datetime
+from decimal import Decimal, ROUND_HALF_UP
 import glob
 import hashlib
 import hmac
@@ -123,7 +130,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -141,6 +148,10 @@ SCENE_ASSETS = {
     "war": "war.jpg",
     "tutorial": "tutorial.jpg",
     "trade": "trade.jpg",
+    "workshop": "workshop.jpg",
+    "workshop_forge": "workshop_forge.jpg",
+    "workshop_quench": "workshop_quench.jpg",
+    "workshop_legend": "workshop_legend.jpg",
 }
 SCENE_CARDS = {
     "attendance": {
@@ -186,6 +197,22 @@ SCENE_CARDS = {
     "trade": {
         "title": "🏪 웹 거래소 — 삼국의 서막",
         "description": "달빛 아래 등불이 밝혀진 성시의 야시장 — 용린석·현철·군량·파괴방지권을 주군끼리 거래하십시오.",
+    },
+    "workshop": {
+        "title": "🔨 명장 공방 — 천하제일 대장공방",
+        "description": "노을 깃든 장인의 대장간 — 화로와 모루, 벽에 걸린 망치가 명품을 기다립니다. 턴제로 온도·조합을 맞춰 납품하십시오.",
+    },
+    "workshop_forge": {
+        "title": "🔥 명장 공방 — 불리는 검",
+        "description": "모루 위 백열한 검신을 망치로 두드립니다. 적정 온도에서 강타·정밀을 맞혀 품질을 높이십시오.",
+    },
+    "workshop_quench": {
+        "title": "💧 명장 공방 — 담금질",
+        "description": "붉게 달군 검을 담금통 위에 올렸습니다. 장인의 안내를 살펴 알맞은 담금질 재료를 고르십시오.",
+    },
+    "workshop_legend": {
+        "title": "✨ 명장 공방 — 명품 탄생",
+        "description": "붉은 비단 위에 빛나는 걸작 — 오늘의 납품이 도감에 새겨집니다.",
     },
 }
 RAID_TIER_SCENES = {"초급": "raid_easy", "중급": "raid_mid", "상급": "raid_hard"}
@@ -476,6 +503,66 @@ IRON_TICKET_COST = 8              # 파방제작 — 현철 8개 + 용린석 2�
 TICKET_DRAGON_STONE_COST = 2
 WHETSTONE_IRON_COST = 4           # 숫돌 — 현철 4개 → 다음 강화 1회 성공률 +3.0%p
 WHETSTONE_BONUS = 3.0
+
+# [v1.6.0] 명장 공방 — 솔로 턴제 제작 미니게임 (대장간과 완전 별개 · 장인 등급·도감·일일 납품 한도)
+WORKSHOP_DAILY_GOLD_CAP = 50_000_000        # 하루 납품 수익 상한 (5,000만 G · KST 자정 초기화)
+WORKSHOP_LEVEL_MIN_XP = (0, 80, 200, 380, 600, 900)  # Lv.1~Lv.6(명장) 최소 숙련 XP
+WORKSHOP_MAX_LEVEL = len(WORKSHOP_LEVEL_MIN_XP)
+WORKSHOP_FIRST_CRAFT_BONUS = 1_000_000      # 도감 최초 완성 보너스 (일일 한도와 별도 · 도안당 1회)
+WORKSHOP_FIRST_LEGEND_BONUS = 5_000_000     # 도감 첫 전설 보너스 (일일 한도와 별도 · 도안당 1회)
+WORKSHOP_IRON_XP_BONUS = 15                 # 현철 도안 완성 시 추가 XP
+WORKSHOP_HAHPUM_QUALITY_CAP = 35            # 내구/턴 소진 강제 하품 품질 상한
+WORKSHOP_GUST_RATE = 0.15                   # ~15% 화로 돌풍 이벤트
+WORKSHOP_START_TEMP = 600
+WORKSHOP_TEMP_MIN = 400
+WORKSHOP_TEMP_MAX = 1150
+WORKSHOP_QUENCH_CHOICES = ("찬물", "기름", "소금물")
+# 품질 구간 → (등급, 품질 상한, 기본 대금, 기본 숙련 XP)
+WORKSHOP_GRADES = (
+    ("하품", 39, 500_000, 10),
+    ("양품", 59, 1_200_000, 20),
+    ("상품", 79, 2_000_000, 30),
+    ("명품", 94, 3_500_000, 45),
+    ("전설", 100, 6_000_000, 65),
+)
+WORKSHOP_GRADE_ICONS = {"하품": "🪨", "양품": "🔹", "상품": "🔸", "명품": "💎", "전설": "🌟"}
+# 도안 8종 — 은우님 확정 수치. hint 는 정답 라벨 없이 재료를 연상시키는 장인의 안내(찬물/기름/소금물)
+WORKSHOP_BLUEPRINTS = [
+    {"id": 1, "name": "청동 단도", "req_level": 1, "cost_iron": 0, "temp_min": 680, "temp_max": 760,
+     "target_progress": 100, "quench": "찬물", "max_turns": 12, "mult": 1.0, "legend_bonus": 0,
+     "hint": "우물에서 막 길어 올린 얼음처럼 찬 샘물이 푸른 김을 내뿜습니다."},
+    {"id": 2, "name": "철제 창끝", "req_level": 1, "cost_iron": 0, "temp_min": 720, "temp_max": 800,
+     "target_progress": 105, "quench": "기름", "max_turns": 12, "mult": 1.0, "legend_bonus": 0,
+     "hint": "참기름을 가득 채운 나무 통이 매끄러운 윤기를 흘립니다."},
+    {"id": 3, "name": "철갑 투구", "req_level": 2, "cost_iron": 0, "temp_min": 750, "temp_max": 820,
+     "target_progress": 115, "quench": "소금물", "max_turns": 13, "mult": 1.15, "legend_bonus": 0,
+     "hint": "굵은 천일염을 녹여 만든 간수가 든 큰 독이 소금 결정으로 반짝입니다."},
+    {"id": 4, "name": "백은 방패", "req_level": 3, "cost_iron": 0, "temp_min": 780, "temp_max": 850,
+     "target_progress": 125, "quench": "찬물", "max_turns": 13, "mult": 1.25, "legend_bonus": 0,
+     "hint": "깊은 산골 우물에서 길어 올린 차가운 물동이가 서늘한 기운을 풍깁니다."},
+    {"id": 5, "name": "쌍룡 장검", "req_level": 4, "cost_iron": 0, "temp_min": 820, "temp_max": 880,
+     "target_progress": 135, "quench": "기름", "max_turns": 14, "mult": 1.40, "legend_bonus": 0,
+     "hint": "아마씨 기름을 데워 둔 항아리에서 고소한 기름 내음이 번집니다."},
+    {"id": 6, "name": "청동 보정", "req_level": 5, "cost_iron": 0, "temp_min": 840, "temp_max": 900,
+     "target_progress": 140, "quench": "소금물", "max_turns": 14, "mult": 1.55, "legend_bonus": 0,
+     "hint": "소금을 가득 녹인 짠 독이 표면에 하얀 소금막을 띄웁니다."},
+    {"id": 7, "name": "현철 장궁", "req_level": 1, "cost_iron": 1, "temp_min": 860, "temp_max": 920,
+     "target_progress": 145, "quench": "기름", "max_turns": 14, "mult": 1.80, "legend_bonus": 8,
+     "hint": "들기름을 붓고 불에 데워 둔 기름 항아리가 윤기 있게 번쩍입니다."},
+    {"id": 8, "name": "칠성 보검", "req_level": 3, "cost_iron": 1, "temp_min": 900, "temp_max": 950,
+     "target_progress": 155, "quench": "찬물", "max_turns": 15, "mult": 2.10, "legend_bonus": 10,
+     "hint": "한겨울 얼음을 띄운 냉수가 담긴 통이 하얗게 김이 서립니다."},
+]
+WORKSHOP_BLUEPRINT_MAP = {bp["id"]: bp for bp in WORKSHOP_BLUEPRINTS}
+WORKSHOP_ACTION_ALIASES = {
+    "풀무": "풀무",
+    "조절": "조절", "불조절": "조절",
+    "강타": "강타",
+    "정밀": "정밀", "정밀타": "정밀",
+    "식히기": "식히기",
+}
+WORKSHOP_BARE_FORGE = {"풀무", "불조절", "강타", "정밀타", "정밀", "식히기"}
+WORKSHOP_BARE_QUENCH = {"찬물", "기름", "소금물"}
 
 # [v1.4.0] 전국옥새(傳國玉璽) 이스터에그 쟁탈전 — 비밀 글로벌 상태(db["imperial_seal"])
 IMPERIAL_SEAL_KEY = "imperial_seal"
@@ -1149,6 +1236,14 @@ def new_player(name: str, now: int) -> dict:
         "gunryeong_hash": "",
         "gunryeong_salt": "",
         "trade_notices": [],
+        # v1.6.0 명장 공방 — 장인 숙련·도감·일일 납품 한도·진행 중 세션
+        "craft_xp": 0,
+        "craft_date": "",
+        "craft_gold_today": 0,
+        "craft_count": 0,
+        "craft_legend_count": 0,
+        "craft_codex": {},
+        "workshop_session": None,
     }
 
 
@@ -1277,6 +1372,17 @@ def normalize_player(p: dict, now: int) -> dict:
         p["gunryeong_salt"] = ""
     if not isinstance(p.get("trade_notices"), list):
         p["trade_notices"] = []
+    # ── v1.6.0 명장 공방 — 기본값만 채움(기존 필드·다른 유저 자산 절대 불변) ──
+    p["craft_xp"] = max(0, _safe_int(p.get("craft_xp", 0), 0))
+    if not isinstance(p.get("craft_date"), str):
+        p["craft_date"] = ""
+    p["craft_gold_today"] = max(0, _safe_int(p.get("craft_gold_today", 0), 0))
+    p["craft_count"] = max(0, _safe_int(p.get("craft_count", 0), 0))
+    p["craft_legend_count"] = max(0, _safe_int(p.get("craft_legend_count", 0), 0))
+    if not isinstance(p.get("craft_codex"), dict):
+        p["craft_codex"] = {}
+    if not isinstance(p.get("workshop_session"), dict):
+        p["workshop_session"] = None
     for obsolete in ("sword_index", "mission_count", "last_supply", "last_war", "last_pillage"):
         p.pop(obsolete, None)
     return p
@@ -2917,6 +3023,651 @@ def health():
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# 7-B. [v1.6.0] 명장 공방 — 솔로 턴제 제작 미니게임 (카톡 버튼 턴제)
+#   은우님 선택: "돈버는 콘텐츠 하나만 더 … 좀 시간 길게 보낼 수 있게" → "다른 거 혼자 즐길 수도 있는 거"
+#   → "🔥 명장 공방 (직접 온도·조합 맞춰 명품 만들어 납품)" → "💬 카톡 명령어 (채팅 버튼으로 턴제 온도·타격 진행)"
+#   · 기존 대장간(철강화·파방제작·숫돌)과 완전 별개 — 대장간은 '대장간', 이 공방은 '공방'/'제작'.
+#   · 대장간·거래소·군령·영지쟁탈·전쟁·약탈·의뢰·토벌·비밀 명령과 절대 충돌하지 않는다.
+# ──────────────────────────────────────────────────────────────────────────────
+def craft_level_from_xp(xp) -> int:
+    """숙련 XP → 장인 등급 (1~6). Lv.1 0 / Lv.2 80 / Lv.3 200 / Lv.4 380 / Lv.5 600 / Lv.6 명장 900."""
+    xp = max(0, _safe_int(xp, 0))
+    lv = 1
+    for i, need in enumerate(WORKSHOP_LEVEL_MIN_XP, start=1):
+        if xp >= need:
+            lv = i
+    return lv
+
+
+def _workshop_level_text(xp) -> str:
+    xp = max(0, _safe_int(xp, 0))
+    lv = craft_level_from_xp(xp)
+    if lv >= WORKSHOP_MAX_LEVEL:
+        return f"Lv.{lv} 명장 ({xp:,} XP · 최고 경지)"
+    return f"Lv.{lv} ({xp:,}/{WORKSHOP_LEVEL_MIN_XP[lv]:,} XP)"
+
+
+def _ws_mult_label(mult) -> str:
+    s = f"{float(mult):.2f}".rstrip("0")
+    if s.endswith("."):
+        s += "0"
+    return s
+
+
+def workshop_delivery_gold(base: int, mult) -> int:
+    """등급 기본 대금 × 도안 배율 → 만 원 단위 반올림 (부동소수 오차 없는 Decimal 반올림)."""
+    raw = Decimal(int(base)) * Decimal(str(mult))
+    man = (raw / Decimal(10_000)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return int(man) * 10_000
+
+
+def workshop_grade_for_quality(quality) -> tuple:
+    """품질(0~100) → (등급, 기본 대금, 기본 XP). 0~39 하품 / 40~59 양품 / 60~79 상품 / 80~94 명품 / 95~100 전설."""
+    q = max(0, min(100, _safe_int(quality, 0)))
+    for name, hi, base, xp in WORKSHOP_GRADES:
+        if q <= hi:
+            return name, base, xp
+    name, _hi, base, xp = WORKSHOP_GRADES[-1]
+    return name, base, xp
+
+
+def workshop_daily_gold(player: dict, now: int) -> tuple:
+    """(오늘 이미 받은 납품 수익, 남은 일일 한도) — KST 날짜가 바뀌면 자동 초기화."""
+    used = max(0, _safe_int(player.get("craft_gold_today", 0), 0))
+    if player.get("craft_date") != today_kst(now):
+        return 0, WORKSHOP_DAILY_GOLD_CAP
+    used = min(used, WORKSHOP_DAILY_GOLD_CAP)
+    return used, WORKSHOP_DAILY_GOLD_CAP - used
+
+
+def _ws_bp_by_id(bp_id):
+    try:
+        return WORKSHOP_BLUEPRINT_MAP.get(int(bp_id))
+    except Exception:
+        return None
+
+
+def _ws_find_bp(arg: str):
+    """숫자(1~8) 또는 도안 이름(공백 무시: '청동 단도' = '청동단도')으로 도안 찾기."""
+    a = "".join(str(arg or "").split())
+    if not a:
+        return None
+    if a.isdigit():
+        return _ws_bp_by_id(int(a))
+    for bp in WORKSHOP_BLUEPRINTS:
+        if "".join(bp["name"].split()) == a:
+            return bp
+    return None
+
+
+def _ws_bar(value, maximum, width: int = 10) -> str:
+    if not maximum or maximum <= 0:
+        frac = 0.0
+    else:
+        frac = max(0.0, min(1.0, float(value) / float(maximum)))
+    filled = max(0, min(width, int(round(frac * width))))
+    return "█" * filled + "░" * (width - filled)
+
+
+def _ws_temp_bar(temp) -> str:
+    frac = (float(temp) - WORKSHOP_TEMP_MIN) / float(WORKSHOP_TEMP_MAX - WORKSHOP_TEMP_MIN)
+    filled = max(0, min(10, int(round(max(0.0, min(1.0, frac)) * 10))))
+    return "█" * filled + "░" * (10 - filled)
+
+
+def _workshop_clamp_temp(t) -> int:
+    return max(WORKSHOP_TEMP_MIN, min(WORKSHOP_TEMP_MAX, int(t)))
+
+
+def _ws_roll(lo: int, hi: int) -> int:
+    """_rng() 기반 정수 굴림 — 테스트에서 rng(v)로 완전히 결정적으로 고정할 수 있다."""
+    lo, hi = int(lo), int(hi)
+    if hi <= lo:
+        return lo
+    return max(lo, min(hi, lo + int(_rng() * (hi - lo + 1))))
+
+
+def _ws_forge_qrs() -> list:
+    return [qr("공방 풀무"), qr("공방 조절"), qr("공방 강타"), qr("공방 정밀"), qr("공방 식히기"), qr("공방 포기")]
+
+
+def _ws_menu_qrs(player: dict) -> list:
+    """열린 도안의 '제작 N' 바로가기 + '공방 도감'(+ 여유 있으면 '내정보') — 최대 10개."""
+    lv = craft_level_from_xp(player.get("craft_xp", 0))
+    out = [qr(f"제작 {bp['id']}") for bp in WORKSHOP_BLUEPRINTS if bp["req_level"] <= lv]
+    out.append(qr("공방 도감"))
+    if len(out) < 10:
+        out.append(qr("내정보"))
+    return out[:10]
+
+
+def _workshop_session_view(player: dict):
+    """진행 중 세션을 안전하게 정규화해 (session, bp) 반환. 없거나 손상이면 (None, None)."""
+    s = player.get("workshop_session")
+    if not isinstance(s, dict):
+        if s is not None:
+            player["workshop_session"] = None
+        return None, None
+    bp = _ws_bp_by_id(s.get("bp_id"))
+    if bp is None:
+        player["workshop_session"] = None
+        return None, None
+    s["bp_id"] = bp["id"]
+    s["temp"] = _workshop_clamp_temp(_safe_int(s.get("temp", WORKSHOP_START_TEMP), WORKSHOP_START_TEMP))
+    s["progress"] = max(0, min(bp["target_progress"], _safe_int(s.get("progress", 0), 0)))
+    s["durability"] = max(0, min(100, _safe_int(s.get("durability", 100), 100)))
+    s["turns_left"] = max(0, min(bp["max_turns"], _safe_int(s.get("turns_left", bp["max_turns"]), bp["max_turns"])))
+    s["quality"] = max(0, min(100, _safe_int(s.get("quality", 30), 30)))
+    s["combo"] = max(0, _safe_int(s.get("combo", 0), 0))
+    if s.get("phase") not in ("forge", "quench"):
+        s["phase"] = "forge"
+    if not isinstance(s.get("last_event"), str):
+        s["last_event"] = ""
+    return s, bp
+
+
+def _cmd_workshop_entry(player, now, note: str = ""):
+    """명장 공방 입구(대기) — workshop.jpg 카드 + 장인 등급·XP·오늘 수익/한도·도감 수·도안 8종."""
+    lv = craft_level_from_xp(player.get("craft_xp", 0))
+    xp = max(0, _safe_int(player.get("craft_xp", 0), 0))
+    used, _remain = workshop_daily_gold(player, now)
+    codex = player.get("craft_codex") if isinstance(player.get("craft_codex"), dict) else {}
+    registered = sum(
+        1 for bp in WORKSHOP_BLUEPRINTS
+        if isinstance(codex.get(str(bp["id"])), dict)
+        and _safe_int(codex[str(bp["id"])].get("count", 0), 0) > 0
+    )
+    iron = max(0, _safe_int(player.get("iron", 0), 0))
+    lines = ["🔨 [명장 공방 — 천하제일 대장공방]"]
+    if note:
+        lines.append(f"• {note}")
+    lines.append(f"• 장인 등급: {_workshop_level_text(xp)} · 보유 현철 {iron:,}개")
+    lines.append(f"• 오늘 납품 수익: {fmt_gold(used)} / 5,000만 G · 도감 {registered}/{len(WORKSHOP_BLUEPRINTS)}")
+    for bp in WORKSHOP_BLUEPRINTS:
+        lock = "" if lv >= bp["req_level"] else f" 🔒Lv.{bp['req_level']} 필요"
+        cost = f" · 현철 {bp['cost_iron']}개" if bp["cost_iron"] > 0 else ""
+        bonus = f" · 전설 보너스 +{bp['legend_bonus']}" if bp["legend_bonus"] > 0 else ""
+        lines.append(
+            f"{bp['id']}) {bp['name']}{lock} · Lv.{bp['req_level']} · {bp['temp_min']}~{bp['temp_max']}℃ · "
+            f"{bp['max_turns']}턴 · ×{_ws_mult_label(bp['mult'])}{cost}{bonus}"
+        )
+    lines.append("• 턴마다 화로가 식습니다(-20~35℃). 적정 온도에서 '강타'·'정밀'로 진척을 올리고, 검신이 완성되면 담금질 재료를 고르십시오.")
+    lines.append("• 명령: '제작 1'~'제작 8' 또는 '제작 청동 단도' · '공방 도감' (※ 현철 강화·파방제작은 '대장간')")
+    return kakao_text("\n".join(lines), _ws_menu_qrs(player), scene="workshop")
+
+
+def _cmd_workshop_codex(player, now):
+    """공방 도감 — 도안 8종의 최고 품질·등급·제작 횟수·최초/전설 보너스 수령 여부."""
+    lv = craft_level_from_xp(player.get("craft_xp", 0))
+    codex = player.get("craft_codex") if isinstance(player.get("craft_codex"), dict) else {}
+    registered = 0
+    lines = ["📖 [명장 공방 도감 — 도안별 최고 기록]"]
+    for bp in WORKSHOP_BLUEPRINTS:
+        e = codex.get(str(bp["id"]))
+        if isinstance(e, dict) and _safe_int(e.get("count", 0), 0) > 0:
+            registered += 1
+            marks = f"첫완성{'✓' if e.get('first_rewarded') else '-'} · 전설{'✓' if e.get('legend_rewarded') else '-'}"
+            lines.append(
+                f"{bp['id']}) {bp['name']} — 최고 품질 {_safe_int(e.get('best_q', 0), 0)} ({e.get('best_grade', '—')}) · "
+                f"제작 {_safe_int(e.get('count', 0), 0)}회 · {marks}"
+            )
+        else:
+            lock = f" 🔒Lv.{bp['req_level']}" if lv < bp["req_level"] else ""
+            cost = f" · 현철 {bp['cost_iron']}개" if bp["cost_iron"] > 0 else ""
+            lines.append(
+                f"{bp['id']}) {bp['name']}{lock} — 미등록 · Lv.{bp['req_level']} · {bp['temp_min']}~{bp['temp_max']}℃ · "
+                f"×{_ws_mult_label(bp['mult'])}{cost}"
+            )
+    lines.append(
+        f"• 등록 도안 {registered}/{len(WORKSHOP_BLUEPRINTS)} · 제작 {int(player.get('craft_count', 0) or 0)}회 · "
+        f"전설 {int(player.get('craft_legend_count', 0) or 0)}회"
+    )
+    lines.append(
+        f"• 도감 보너스(일일 5,000만 G 한도와 별도 · 도안당 1회): 최초 완성 +{fmt_gold(WORKSHOP_FIRST_CRAFT_BONUS)} · "
+        f"첫 전설 +{fmt_gold(WORKSHOP_FIRST_LEGEND_BONUS)}"
+    )
+    return kakao_text(
+        "\n".join(lines),
+        [qr("공방"), qr(f"제작 {WORKSHOP_BLUEPRINTS[0]['id']}"), qr("공방 도감"), qr("내정보")],
+        scene="workshop",
+    )
+
+
+def _cmd_workshop_forge_status(player, now, header: str = "", note: str = ""):
+    """불리는 중(forge) 상태 — 온도·진척·내구 게이지와 행동 버튼."""
+    s, bp = _workshop_session_view(player)
+    if s is None:
+        return _cmd_workshop_entry(player, now, note=note)
+    if s["phase"] == "quench":
+        return _cmd_workshop_quench_prompt(player, now, header=header, note=note)
+    lines = [f"🔥 [명장 공방 — {bp['name']} · 불리는 중]"]
+    if header:
+        lines.append(header)
+    if note:
+        lines.append(f"• {note}")
+    ev = s.get("last_event") or ""
+    if ev:
+        lines.append(f"⚡ {ev}")
+    lines.append(f"🔥 온도 [{_ws_temp_bar(s['temp'])}] {s['temp']}℃ · 적정 {bp['temp_min']}~{bp['temp_max']}℃")
+    lines.append(f"⚒️ 진척 [{_ws_bar(s['progress'], bp['target_progress'])}] {s['progress']}/{bp['target_progress']}")
+    lines.append(f"🛡️ 내구 [{_ws_bar(s['durability'], 100)}] {s['durability']}/100")
+    lines.append(f"💎 품질 {s['quality']}/100 · 🔥 콤보 {s['combo']} · ⏳ 남은 턴 {s['turns_left']}/{bp['max_turns']}")
+    lines.append("• 적정 온도에서 '공방 강타'·'공방 정밀'이 콤보와 품질을 올립니다.")
+    return kakao_text("\n".join(lines), _ws_forge_qrs(), scene="workshop_forge")
+
+
+def _cmd_workshop_quench_prompt(player, now, header: str = "", note: str = ""):
+    """담금질(quench) 단계 — 장인의 안내(힌트)와 찬물·기름·소금물 선택 버튼."""
+    s, bp = _workshop_session_view(player)
+    if s is None:
+        return _cmd_workshop_entry(player, now, note=note)
+    lines = [f"💧 [명장 공방 — {bp['name']} · 담금질]"]
+    if header:
+        lines.append(header)
+    lines.append("검신이 완성되었습니다! 붉게 달군 검을 담금통에 담그십시오.")
+    if note:
+        lines.append(f"• {note}")
+    lines.append(f"💎 품질 {s['quality']}/100 · 🛡️ 내구 {s['durability']}/100 · ⏳ 남은 턴 {s['turns_left']}/{bp['max_turns']}")
+    lines.append(f"🧪 장인의 안내: {bp['hint']}")
+    lines.append("담금질 재료를 고르십시오 — 찬물 · 기름 · 소금물")
+    return kakao_text(
+        "\n".join(lines),
+        [qr("찬물"), qr("기름"), qr("소금물"), qr("공방 포기")],
+        scene="workshop_quench",
+    )
+
+
+def _cmd_workshop_status(player, now, note: str = ""):
+    """'공방'/'제작' — 진행 중이면 현재 단계 상태, 아니면 입구."""
+    s, _bp = _workshop_session_view(player)
+    if s is None:
+        return _cmd_workshop_entry(player, now, note=note)
+    if s["phase"] == "quench":
+        return _cmd_workshop_quench_prompt(player, now, note=note)
+    return _cmd_workshop_forge_status(player, now, note=note)
+
+
+def _workshop_gust(s: dict) -> str:
+    """~15% 화로 돌풍 — +60℃ 불길 / -45℃ 찬 바람 / 품질 +4 곱은 불꽃."""
+    if _rng() >= WORKSHOP_GUST_RATE:
+        return ""
+    kind = int(_rng() * 3)
+    if kind <= 0:
+        before = s["temp"]
+        s["temp"] = _workshop_clamp_temp(before + 60)
+        return f"화로 돌풍! 불길이 치솟아 온도 {s['temp'] - before:+d}℃ → {s['temp']}℃"
+    if kind == 1:
+        before = s["temp"]
+        s["temp"] = _workshop_clamp_temp(before - 45)
+        return f"찬 바람! 화로로 바람이 새어 온도 {s['temp'] - before:+d}℃ → {s['temp']}℃"
+    before = s["quality"]
+    s["quality"] = min(100, before + 4)
+    return f"곱은 불꽃! 쇠결이 고와져 품질 {s['quality'] - before:+d}"
+
+
+def _cmd_workshop_forge_action(player, action: str, now):
+    """풀무·조절·강타·정밀·식히기 — 1턴 소모. 시작 시 화로 냉각(-20~35℃) → 행동 → 결과 판정."""
+    s, bp = _workshop_session_view(player)
+    if s is None:
+        return _cmd_workshop_entry(player, now)
+    if s["phase"] != "forge":
+        return _cmd_workshop_quench_prompt(
+            player, now,
+            note="검신이 완성되었습니다 — 담금질 재료(찬물·기름·소금물)를 고르십시오.",
+        )
+    if s["turns_left"] <= 0:
+        return _workshop_finish(
+            player, bp, s["quality"], now,
+            reason="⏳ 남은 턴이 모두 지나 검을 완성하지 못했습니다 — 하품으로 마감합니다.",
+            forced_hahpum=True,
+        )
+
+    temp = s["temp"]
+    progress = s["progress"]
+    durability = s["durability"]
+    quality = s["quality"]
+    combo = s["combo"]
+    turns_left = s["turns_left"] - 1
+
+    cool = _ws_roll(20, 35)
+    temp = _workshop_clamp_temp(temp - cool)
+    in_window = bp["temp_min"] <= temp <= bp["temp_max"]
+    cool_txt = f"화로 냉각 -{cool}℃"
+    s["last_event"] = ""
+
+    if action == "풀무":
+        gain = _ws_roll(130, 160)
+        before = temp
+        temp = _workshop_clamp_temp(temp + gain)
+        result = f"🔥 풀무질! 온도 +{temp - before}℃ ({cool_txt}) → {temp}℃"
+    elif action == "조절":
+        mid = (bp["temp_min"] + bp["temp_max"]) // 2
+        bonus = 0
+        if in_window:
+            bonus = 2
+            quality = min(100, quality + bonus)
+        before = temp
+        if temp < mid:
+            step = _ws_roll(55, 75)
+            temp = min(mid, temp + step)
+        elif temp > mid:
+            step = _ws_roll(65, 85)
+            temp = max(mid, temp - step)
+        temp = _workshop_clamp_temp(temp)
+        delta = temp - before
+        result = f"🎯 불 조절! 온도 {delta:+d}℃ ({cool_txt}) → {temp}℃"
+        if bonus:
+            result += " · 품질 +2 (이미 적정 온도)"
+    elif action == "강타":
+        gain_p = _ws_roll(30, 42)
+        progress = min(bp["target_progress"], progress + gain_p)
+        if in_window:
+            qb = 10 + min(10, combo * 2)
+            durability = max(0, durability - 16)
+            quality = min(100, quality + qb)
+            combo += 1
+            result = f"🔨 강타! ✅ 적정 온도! 진척 +{gain_p} · 내구 -16 · 품질 +{qb} (콤보 {combo})"
+        else:
+            durability = max(0, durability - 26)
+            quality = max(0, quality - 6)
+            combo = 0
+            result = f"🔨 강타! ❌ 온도 이탈! 진척 +{gain_p} · 내구 -26 · 품질 -6 · 콤보 초기화"
+    elif action == "정밀":
+        gain_p = _ws_roll(18, 26)
+        progress = min(bp["target_progress"], progress + gain_p)
+        if in_window:
+            qb = 14 + min(10, combo * 2)
+            durability = max(0, durability - 8)
+            quality = min(100, quality + qb)
+            combo += 1
+            result = f"⚔️ 정밀타! ✅ 적정 온도! 진척 +{gain_p} · 내구 -8 · 품질 +{qb} (콤보 {combo})"
+        else:
+            durability = max(0, durability - 14)
+            quality = max(0, quality - 3)
+            combo = 0
+            result = f"⚔️ 정밀타! ❌ 온도 이탈! 진척 +{gain_p} · 내구 -14 · 품질 -3 · 콤보 초기화"
+    else:  # 식히기
+        drop = _ws_roll(110, 140)
+        before = temp
+        temp = _workshop_clamp_temp(temp - drop)
+        dur_before = durability
+        durability = min(100, durability + 8)
+        result = f"💧 식히기! 온도 -{before - temp}℃ ({cool_txt}) → {temp}℃ · 내구 +{durability - dur_before}"
+
+    s.update({
+        "temp": temp, "progress": progress, "durability": durability,
+        "quality": quality, "combo": combo, "turns_left": turns_left,
+    })
+
+    if progress >= bp["target_progress"] and durability > 0:
+        s["phase"] = "quench"
+        return _cmd_workshop_quench_prompt(player, now, header=result)
+    if durability <= 0:
+        return _workshop_finish(
+            player, bp, quality, now,
+            reason=f"🛡️ 내구도가 0이 되어 검이 부러졌습니다 — 하품으로 마감합니다.\n{result}",
+            forced_hahpum=True,
+        )
+    if turns_left <= 0 and progress < bp["target_progress"]:
+        return _workshop_finish(
+            player, bp, quality, now,
+            reason=f"⏳ 남은 턴이 모두 지나 검을 완성하지 못했습니다 — 하품으로 마감합니다.\n{result}",
+            forced_hahpum=True,
+        )
+
+    gust = _workshop_gust(s)
+    if gust:
+        s["last_event"] = gust
+    return _cmd_workshop_forge_status(player, now, header=result)
+
+
+def _cmd_workshop_quench(player, choice: str, now):
+    """담금질 선택 — 도안 재료와 같으면 품질 +15(완벽한 담금질!), 다르면 -10(미세 균열)."""
+    s, bp = _workshop_session_view(player)
+    if s is None:
+        return _cmd_workshop_entry(player, now)
+    if s["phase"] != "quench":
+        return _cmd_workshop_forge_status(
+            player, now,
+            header="☝️ 아직 검을 불리는 중입니다 — 담금질 재료(찬물·기름·소금물)는 검신이 완성된 뒤에 고릅니다.",
+        )
+    quality = s["quality"]
+    if choice == bp["quench"]:
+        quality = min(100, quality + 15)
+        reason = f"💧 담금질: {choice} — 완벽한 담금질! 품질 +15"
+    else:
+        quality = max(0, quality - 10)
+        reason = f"💥 담금질: {choice} — 미세 균열이 생겼습니다! 품질 -10"
+    return _workshop_finish(player, bp, quality, now, reason=reason)
+
+
+def _workshop_finish(player, bp, quality, now, reason: str = "", forced_hahpum: bool = False):
+    """납품 마감 — 등급 판정 · 일일 한도(5,000만 G) · 도감 최초/전설 보너스 · XP · 레벨업 · 세션 종료."""
+    quality = max(0, min(100, _safe_int(quality, 0)))
+    if forced_hahpum:
+        quality = min(quality, WORKSHOP_HAHPUM_QUALITY_CAP)
+    grade, base, xp_base = workshop_grade_for_quality(quality)
+
+    raw_gold = workshop_delivery_gold(base, bp["mult"])
+    today = today_kst(now)
+    if player.get("craft_date") != today:
+        player["craft_date"] = today
+        player["craft_gold_today"] = 0
+    used_before = max(0, _safe_int(player.get("craft_gold_today", 0), 0))
+    remaining = max(0, WORKSHOP_DAILY_GOLD_CAP - used_before)
+    paid = min(raw_gold, remaining)
+    capped = paid < raw_gold
+    player["craft_gold_today"] = used_before + paid
+
+    codex = player.get("craft_codex")
+    if not isinstance(codex, dict):
+        codex = {}
+        player["craft_codex"] = codex
+    key = str(bp["id"])
+    entry = codex.get(key)
+    if not isinstance(entry, dict):
+        entry = {}
+    first_bonus = 0
+    if not entry.get("first_rewarded"):
+        first_bonus = WORKSHOP_FIRST_CRAFT_BONUS
+        entry["first_rewarded"] = True
+    legend_bonus_gold = 0
+    if grade == "전설" and not entry.get("legend_rewarded"):
+        legend_bonus_gold = WORKSHOP_FIRST_LEGEND_BONUS
+        entry["legend_rewarded"] = True
+    entry["legend_rewarded"] = bool(entry.get("legend_rewarded", False))
+    prev_best = _safe_int(entry.get("best_q", -1), -1)
+    entry["count"] = max(0, _safe_int(entry.get("count", 0), 0)) + 1
+    if quality > prev_best:
+        entry["best_q"] = quality
+        entry["best_grade"] = grade
+    if "best_q" not in entry:
+        entry["best_q"] = quality
+    if "best_grade" not in entry:
+        entry["best_grade"] = grade
+    codex[key] = entry
+
+    xp_gain = xp_base + (WORKSHOP_IRON_XP_BONUS if bp.get("cost_iron", 0) > 0 else 0)
+    old_xp = max(0, _safe_int(player.get("craft_xp", 0), 0))
+    old_lv = craft_level_from_xp(old_xp)
+    new_xp = old_xp + xp_gain
+    player["craft_xp"] = new_xp
+    new_lv = craft_level_from_xp(new_xp)
+    player["craft_count"] = max(0, _safe_int(player.get("craft_count", 0), 0)) + 1
+    if grade == "전설":
+        player["craft_legend_count"] = max(0, _safe_int(player.get("craft_legend_count", 0), 0)) + 1
+
+    bonus_total = first_bonus + legend_bonus_gold
+    player["gold"] = max(0, _safe_int(player.get("gold", 0), 0)) + paid + bonus_total
+    player["workshop_session"] = None
+
+    scene = "workshop_legend" if grade in ("명품", "전설") else "workshop"
+    icon = WORKSHOP_GRADE_ICONS.get(grade, "🔹")
+    lines = [f"{icon} [명장 공방 — {grade}! {bp['name']}]"]
+    if reason:
+        for ln in str(reason).split("\n"):
+            if ln.strip():
+                lines.append(ln)
+    lines.append(f"💎 최종 품질 {quality}/100 ({grade})")
+    if paid > 0:
+        gold_line = f"• 💰 납품 대금: +{fmt_gold(paid)} (기본 {fmt_gold(raw_gold)} · 도안 배율 ×{_ws_mult_label(bp['mult'])})"
+    else:
+        gold_line = f"• 💰 납품 대금: 0 G (오늘 한도 5,000만 G 소진 — 기본 {fmt_gold(raw_gold)}은 한도 초과)"
+    if capped:
+        gold_line += " · ⚠️ 일일 한도 5,000만 G 적용"
+    lines.append(gold_line)
+    if first_bonus:
+        lines.append(f"• 🎁 도감 최초 완성 보너스: +{fmt_gold(first_bonus)} (한도와 별도)")
+    if legend_bonus_gold:
+        lines.append(f"• 🌟 첫 전설 달성 보너스: +{fmt_gold(legend_bonus_gold)} (한도와 별도)")
+    lines.append(f"• 📖 도감: {bp['name']} 최고 품질 {entry['best_q']} ({entry['best_grade']}) · 제작 {entry['count']}회")
+    lines.append(f"• ✨ 숙련 XP +{xp_gain} → {_workshop_level_text(new_xp)}")
+    if new_lv > old_lv:
+        up = f"• 🎉 장인 등급 상승! Lv.{old_lv} → Lv.{new_lv}"
+        if new_lv >= WORKSHOP_MAX_LEVEL:
+            up += " — 명장의 경지에 올랐습니다!"
+        lines.append(up)
+    lines.append(f"• 오늘 납품 수익: {fmt_gold(min(player['craft_gold_today'], WORKSHOP_DAILY_GOLD_CAP))} / 5,000만 G")
+    return kakao_text(
+        "\n".join(lines),
+        [qr(f"제작 {bp['id']}"), qr("공방"), qr("공방 도감"), qr("내정보")],
+        scene=scene,
+    )
+
+
+def _cmd_workshop_start(player, bp, now):
+    """제작 시작 — 등급 잠금 · 현철 즉시 차감(환불 없음 경고) · 초기 세션 생성."""
+    s, cur_bp = _workshop_session_view(player)
+    if s is not None:
+        return _cmd_workshop_forge_status(
+            player, now,
+            note=f"이미 '{cur_bp['name']}'을(를) 제작 중입니다 — 완성하거나 '공방 포기'로 먼저 마치십시오.",
+        )
+    lv = craft_level_from_xp(player.get("craft_xp", 0))
+    xp = max(0, _safe_int(player.get("craft_xp", 0), 0))
+    if lv < bp["req_level"]:
+        return kakao_text(
+            f"🔒 [명장 공방 — {bp['name']} 잠김]\n"
+            f"• {bp['name']} 제작에는 장인 Lv.{bp['req_level']}이(가) 필요합니다 (현재 Lv.{lv} · {xp:,} XP).\n"
+            "• 제작을 마치면 숙련 XP를 얻어 등급이 오릅니다 — 지금 열린 도안으로 솜씨를 쌓으십시오.\n"
+            "• '공방'으로 열린 도안을 확인하십시오.",
+            _ws_menu_qrs(player), scene="workshop",
+        )
+    cost_iron = max(0, _safe_int(bp.get("cost_iron", 0), 0))
+    iron = max(0, _safe_int(player.get("iron", 0), 0))
+    if cost_iron > 0 and iron < cost_iron:
+        return kakao_text(
+            f"⛏️ [명장 공방 — {bp['name']} · 현철 부족]\n"
+            f"• {bp['name']} 제작에는 현철 {cost_iron}개가 필요합니다 (보유 {iron:,}개).\n"
+            "• '채굴'(하루 3회 · 0 G)로 현철을 캐거나, 현철이 들지 않는 도안을 고르십시오.",
+            [qr("채굴"), qr("공방"), qr("공방 도감"), qr("내정보")], scene="workshop",
+        )
+    if cost_iron > 0:
+        player["iron"] = iron - cost_iron
+
+    start_q = min(55, 30 + (lv - 1) * 2 + _safe_int(bp.get("legend_bonus", 0), 0))
+    player["workshop_session"] = {
+        "bp_id": bp["id"],
+        "temp": WORKSHOP_START_TEMP,
+        "progress": 0,
+        "durability": 100,
+        "turns_left": bp["max_turns"],
+        "quality": start_q,
+        "combo": 0,
+        "phase": "forge",
+        "last_event": "",
+    }
+    q_bits = [f"장인 Lv.{lv} 보정 +{(lv - 1) * 2}"]
+    if bp["legend_bonus"]:
+        q_bits.append(f"도안 보너스 +{bp['legend_bonus']}")
+    lines = [
+        f"🔨 [명장 공방 — {bp['name']} 제작 시작!]",
+        f"• 시작 품질 {start_q}/100 ({' · '.join(q_bits)})",
+    ]
+    if cost_iron > 0:
+        lines.append(
+            f"• ⚠️ 현철 {cost_iron}개를 즉시 투입했습니다 — '공방 포기'·하품으로 끝나도 환불되지 않습니다. "
+            f"(남은 현철 {player['iron']:,}개)"
+        )
+    else:
+        lines.append("• 현철 소모 없음 — 대금은 담금질까지 마친 뒤 등급에 따라 받습니다.")
+    lines.append(f"🔥 온도 [{_ws_temp_bar(WORKSHOP_START_TEMP)}] {WORKSHOP_START_TEMP}℃ · 적정 {bp['temp_min']}~{bp['temp_max']}℃")
+    lines.append(f"⚒️ 진척 [{_ws_bar(0, bp['target_progress'])}] 0/{bp['target_progress']}")
+    lines.append(f"🛡️ 내구 [{_ws_bar(100, 100)}] 100/100")
+    lines.append(f"💎 품질 {start_q}/100 · 🔥 콤보 0 · ⏳ 남은 턴 {bp['max_turns']}/{bp['max_turns']}")
+    lines.append("• '공방 풀무'로 열을 올리고, 적정 온도에서 '공방 강타'·'공방 정밀'로 두드리십시오.")
+    return kakao_text("\n".join(lines), _ws_forge_qrs(), scene="workshop")
+
+
+def _cmd_workshop_abandon(player, now):
+    """공방 포기 — 세션만 정리. 대금·XP·도감 없음, 투입 현철 환불 없음."""
+    s, bp = _workshop_session_view(player)
+    if s is None:
+        return kakao_text(
+            "🚪 진행 중인 제작이 없습니다. '공방'에서 명장 공방을 여십시오.",
+            [qr("공방"), qr("공방 도감"), qr("내정보")], scene="workshop",
+        )
+    player["workshop_session"] = None
+    lines = [f"🚪 [명장 공방 — {bp['name']} 제작 포기]"]
+    lines.append("• 진행 중이던 제작을 접었습니다. 납품 대금·숙련 XP·도감 기록은 없습니다.")
+    if bp.get("cost_iron", 0) > 0:
+        lines.append(f"• ⚠️ 투입했던 현철 {bp['cost_iron']}개는 환불되지 않습니다.")
+    return kakao_text(
+        "\n".join(lines),
+        [qr("공방"), qr(f"제작 {bp['id']}"), qr("내정보")], scene="workshop",
+    )
+
+
+def _ws_handle_arg(player, arg: str, now):
+    """'공방 <인자>' / '제작 <인자>' 공통 처리 — 행동·담금질·도감·포기·도안 이름/번호."""
+    a = "".join(str(arg or "").split())
+    if not a:
+        return _cmd_workshop_status(player, now)
+    if a == "도감":
+        return _cmd_workshop_codex(player, now)
+    if a == "포기":
+        return _cmd_workshop_abandon(player, now)
+    if a in WORKSHOP_QUENCH_CHOICES:
+        return _cmd_workshop_quench(player, a, now)
+    action = WORKSHOP_ACTION_ALIASES.get(a)
+    if action:
+        return _cmd_workshop_forge_action(player, action, now)
+    bp = _ws_find_bp(a)
+    if bp is not None:
+        return _cmd_workshop_start(player, bp, now)
+    note = f"'{str(arg).strip()[:20]}'은(는) 알 수 없는 제작 명령입니다 — '제작 1'~'제작 8'·'공방 도감'·'공방 포기'처럼 입력하십시오."
+    if _workshop_session_view(player)[0] is not None:
+        return _cmd_workshop_status(player, now, note=note)
+    return _cmd_workshop_entry(player, now, note=note)
+
+
+def _route_workshop(player, compact: str, now):
+    """명장 공방 라우터 — 공방·제작·도감 계열과 (세션이 살아 있을 때만) 맨몸 단축 명령. 해당 없으면 None."""
+    s, _bp = _workshop_session_view(player)
+    if compact in ("공방", "명장공방", "대장공방"):
+        if s is not None:
+            return _cmd_workshop_status(player, now)
+        return _cmd_workshop_entry(player, now)
+    if compact in ("공방도감", "도감"):
+        return _cmd_workshop_codex(player, now)
+    if compact.startswith("공방") and len(compact) > 2:
+        return _ws_handle_arg(player, compact[2:], now)
+    if compact == "제작":
+        if s is not None:
+            return _cmd_workshop_status(player, now)
+        return _cmd_workshop_entry(player, now)
+    if compact.startswith("제작") and len(compact) > 2:
+        return _ws_handle_arg(player, compact[2:], now)
+    # 맨몸 단축 명령은 진행 중 세션이 있을 때만 — 다른 어떤 명령과도 절대 충돌하지 않는다
+    if s is not None:
+        if compact in WORKSHOP_BARE_FORGE:
+            return _cmd_workshop_forge_action(player, WORKSHOP_ACTION_ALIASES[compact], now)
+        if compact in WORKSHOP_BARE_QUENCH:
+            return _cmd_workshop_quench(player, compact, now)
+    return None
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # 8. 명령어 처리 (모두 충복 '주군' 어조)
 # ──────────────────────────────────────────────────────────────────────────────
 def build_tutorial_bubbles() -> list:
@@ -2957,7 +3708,10 @@ def build_tutorial_bubbles() -> list:
         "1) 출석 → 2) 모병 → 3) 의뢰 1~5 (무료 둔전·채굴도 챙기십시오!)\n\n"
         "🏪 웹 거래소 — '군령 <비밀번호>'(4~20자) → '거래소' → /거래소\n"
         "• 주군 간 1:1 거래 5종(모두 양방향): 용린석·현철·군량·파괴방지권 ↔ 골드 · 현철 5↔군량 10 · 판매자 0~10% 할인 · 24시간 만료\n\n"
-        "📋 확인 명령: 내정보 · 랭킹 · 미션 · 보급로 · 영지목록 · 확률표 · /지도 · 거래소"
+        "🔨 명장 공방 ('공방') — 혼자 즐기는 턴제 제작\n"
+        "• '제작 1'~'제작 8' → 턴마다 화로 냉각(-20~35℃), 적정 온도에서 강타·정밀 → 완성 후 담금질(찬물·기름·소금물) → 하품~전설 납품\n"
+        "• 하루 납품 5,000만 G 한도 · 도감 최초 완성 +100만·첫 전설 +500만 G(한도 별도) · 숙련 XP로 Lv.6 명장\n\n"
+        "📋 확인 명령: 내정보 · 랭킹 · 미션 · 보급로 · 영지목록 · 확률표 · /지도 · 거래소 · 공방"
     )
     return [part_a, part_b]
 
@@ -6633,7 +7387,7 @@ def trade_offer_cancel():
 
 FALLBACK_TEXT = (
     "주군, 아직 정해지지 않은 군령입니다. '튜토리얼'을 명하시면 천하 경영의 도리를 아뢰겠습니다.\n\n"
-    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 영지쟁탈 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 파방 · 둔전 · 군량 · 채굴 · 대장간 · 전쟁 · 미션 · 확률표 · 랭킹 · 거래소 · 군령 · /지도"
+    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 영지쟁탈 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 파방 · 둔전 · 군량 · 채굴 · 대장간 · 명장 공방 · 전쟁 · 미션 · 확률표 · 랭킹 · 거래소 · 군령 · /지도"
 )
 
 
@@ -6727,6 +7481,11 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
     # ── v1.1.0 수급처 확장 명령 (출석 · 의뢰/순찰 · 토벌 · 방지권) ──
     compact = "".join(u.split())
 
+    # ── [v1.6.0] 명장 공방 — 공방·제작·도감 계열 + (세션 활성 시만) 맨몸 단축 명령 (대장간과 별개) ──
+    ws_resp = _route_workshop(player, compact, now)
+    if ws_resp is not None:
+        return ws_resp
+
     # ── [v1.5.0] 웹 거래소 안내 명령 (/거래소 · 상단 · 시장) ──
     if compact in ("거래소", "상단", "시장"):
         return _cmd_trade(db, player, uid, now)
@@ -6762,7 +7521,7 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
 
     if compact in ("채굴", "광산", "제련"):
         return _cmd_mine(db, player, now)
-    if compact in ("대장간", "현철", "제작"):
+    if compact in ("대장간", "현철"):
         return _cmd_smith_menu(db, player, now)
     if compact in ("철파방강화", "파방철강화"):
         return _cmd_enhance(db, player, now, use_protection=True, free_with_iron=True)

@@ -2313,10 +2313,11 @@ class TestProtectManualV111(SamgukTestCase):
         self.assertIs(p_all["first_destroy_shield"], False)
 
     def test_99_version_111_and_rules_unchanged(self):
-        # [v1.4.1] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "1.5.1")
+        # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
+        self.assertEqual(samguk.APP_VERSION, "1.6.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.5.1")
+        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["scenes"], 15)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 기본 500만 불변")
@@ -2893,7 +2894,7 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertIn("3) 숫돌 — 현철 4개 → 다음 강화 1회 성공률 +3.0%p", t)
         self.assertEqual(self._labels(r_menu), ["채굴", "철강화", "파방제작", "숫돌", "지도 제작", "지도 펼치기", "내정보"])
         before = json.dumps(self.get_player(uid), sort_keys=True)
-        for alias in ("현철", "/대장간", "제작"):
+        for alias in ("현철", "/대장간"):
             self.assertIn("대장간 — 현철 · 용린석 · 제작", self.all_text(self.post(alias, uid)), alias)
         self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before, "대장간 메뉴는 읽기 전용")
 
@@ -3202,9 +3203,10 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "1.5.1")
+        self.assertEqual(samguk.APP_VERSION, "1.6.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.5.1")
+        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["scenes"], 15)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[0], (100.0, 0.0, 0.0))
@@ -3421,10 +3423,11 @@ class TestUpstashV12(SamgukTestCase):
 
 # ══════════════════════════════════════════════════════════════════════════════
 class TestV13SceneArtwork(SamgukTestCase):
-    """v1.3.0 — 씬 아트워크 11종(800×400 JPEG, v1.5.1 trade 포함) · /img/scene/<name>.jpg · basicCard 헤더 + 본문 simpleText."""
+    """v1.3.0 — 씬 아트워크 15종(800×400 JPEG, v1.6.0 명장 공방 4장 포함) · /img/scene/<name>.jpg · basicCard 헤더 + 본문 simpleText."""
 
     SCENE_KEYS = ["attendance", "commission", "raid_easy", "raid_mid", "raid_hard",
-                  "farm", "mine", "forge", "war", "tutorial", "trade"]
+                  "farm", "mine", "forge", "war", "tutorial", "trade",
+                  "workshop", "workshop_forge", "workshop_quench", "workshop_legend"]
 
     def _prepared(self, uid, **fields):
         self.post("내정보", uid)
@@ -4303,7 +4306,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.5.1")
+        self.assertEqual(h["version"], "1.6.0")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4921,7 +4924,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.5.1")
+        self.assertEqual(h["version"], "1.6.0")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6296,7 +6299,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "1.5.1")
+        self.assertEqual(h["version"], "1.6.0")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6425,7 +6428,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "1.5.1")
+        self.assertEqual(h["version"], "1.6.0")
 
 
 
@@ -6702,6 +6705,888 @@ class TestV151TradeArtAndNames(SamgukTestCase):
         fb2 = self._webhook("군령", "u1", headers=h_http)
         self.assertEqual(self.cards(fb2), [])
         self.assertIn("군령", self.all_text(fb2))
+
+# ══════════════════════════════════════════════════════════════════════════════
+class TestV160Workshop(SamgukTestCase):
+    """[v1.6.0] 명장 공방 — 솔로 턴제 제작 미니게임 (공방·제작·도감·4씬 아트워크·일일 한도·도감 보너스)."""
+
+    WS_KEYS = ["workshop", "workshop_forge", "workshop_quench", "workshop_legend"]
+
+    # ── 도우미 ────────────────────────────────────────────────────────────
+    def rng_seq(self, *vals):
+        seq = list(vals)
+        state = {"i": 0}
+
+        def _f():
+            v = seq[min(state["i"], len(seq) - 1)]
+            state["i"] += 1
+            return v
+
+        samguk._rng = _f
+
+    def prep(self, uid, **fields):
+        self.post("내정보", uid)
+        base = dict(
+            gold=0, iron=0, craft_xp=0, craft_date="", craft_gold_today=0,
+            craft_count=0, craft_legend_count=0, craft_codex={}, workshop_session=None,
+            seal_initial_notice=False, seal_reward_notice=False, seal_lost_notice=None,
+            seal_defend_notice=False,
+        )
+        base.update(fields)
+        self.set_player(uid, **base)
+        self.freeze_seal_reward()
+        return uid
+
+    def edit_session(self, uid, **changes):
+        def _mut(db):
+            s = db[uid].get("workshop_session")
+            self.assertIsInstance(s, dict, "세션이 있어야 함")
+            s.update(changes)
+        self.edit_db(_mut)
+
+    def card_url(self, data):
+        cards = self.cards(data)
+        self.assertEqual(len(cards), 1, "basicCard 1개")
+        return cards[0]["thumbnail"]["imageUrl"]
+
+    def qr_labels(self, data):
+        return [q["label"] for q in (data["template"].get("quickReplies") or [])]
+
+    # ── 1. 아트워크 4종 · 엔드포인트 · /health ─────────────────────────────
+    def test_v160_01_scene_artwork_and_endpoints(self):
+        self.assertEqual(len(samguk.SCENE_ASSETS), 15)
+        self.assertEqual(len(samguk.SCENE_CARDS), 15)
+        for key in self.WS_KEYS:
+            self.assertEqual(samguk.SCENE_ASSETS[key], f"{key}.jpg")
+            self.assertIn(key, samguk.SCENE_CARDS)
+            card = samguk.SCENE_CARDS[key]
+            self.assertLessEqual(len(card["title"]), 50)
+            self.assertLessEqual(len(card["description"]), 200)
+            self.assertTrue(card["title"].strip() and card["description"].strip())
+            path = os.path.join(samguk.SCENE_IMG_DIR, f"{key}.jpg")
+            self.assertTrue(os.path.isfile(path), f"{key}: 파일 없음")
+            size = os.path.getsize(path)
+            self.assertGreaterEqual(size, 60_000, f"{key}: 60KB 이상")
+            self.assertLessEqual(size, 100_000, f"{key}: 100KB 이하 (65~95KB 목표)")
+            if samguk.PIL_AVAILABLE:
+                from PIL import Image
+                with Image.open(path) as im:
+                    self.assertEqual(im.format, "JPEG", key)
+                    self.assertEqual(im.size, (800, 400), f"{key}: 800×400")
+            r = self.client.get(f"/img/scene/{key}.jpg")
+            self.assertEqual(r.status_code, 200, key)
+            self.assertEqual(r.mimetype, "image/jpeg", key)
+            self.assertEqual(len(r.data), size, f"{key}: 바이트 일치")
+            self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
+        self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
+        h = self.client.get("/health").get_json()
+        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["scenes"], 15)
+
+    # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
+    def test_v160_02_entry_aliases_https_and_fallback(self):
+        uid = self.prep("ws-entry")
+        for alias in ("공방", "/공방", "명장공방", "대장공방", "대장 공방", "제작"):
+            r = self.post(alias, uid)
+            self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop.jpg", alias)
+            t = self.all_text(r)
+            for s in ("명장 공방", "장인 등급: Lv.1 (0/80 XP)", "5,000만 G", "도감 0/8", "청동 단도", "철제 창끝",
+                      "현철 장궁", "칠성 보검", "현철 1개", "제작 1"):
+                self.assertIn(s, t, f"{alias}: {s}")
+            labels = self.qr_labels(r)
+            self.assertIn("제작 1", labels)
+            self.assertIn("제작 2", labels)
+            self.assertIn("제작 7", labels)
+            self.assertIn("공방 도감", labels)
+            self.assertNotIn("제작 3", labels, "Lv.1 잠긴 도안은 바로가기 없음")
+            self.assertLessEqual(len(labels), 10)
+        # http(비-https) → basicCard 없이 simpleText 폴백 (본문 보존)
+        h_http = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "samguk-bot-1.onrender.com"}
+        fb = self.post("공방", uid, headers=h_http)
+        self.assertEqual(self.cards(fb), [])
+        self.assertTrue(all("simpleText" in o for o in fb["template"]["outputs"]))
+        self.assertIn("명장 공방", self.all_text(fb))
+        # 기본 퀵리플라이 10종은 v1.6.0에서도 불변
+        self.assertEqual(
+            [q["label"] for q in samguk.default_quick_replies()],
+            ["내정보", "검강화", "둔전", "채굴", "군량", "대장간", "출석", "의뢰", "토벌", "/지도"],
+        )
+
+    # ── 3. 도감 별칭·내용 ─────────────────────────────────────────────────
+    def test_v160_03_codex_aliases_and_content(self):
+        uid = self.prep("ws-codex")
+        for alias in ("공방 도감", "공방도감", "도감"):
+            r = self.post(alias, uid)
+            self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop.jpg")
+            t = self.all_text(r)
+            for bp in samguk.WORKSHOP_BLUEPRINTS:
+                self.assertIn(bp["name"], t, alias)
+            for s in ("미등록", "도감 보너스", "최초 완성 +100만 골드", "첫 전설 +500만 골드"):
+                self.assertIn(s, t, alias)
+        # 기록이 있으면 최고 품질·등급·제작 횟수·보너스 수령 표시
+        self.set_player(uid, craft_codex={"1": {"best_q": 88, "best_grade": "명품", "count": 3,
+                                              "first_rewarded": True, "legend_rewarded": False}},
+                        craft_count=3, craft_legend_count=0)
+        t = self.all_text(self.post("공방 도감", uid))
+        self.assertIn("최고 품질 88 (명품)", t)
+        self.assertIn("제작 3회", t)
+        self.assertIn("첫완성✓", t)
+        self.assertIn("전설-", t)
+
+    # ── 4. 장인 등급·해금 조건·시작 품질 ─────────────────────────────────
+    def test_v160_04_levels_unlock_and_start_quality(self):
+        self.assertEqual(samguk.craft_level_from_xp(0), 1)
+        self.assertEqual(samguk.craft_level_from_xp(79), 1)
+        self.assertEqual(samguk.craft_level_from_xp(80), 2)
+        self.assertEqual(samguk.craft_level_from_xp(199), 2)
+        self.assertEqual(samguk.craft_level_from_xp(200), 3)
+        self.assertEqual(samguk.craft_level_from_xp(379), 3)
+        self.assertEqual(samguk.craft_level_from_xp(380), 4)
+        self.assertEqual(samguk.craft_level_from_xp(599), 4)
+        self.assertEqual(samguk.craft_level_from_xp(600), 5)
+        self.assertEqual(samguk.craft_level_from_xp(899), 5)
+        self.assertEqual(samguk.craft_level_from_xp(900), 6)
+        self.assertEqual(samguk.craft_level_from_xp(99999), 6)
+        self.assertEqual(samguk._workshop_level_text(0), "Lv.1 (0/80 XP)")
+        self.assertTrue(samguk._workshop_level_text(900).startswith("Lv.6 명장"))
+        self.assertIn("명장", samguk._workshop_level_text(1000))
+
+        # Lv.1: Lv.2 도안(철갑 투구)은 잠김 — 현철 차감·세션 생성 없음
+        a = self.prep("ws-lv1")
+        t = self.all_text(self.post("제작 3", a))
+        self.assertIn("잠김", t)
+        self.assertIn("Lv.2", t)
+        self.assertIsNone(self.get_player(a)["workshop_session"])
+        self.assertEqual(self.get_player(a)["craft_xp"], 0)
+        self.assertEqual(self.get_player(a)["iron"], 0)
+        # Lv.1 도안(1)은 바로 시작 — 시작 품질 30
+        r = self.post("제작 1", a)
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop.jpg", "제작 시작 카드 = workshop.jpg")
+        s = self.get_player(a)["workshop_session"]
+        self.assertEqual(s["bp_id"], 1)
+        self.assertEqual(s["temp"], 600)
+        self.assertEqual(s["progress"], 0)
+        self.assertEqual(s["durability"], 100)
+        self.assertEqual(s["turns_left"], 12)
+        self.assertEqual(s["quality"], 30)
+        self.assertEqual(s["combo"], 0)
+        self.assertEqual(s["phase"], "forge")
+        self.assertEqual(s["last_event"], "")
+
+        # Lv.2 (80 XP): 철갑 투구 해금 · 시작 품질 30+2=32
+        b = self.prep("ws-lv2", craft_xp=80)
+        t = self.all_text(self.post("제작 철갑 투구", b))
+        self.assertIn("철갑 투구 제작 시작", t)
+        self.assertEqual(self.get_player(b)["workshop_session"]["bp_id"], 3)
+        self.assertEqual(self.get_player(b)["workshop_session"]["quality"], 32)
+
+        # '공방 <번호>' / '제작 <공백 없는 이름>' 시작 별칭
+        c = self.prep("ws-lv3-iron", craft_xp=200, iron=1)
+        r = self.post("공방 8", c)
+        self.assertIn("칠성 보검 제작 시작", self.all_text(r))
+        self.assertEqual(self.get_player(c)["workshop_session"]["bp_id"], 8)
+        self.assertEqual(self.get_player(c)["workshop_session"]["quality"], 44, "30 + (3-1)*2 + 10 = 44")
+        self.assertEqual(self.get_player(c)["iron"], 0)
+        d = self.prep("ws-name", craft_xp=80)
+        self.assertIn("철갑 투구 제작 시작", self.all_text(self.post("제작철갑투구", d)))
+        self.assertEqual(self.get_player(d)["workshop_session"]["bp_id"], 3)
+
+        # Lv.6 명장 + 현철 도안(8) 최대 시작 품질 = min(55, 30+10+10) = 50
+        e = self.prep("ws-lv6", craft_xp=900, iron=1)
+        self.post("제작 8", e)
+        self.assertEqual(self.get_player(e)["workshop_session"]["quality"], 50)
+        for bp in samguk.WORKSHOP_BLUEPRINTS:
+            self.assertLessEqual(30 + (6 - 1) * 2 + bp["legend_bonus"], 60)
+
+    # ── 5. 현철 즉시 차감 · 포기 시 환불 없음 ────────────────────────────
+    def test_v160_05_iron_cost_and_abandon_no_refund(self):
+        uid = self.prep("ws-iron", craft_xp=200, iron=2, gold=1_000_000)
+        r = self.post("제작 7", uid)
+        t = self.all_text(r)
+        self.assertIn("현철 1개를 즉시 투입", t)
+        self.assertIn("환불되지 않습니다", t)
+        self.assertEqual(self.get_player(uid)["iron"], 1)
+        self.assertEqual(self.get_player(uid)["workshop_session"]["bp_id"], 7)
+        self.assertEqual(self.get_player(uid)["workshop_session"]["quality"], 42, "30 + (3-1)*2 + 8")
+
+        # 공방 포기 — 세션만 정리, 현철·골드·XP·도감 그대로 (환불 없음)
+        t = self.all_text(self.post("공방 포기", uid))
+        self.assertIn("제작 포기", t)
+        self.assertIn("환불되지 않습니다", t)
+        p = self.get_player(uid)
+        self.assertIsNone(p["workshop_session"])
+        self.assertEqual(p["iron"], 1, "현철 환불 없음")
+        self.assertEqual(p["gold"], 1_000_000)
+        self.assertEqual(p["craft_xp"], 200, "포기는 숙련 XP를 주지도 빼지도 않음")
+        self.assertEqual(p["craft_count"], 0)
+        self.assertEqual(p["craft_codex"], {})
+
+        # 제작 포기 별칭 + 현철 부족 거절
+        self.post("제작 8", uid)
+        self.assertEqual(self.get_player(uid)["iron"], 0)
+        self.assertEqual(self.get_player(uid)["workshop_session"]["bp_id"], 8)
+        t = self.all_text(self.post("제작 포기", uid))
+        self.assertIn("환불되지 않습니다", t)
+        self.assertIsNone(self.get_player(uid)["workshop_session"])
+        self.assertEqual(self.get_player(uid)["iron"], 0)
+        t = self.all_text(self.post("제작 8", uid))
+        self.assertIn("현철 부족", t)
+        self.assertIsNone(self.get_player(uid)["workshop_session"])
+        self.assertEqual(self.get_player(uid)["iron"], 0)
+        # 현철이 들지 않는 도안은 통과
+        self.post("제작 1", uid)
+        self.assertEqual(self.get_player(uid)["workshop_session"]["bp_id"], 1)
+
+    # ── 6. 불리기 → 담금질 → 납품 전 구간 (적중/이탈/콤보/정답·오답 담금질) ──
+    def test_v160_06_full_loop_combo_crack_and_quench(self):
+        self.rng(0.5)  # 화로 돌풍 없음 · 모든 범위 중간값(냉각 28, 풀무 +145, 강타 +36, 정밀 +22)
+        uid = self.prep("ws-loop")
+        r = self.post("제작 1", uid)
+        self.assertIn("제작 시작", self.all_text(r))
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop.jpg")
+
+        # ① 풀무: 600-28=572 → +145 = 717 (적정 680~760 안)
+        t = self.all_text(self.post("공방 풀무", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 717)
+        self.assertEqual(s["turns_left"], 11)
+        self.assertIn("풀무질", t)
+        self.assertIn("온도 +145℃", t)
+        self.assertIn("717℃", t)
+
+        # ② 강타(적중): 717-28=689 안 → 진척 +36 · 내구 -16 · 품질 +10 · 콤보 1
+        r = self.post("공방 강타", uid)
+        t = self.all_text(r)
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 689)
+        self.assertEqual(s["progress"], 36)
+        self.assertEqual(s["durability"], 84)
+        self.assertEqual(s["quality"], 40)
+        self.assertEqual(s["combo"], 1)
+        self.assertEqual(s["turns_left"], 10)
+        for x in ("적정 온도", "진척 +36", "내구 -16", "품질 +10", "콤보 1"):
+            self.assertIn(x, t)
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop_forge.jpg")
+        self.assertEqual(self.qr_labels(r), ["공방 풀무", "공방 조절", "공방 강타", "공방 정밀", "공방 식히기", "공방 포기"])
+
+        # ③ 정밀(이탈): 689-28=661 < 680 → 진척 +22 · 내구 -14 · 품질 -3 · 콤보 초기화
+        t = self.all_text(self.post("공방 정밀", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 661)
+        self.assertEqual(s["progress"], 58)
+        self.assertEqual(s["durability"], 70)
+        self.assertEqual(s["quality"], 37)
+        self.assertEqual(s["combo"], 0)
+        for x in ("온도 이탈", "진척 +22", "내구 -14", "품질 -3", "콤보 초기화"):
+            self.assertIn(x, t)
+
+        # ④ 콤보 보너스: combo=1 → 정밀 +14 + min(10, 1*2) = +16
+        self.edit_session(uid, temp=750, progress=70, quality=60, combo=1, durability=100, turns_left=10)
+        t = self.all_text(self.post("공방 정밀", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 722)
+        self.assertEqual(s["progress"], 92)
+        self.assertEqual(s["durability"], 92)
+        self.assertEqual(s["quality"], 76)
+        self.assertEqual(s["combo"], 2)
+        self.assertIn("품질 +16 (콤보 2)", t)
+
+        # ⑤ 강타로 진척 완료 → 담금질 단계 전환 (workshop_quench 카드 + 안내 + 선택 버튼)
+        r = self.post("공방 강타", uid)
+        t = self.all_text(r)
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["phase"], "quench")
+        self.assertEqual(s["progress"], 100)
+        self.assertEqual(s["quality"], 90, "76 + (10 + min(10, 2*2)) = 90")
+        self.assertEqual(s["durability"], 76)
+        self.assertEqual(s["combo"], 3)
+        self.assertEqual(s["turns_left"], 8)
+        self.assertIn("담금질", t)
+        self.assertIn("얼음처럼 찬 샘물", t, "청동 단도 힌트(찬물 연상)")
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop_quench.jpg")
+        self.assertEqual(self.qr_labels(r), ["찬물", "기름", "소금물", "공방 포기"])
+
+        # 담금질 단계에서 불리기 명령은 턴을 쓰지 않고 안내만
+        r = self.post("공방 강타", uid)
+        s2 = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s2, s, "담금질 중 불리기 명령은 세션을 바꾸지 않음")
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop_quench.jpg")
+
+        # ⑥ 오답 담금질(기름) → 품질 90-10=80 → 명품! (3,500,000 + 최초 완성 1,000,000)
+        gold_before = self.get_player(uid)["gold"]
+        r = self.post("기름", uid)
+        t = self.all_text(r)
+        p = self.get_player(uid)
+        self.assertIsNone(p["workshop_session"])
+        self.assertIn("미세 균열", t)
+        self.assertIn("품질 -10", t)
+        self.assertIn("명품", t)
+        self.assertEqual(p["gold"] - gold_before, 3_500_000 + 1_000_000)
+        self.assertEqual(p["craft_gold_today"], 3_500_000)
+        self.assertEqual(p["craft_xp"], 45)
+        self.assertEqual(p["craft_count"], 1)
+        self.assertEqual(p["craft_legend_count"], 0)
+        self.assertEqual(p["craft_codex"]["1"]["best_q"], 80)
+        self.assertEqual(p["craft_codex"]["1"]["best_grade"], "명품")
+        self.assertEqual(p["craft_codex"]["1"]["count"], 1)
+        self.assertIs(p["craft_codex"]["1"]["first_rewarded"], True)
+        self.assertIs(p["craft_codex"]["1"]["legend_rewarded"], False)
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop_legend.jpg")
+        self.assertIn("350만 골드", t)
+        self.assertIn("100만 골드", t)
+        self.assertEqual(set(self.qr_labels(r)), {"제작 1", "공방", "공방 도감", "내정보"})
+
+        # ⑦ 두 번째 제작 — 정답 담금질('공방 찬물') +15 → 65 상품, 최초 보너스 재지급 없음
+        self.post("제작 1", uid)
+        self.edit_session(uid, phase="quench", quality=50, progress=100, durability=100, turns_left=12, temp=720)
+        gold_before = self.get_player(uid)["gold"]
+        r = self.post("공방 찬물", uid)
+        t = self.all_text(r)
+        p = self.get_player(uid)
+        self.assertIn("완벽한 담금질", t)
+        self.assertIn("품질 +15", t)
+        self.assertIn("상품", t)
+        self.assertNotIn("도감 최초 완성 보너스", t)
+        self.assertEqual(p["gold"] - gold_before, 2_000_000, "최초 보너스 중복 지급 금지")
+        self.assertEqual(p["craft_gold_today"], 5_500_000)
+        self.assertEqual(p["craft_xp"], 45 + 30)
+        self.assertEqual(p["craft_count"], 2)
+        self.assertEqual(p["craft_codex"]["1"]["count"], 2)
+        self.assertEqual(p["craft_codex"]["1"]["best_q"], 80, "더 높은 이전 기록 유지")
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop.jpg")
+
+    # ── 7. 조절·풀무·식히기·콤보 상한·품질 0 클램프 ────────────────────────
+    def test_v160_07_forge_action_mechanics_and_clamps(self):
+        self.rng(0.5)
+        uid = self.prep("ws-mech")
+        self.post("제작 1", uid)
+
+        # 조절(중앙 미만): 690-28=662 → +65 → 720 (중앙 정확히, 범위 밖이라 품질 보정 없음)
+        self.edit_session(uid, temp=690, quality=30, durability=100, progress=0, combo=0)
+        t = self.all_text(self.post("공방 조절", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 720)
+        self.assertEqual(s["quality"], 30)
+        self.assertEqual(s["durability"], 100)
+        self.assertIn("온도 +58℃", t)
+        self.assertIn("720℃", t)
+
+        # 조절(범위 안): 740-28=712(적정 680~760 안) → 품질 +2 · 712→720
+        self.edit_session(uid, temp=740, quality=30)
+        t = self.all_text(self.post("공방 조절", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 720)
+        self.assertEqual(s["quality"], 32)
+        self.assertIn("품질 +2", t)
+        self.assertIn("이미 적정 온도", t)
+        self.assertIn("온도 +8℃", t)
+
+        # 조절(중앙 초과): 760-28=732 → -75 → 720 (중앙에서 멈춤)
+        self.edit_session(uid, temp=760, quality=30)
+        t = self.all_text(self.post("공방 조절", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 720)
+        self.assertIn("온도 -12℃", t)
+
+        # 조절 별칭 '불조절'
+        self.edit_session(uid, temp=690, quality=30)
+        self.assertIn("불 조절", self.all_text(self.post("공방 불조절", uid)))
+
+        # 풀무 상한 클램프 1150
+        self.edit_session(uid, temp=1100)
+        t = self.all_text(self.post("공방 풀무", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 1150)
+        self.assertIn("1150℃", t)
+
+        # 식히기: 900-28=872 → -125 = 747 · 내구 +8 (50→58)
+        self.edit_session(uid, temp=900, durability=50)
+        t = self.all_text(self.post("공방 식히기", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 747)
+        self.assertEqual(s["durability"], 58)
+        self.assertIn("온도 -125℃", t)
+        self.assertIn("내구 +8", t)
+
+        # 식히기 하한 400 · 내구 100 상한
+        self.edit_session(uid, temp=500, durability=100)
+        t = self.all_text(self.post("공방 식히기", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 400)
+        self.assertEqual(s["durability"], 100)
+        self.assertIn("내구 +0", t)
+
+        # 콤보 보너스 상한: combo=9 → 강타 +10 + min(10, 18) = +20
+        self.edit_session(uid, temp=750, quality=70, combo=9, progress=0, durability=100, turns_left=10)
+        t = self.all_text(self.post("공방 강타", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["quality"], 90)
+        self.assertEqual(s["combo"], 10)
+        self.assertIn("품질 +20 (콤보 10)", t)
+
+        # 강타 이탈: 650-28=622 → 내구 -26 · 품질 -6 · 콤보 초기화 · 진척 +36
+        self.edit_session(uid, temp=650, quality=50, combo=3, progress=10, durability=100, turns_left=10)
+        t = self.all_text(self.post("공방 강타", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["durability"], 74)
+        self.assertEqual(s["quality"], 44)
+        self.assertEqual(s["combo"], 0)
+        self.assertEqual(s["progress"], 46)
+        for x in ("온도 이탈", "내구 -26", "품질 -6", "콤보 초기화"):
+            self.assertIn(x, t)
+
+        # 품질 0 하한 · 내구 하한 없음 확인
+        self.edit_session(uid, temp=650, quality=4, combo=0, progress=0, durability=100, turns_left=10)
+        self.post("공방 강타", uid)
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["quality"], 0)
+
+    # ── 8. 내구 0 / 턴 0 강제 하품 ─────────────────────────────────────
+    def test_v160_08_forced_hahpum_durability_and_turns(self):
+        self.rng(0.5)
+
+        # A) 내구 0 (품질 80이어도 35로 제한 → 하품)
+        a = self.prep("ws-dur0")
+        self.post("제작 1", a)
+        self.edit_session(a, temp=650, durability=10, quality=80, progress=0)
+        r = self.post("공방 강타", a)
+        t = self.all_text(r)
+        p = self.get_player(a)
+        self.assertIsNone(p["workshop_session"])
+        self.assertIn("하품", t)
+        self.assertIn("부러", t)
+        self.assertEqual(p["gold"], 500_000 + 1_000_000)
+        self.assertEqual(p["craft_xp"], 10)
+        self.assertEqual(p["craft_count"], 1)
+        self.assertEqual(p["craft_legend_count"], 0)
+        self.assertEqual(p["craft_codex"]["1"]["best_q"], 35)
+        self.assertEqual(p["craft_codex"]["1"]["best_grade"], "하품")
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop.jpg")
+
+        # B) 진척은 다 찼지만 내구 0 → 담금질 없이 하품
+        b = self.prep("ws-dur0b")
+        self.post("제작 1", b)
+        self.edit_session(b, temp=650, durability=10, quality=80, progress=95)
+        t = self.all_text(self.post("공방 강타", b))
+        p = self.get_player(b)
+        self.assertIsNone(p["workshop_session"])
+        self.assertIn("하품", t)
+        self.assertEqual(p["craft_codex"]["1"]["best_q"], 35)
+
+        # C) 턴 0 + 미완성 → 하품
+        c = self.prep("ws-turn0")
+        self.post("제작 1", c)
+        self.edit_session(c, turns_left=1, progress=0, temp=750, durability=100, quality=30)
+        t = self.all_text(self.post("공방 풀무", c))
+        p = self.get_player(c)
+        self.assertIsNone(p["workshop_session"])
+        self.assertIn("하품", t)
+        self.assertIn("남은 턴", t)
+        self.assertEqual(p["gold"], 500_000 + 1_000_000)
+        self.assertEqual(p["craft_xp"], 10)
+        self.assertEqual(p["craft_codex"]["1"]["best_q"], 30)
+
+        # D) 턴 0이 되는 마지막 행동으로 진척을 채우면 담금질로 진행
+        d = self.prep("ws-turn0-ok")
+        self.post("제작 1", d)
+        self.edit_session(d, turns_left=1, progress=95, temp=750, durability=100, quality=30)
+        r = self.post("공방 강타", d)
+        s = self.get_player(d)["workshop_session"]
+        self.assertIsNotNone(s)
+        self.assertEqual(s["phase"], "quench")
+        self.assertEqual(s["turns_left"], 0)
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop_quench.jpg")
+
+    # ── 9. 등급 경계 · 전설 · 첫 전설 보너스 1회 · 명품/전설 카드 ──────────
+    def test_v160_09_grades_legend_bonus_and_scene_cards(self):
+        self.rng(0.5)
+        expected = {0: "하품", 39: "하품", 40: "양품", 59: "양품", 60: "상품", 79: "상품",
+                    80: "명품", 94: "명품", 95: "전설", 100: "전설"}
+        for q, grade in expected.items():
+            self.assertEqual(samguk.workshop_grade_for_quality(q)[0], grade, q)
+        bases = {0: 500_000, 40: 1_200_000, 60: 2_000_000, 80: 3_500_000, 95: 6_000_000}
+        for q, base in bases.items():
+            self.assertEqual(samguk.workshop_grade_for_quality(q)[1], base, q)
+
+        # 칠성 보검(현철 1 · 배율 2.10 · 전설 보너스 +10) — Lv.3, iron 2
+        uid = self.prep("ws-legend", craft_xp=200, iron=2, gold=0)
+        t = self.all_text(self.post("제작 8", uid))
+        self.assertIn("칠성 보검 제작 시작", t)
+        self.assertIn("현철 1개를 즉시 투입", t)
+        self.assertIn("도안 보너스 +10", t)
+        p = self.get_player(uid)
+        self.assertEqual(p["iron"], 1)
+        self.assertEqual(p["workshop_session"]["quality"], 44)
+        self.assertEqual(p["workshop_session"]["turns_left"], 15)
+
+        # 첫 전설: 90 + 15 → 100(클램프) · 전설 · 6,000,000×2.10 = 12,600,000 + 최초완성 100만 + 첫전설 500만
+        self.edit_session(uid, phase="quench", quality=90, progress=155)
+        r = self.post("찬물", uid)
+        t = self.all_text(r)
+        p = self.get_player(uid)
+        self.assertIsNone(p["workshop_session"])
+        self.assertIn("전설", t)
+        self.assertIn("최종 품질 100/100 (전설)", t)
+        self.assertIn("완벽한 담금질", t)
+        self.assertIn("도감 최초 완성 보너스", t)
+        self.assertIn("첫 전설 달성 보너스", t)
+        self.assertIn("500만 골드", t)
+        self.assertEqual(p["gold"], 12_600_000 + 1_000_000 + 5_000_000)
+        self.assertEqual(p["craft_gold_today"], 12_600_000)
+        self.assertEqual(p["craft_xp"], 200 + 65 + 15, "전설 65 + 현철 도안 +15")
+        self.assertEqual(p["craft_count"], 1)
+        self.assertEqual(p["craft_legend_count"], 1)
+        self.assertEqual(p["craft_codex"]["8"]["best_q"], 100)
+        self.assertEqual(p["craft_codex"]["8"]["best_grade"], "전설")
+        self.assertIs(p["craft_codex"]["8"]["first_rewarded"], True)
+        self.assertIs(p["craft_codex"]["8"]["legend_rewarded"], True)
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop_legend.jpg")
+
+        # 두 번째 전설: 95 + 15 → 100 클램프 · 12,600,000만 지급 (보너스 중복 없음)
+        self.post("제작 8", uid)
+        self.assertEqual(self.get_player(uid)["iron"], 0)
+        self.edit_session(uid, phase="quench", quality=95, progress=155)
+        gold_before = self.get_player(uid)["gold"]
+        r = self.post("공방 찬물", uid)
+        t = self.all_text(r)
+        p = self.get_player(uid)
+        self.assertNotIn("첫 전설 달성 보너스", t)
+        self.assertNotIn("도감 최초 완성 보너스", t)
+        self.assertEqual(p["gold"] - gold_before, 12_600_000, "첫 전설 보너스는 도안당 1회")
+        self.assertEqual(p["craft_gold_today"], 25_200_000)
+        self.assertEqual(p["craft_xp"], 280 + 80)
+        self.assertEqual(p["craft_legend_count"], 2)
+        self.assertEqual(p["craft_count"], 2)
+        self.assertEqual(p["craft_codex"]["8"]["count"], 2)
+        self.assertIs(p["craft_codex"]["8"]["legend_rewarded"], True)
+
+        # 명품 카드(workshop_legend) + 오답 하한 클램프(5 - 10 → 0 하품)
+        b = self.prep("ws-myeongpum")
+        self.post("제작 1", b)
+        self.edit_session(b, phase="quench", quality=70)
+        r = self.post("찬물", b)
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop_legend.jpg")
+        self.assertEqual(self.get_player(b)["gold"], 3_500_000 + 1_000_000)
+        self.assertIn("명품", self.all_text(r))
+
+        c = self.prep("ws-floor")
+        self.post("제작 1", c)
+        self.edit_session(c, phase="quench", quality=5)
+        t = self.all_text(self.post("소금물", c))
+        self.assertIn("최종 품질 0/100 (하품)", t)
+        self.assertEqual(self.get_player(c)["gold"], 500_000 + 1_000_000)
+
+    # ── 10. 일일 5,000만 G 한도 · KST 날짜 리셋 · 한도 후 연습 제작 ─────────
+    def test_v160_10_daily_cap_kst_rollover_and_practice(self):
+        self.rng(0.5)
+        today = samguk.today_kst(self.now)
+        uid = self.prep("ws-cap", craft_date=today, craft_gold_today=49_500_000)
+
+        # ① 상품(2,000,000) 중 남은 한도 500,000만 지급 + 최초 완성 1,000,000(한도 별도)
+        self.post("제작 1", uid)
+        self.edit_session(uid, phase="quench", quality=50)
+        t = self.all_text(self.post("찬물", uid))
+        p = self.get_player(uid)
+        self.assertIn("일일 한도", t)
+        self.assertIn("상품", t)
+        self.assertEqual(p["gold"], 500_000 + 1_000_000)
+        self.assertEqual(p["craft_gold_today"], 50_000_000)
+        self.assertEqual(p["craft_xp"], 30)
+
+        # ② 한도 소진 후 같은 날: 대금 0 G, 그래도 XP·도감은 그대로 쌓임
+        self.post("제작 1", uid)
+        self.edit_session(uid, phase="quench", quality=50)
+        gold_before = self.get_player(uid)["gold"]
+        t = self.all_text(self.post("찬물", uid))
+        p = self.get_player(uid)
+        self.assertIn("납품 대금: 0 G", t)
+        self.assertEqual(p["gold"], gold_before)
+        self.assertEqual(p["craft_gold_today"], 50_000_000)
+        self.assertEqual(p["craft_xp"], 60, "한도 후에도 연습 제작 XP 지급")
+        self.assertEqual(p["craft_count"], 2)
+        self.assertEqual(p["craft_codex"]["1"]["count"], 2)
+
+        # ③ 다른 도안 최초 완성은 한도 소진 중에도 +100만 보너스 + XP(60→90 → Lv.2 승급!)
+        self.post("제작 2", uid)
+        self.edit_session(uid, phase="quench", quality=60)
+        gold_before = self.get_player(uid)["gold"]
+        t = self.all_text(self.post("기름", uid))
+        p = self.get_player(uid)
+        self.assertEqual(p["gold"] - gold_before, 1_000_000, "최초 완성 보너스는 한도와 별도")
+        self.assertEqual(p["craft_gold_today"], 50_000_000, "보너스는 일일 한도에 가산되지 않음")
+        self.assertEqual(p["craft_xp"], 90)
+        self.assertIn("장인 등급 상승! Lv.1 → Lv.2", t)
+
+        # ④ KST 다음 날: 한도 리셋 → 다시 정상 지급
+        self.now = samguk.now_ts() + 86400
+        self.post("제작 1", uid)
+        self.edit_session(uid, phase="quench", quality=50)
+        gold_before = self.get_player(uid)["gold"]
+        self.post("찬물", uid)
+        p = self.get_player(uid)
+        self.assertEqual(p["craft_date"], samguk.today_kst(self.now))
+        self.assertEqual(p["gold"] - gold_before, 2_000_000)
+        self.assertEqual(p["craft_gold_today"], 2_000_000)
+        self.assertEqual(p["craft_xp"], 120)
+        # 도움 함수 직접 확인
+        self.assertEqual(samguk.workshop_daily_gold(p, self.now), (2_000_000, 48_000_000))
+        self.assertEqual(samguk.workshop_daily_gold({"craft_date": "2000-01-01", "craft_gold_today": 9}, self.now),
+                         (0, 50_000_000))
+
+    # ── 11. 맨몸 단축 명령은 세션 활성 시에만 ────────────────────────────
+    def test_v160_11_bare_aliases_only_with_active_session(self):
+        self.rng(0.5)
+        uid = self.prep("ws-bare")
+        before = self.get_player(uid)
+        for cmd in ("풀무", "강타", "정밀", "정밀타", "식히기", "찬물", "기름", "소금물", "불조절"):
+            r = self.post(cmd, uid)
+            self.assertEqual(self.all_text(r), samguk.FALLBACK_TEXT, f"{cmd}: 세션 없으면 폴백")
+            self.assertEqual(self.qr_labels(r), [q["label"] for q in samguk.default_quick_replies()], cmd)
+        after = self.get_player(uid)
+        for k in ("gold", "iron", "craft_xp", "craft_count", "craft_codex", "workshop_session"):
+            self.assertEqual(after[k], before[k], k)
+
+        # '공방 포기'는 세션 없이도 안내, 세션은 만들지 않음
+        self.assertIn("진행 중인 제작이 없습니다", self.all_text(self.post("공방 포기", uid)))
+        self.assertIsNone(self.get_player(uid)["workshop_session"])
+        # '공방 풀무'는 명시적 공방 명령 — 세션 없으면 입구 안내
+        r = self.post("공방 풀무", uid)
+        self.assertIn("명장 공방", self.all_text(r))
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop.jpg")
+        self.assertIsNone(self.get_player(uid)["workshop_session"])
+
+        # 세션이 있으면 맨몸 단축 명령이 공방으로 라우팅
+        self.post("제작 1", uid)
+        self.edit_session(uid, temp=750)
+        t = self.all_text(self.post("강타", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 722)
+        self.assertEqual(s["progress"], 36)
+        self.assertEqual(s["quality"], 40)
+        self.assertEqual(s["combo"], 1)
+        self.assertIn("강타", t)
+
+        self.edit_session(uid, temp=750)
+        self.post("정밀타", uid)
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["progress"], 58)
+        self.assertEqual(s["combo"], 2)
+        self.assertEqual(s["quality"], 56)
+
+        self.edit_session(uid, temp=600)
+        self.post("풀무", uid)
+        self.assertEqual(self.get_player(uid)["workshop_session"]["temp"], 717)
+        self.post("불조절", uid)
+        self.edit_session(uid, temp=750)
+        self.post("식히기", uid)
+        self.assertLess(self.get_player(uid)["workshop_session"]["temp"], 750)
+
+        # 담금질 단계에서는 맨몸 '찬물'이 납품으로 이어짐
+        self.edit_session(uid, phase="quench", quality=50, progress=100)
+        t = self.all_text(self.post("찬물", uid))
+        self.assertIn("완벽한 담금질", t)
+        p = self.get_player(uid)
+        self.assertIsNone(p["workshop_session"])
+        self.assertEqual(p["craft_count"], 1)
+
+    # ── 12. 기존 명령 충돌 0 ─────────────────────────────────────────────
+    def test_v160_12_zero_collision_with_existing_commands(self):
+        self.rng(0.0)
+        uid = self.prep("ws-collide", gold=100_000_000, troops=50, iron=20, food=100,
+                        dragon_stone=10, craft_xp=300, enhance_level=0)
+        cases = {
+            "대장간": "대장간 — 현철 · 용린석 · 제작",
+            "철강화": "철강화 확률",
+            "파방제작": "파방제작",
+            "숫돌": "숫돌",
+            "거래소": "웹 거래소",
+            "군령": "군령",
+            "영지쟁탈": "영지쟁탈",
+            "전쟁": "전쟁",
+            "약탈": "약탈",
+            "의뢰": "[의뢰소]",
+            "토벌": "일일 토벌",
+        }
+        for cmd, expect in cases.items():
+            r = self.post(cmd, uid)
+            t = self.all_text(r)
+            self.assertIn(expect, t, cmd)
+            self.assertNotIn("명장 공방 —", t, f"{cmd}: 공방 응답으로 오라우팅되면 안 됨")
+            self.assertIsNone(self.get_player(uid)["workshop_session"], cmd)
+        self.assertEqual(self.get_player(uid)["craft_xp"], 300, "기존 명령은 숙련 XP를 건드리지 않음")
+        # '제작' 단독은 이제 대장간이 아니라 명장 공방 입구
+        t = self.all_text(self.post("제작", uid))
+        self.assertIn("명장 공방", t)
+        self.assertNotIn("대장간 — 현철", t)
+        # 대장간 퀵리플라이 7종 불변
+        r = self.post("대장간", uid)
+        self.assertEqual(self.qr_labels(r),
+                         ["채굴", "철강화", "파방제작", "숫돌", "지도 제작", "지도 펼치기", "내정보"])
+
+        # 세션 활성 중에도 기존 명령은 그대로 동작하고 세션은 보존된다
+        self.rng(0.5)
+        b = self.prep("ws-collide2", gold=100_000_000, iron=20, craft_xp=0, enhance_level=0)
+        self.post("제작 1", b)
+        self.assertIn("대장간 — 현철 · 용린석 · 제작", self.all_text(self.post("대장간", b)))
+        self.assertEqual(self.get_player(b)["workshop_session"]["bp_id"], 1)
+        self.assertIn("보유 자금", self.all_text(self.post("내정보", b)))
+        self.assertEqual(self.get_player(b)["workshop_session"]["bp_id"], 1)
+        self.assertIn("웹 거래소", self.all_text(self.post("거래소", b)))
+        self.assertEqual(self.get_player(b)["workshop_session"]["bp_id"], 1)
+        self.edit_session(b, temp=750)
+        self.post("강타", b)
+        self.assertEqual(self.get_player(b)["workshop_session"]["progress"], 36)
+        self.assertIn("철강화 확률", self.all_text(self.post("철강화", b)))
+        s = self.get_player(b)["workshop_session"]
+        self.assertIsNotNone(s, "철강화는 공방 세션을 지우지 않음")
+        self.assertEqual(s["progress"], 36)
+        r = self.post("공방", b)
+        t = self.all_text(r)
+        self.assertIn("불리는 중", t)
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop_forge.jpg")
+
+    # ── 13. 화로 돌풍 3종 · 손상 세션 복원 · 구버전 플레이어 기본값 ──────────
+    def test_v160_13_gust_events_resilience_and_normalize(self):
+        uid = self.prep("ws-gust")
+        self.post("제작 1", uid)
+
+        # 돌풍 ① +60℃ (rng 0.0: 냉각 20 · 강타 +30 · 품질 +10 · 돌풍 확률 0.0<0.15 · 종류 0)
+        self.rng(0.0)
+        self.edit_session(uid, temp=730, quality=30, progress=0, durability=100, combo=0, turns_left=12)
+        t = self.all_text(self.post("공방 강타", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 770, "730-20=710 +60 = 770")
+        self.assertEqual(s["progress"], 30)
+        self.assertEqual(s["quality"], 40)
+        self.assertIn("화로 돌풍", t)
+        self.assertIn("온도 +60℃", t)
+        self.assertIn("화로 돌풍", s["last_event"])
+
+        # 돌풍 ② -45℃ (냉각 0.5 · 강타 0.5 · 확률 0.1 · 종류 0.4 → 1)
+        self.rng_seq(0.5, 0.5, 0.1, 0.4)
+        self.edit_session(uid, temp=730, quality=30, progress=0, durability=100, combo=0, turns_left=12)
+        t = self.all_text(self.post("공방 강타", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 657, "730-28=702 -45 = 657")
+        self.assertEqual(s["progress"], 36)
+        self.assertIn("찬 바람", t)
+        self.assertIn("온도 -45℃", t)
+
+        # 돌풍 ③ 품질 +4 (종류 0.8 → 2)
+        self.rng_seq(0.5, 0.5, 0.1, 0.8)
+        self.edit_session(uid, temp=730, quality=30, progress=0, durability=100, combo=0, turns_left=12)
+        t = self.all_text(self.post("공방 강타", uid))
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 702)
+        self.assertEqual(s["quality"], 44)
+        self.assertIn("곱은 불꽃", t)
+        self.assertIn("품질 +4", t)
+
+        # 알 수 없는 인자 → 상태/입구 안내 (세션 유지)
+        self.rng(0.5)
+        t = self.all_text(self.post("제작 ???", uid))
+        self.assertIn("알 수 없는 제작 명령", t)
+        self.assertIsNotNone(self.get_player(uid)["workshop_session"])
+
+        # 손상 세션(bp_id 999) → 조용히 정리하고 입구 카드
+        self.set_player(uid, workshop_session={"bp_id": 999})
+        r = self.post("공방", uid)
+        self.assertIn("명장 공방", self.all_text(r))
+        self.assertEqual(self.card_url(r), "https://samguk-bot-1.onrender.com/img/scene/workshop.jpg")
+        self.assertIsNone(self.get_player(uid)["workshop_session"])
+
+        # 망가진 수치 → 세션 정규화 (온도 400~1150 · 진척 0~target · 내구 0~100 · 품질 0~100 · 턴 0~max)
+        self.set_player(uid, workshop_session={"bp_id": 1, "temp": 99999, "progress": 999, "durability": -5,
+                                               "turns_left": 999, "quality": -3, "combo": -2, "phase": "???"})
+        self.post("공방", uid)
+        s = self.get_player(uid)["workshop_session"]
+        self.assertEqual(s["temp"], 1150)
+        self.assertEqual(s["progress"], 100)
+        self.assertEqual(s["durability"], 0)
+        self.assertEqual(s["turns_left"], 12)
+        self.assertEqual(s["quality"], 0)
+        self.assertEqual(s["combo"], 0)
+        self.assertEqual(s["phase"], "forge")
+
+        # 구버전 플레이어에 v1.6.0 기본값만 채워지고 기존 필드는 불변
+        legacy = {"name": "옛장수", "gold": 12_345_678, "iron": 7, "food": 9, "enhance_level": 3,
+                  "territories": {"형주": 2}, "weapon": "청룡언월도", "faction": "촉(蜀)"}
+        snapshot = dict(legacy)
+        p = samguk.normalize_player(legacy, self.now)
+        for k, v in snapshot.items():
+            self.assertEqual(p[k], v, f"기존 필드 불변: {k}")
+        self.assertEqual(p["craft_xp"], 0)
+        self.assertEqual(p["craft_date"], "")
+        self.assertEqual(p["craft_gold_today"], 0)
+        self.assertEqual(p["craft_count"], 0)
+        self.assertEqual(p["craft_legend_count"], 0)
+        self.assertEqual(p["craft_codex"], {})
+        self.assertIsNone(p["workshop_session"])
+        # 손상 타입도 안전 정규화
+        bad = samguk.normalize_player({"name": "x", "craft_xp": "-50", "craft_gold_today": "NaN",
+                                       "craft_codex": [], "workshop_session": "oops"}, self.now)
+        self.assertEqual(bad["craft_xp"], 0)
+        self.assertEqual(bad["craft_gold_today"], 0)
+        self.assertEqual(bad["craft_codex"], {})
+        self.assertIsNone(bad["workshop_session"])
+
+    # ── 14. 비밀 누설 0 · 튜토리얼 · 폴백 · 공개 라우트 ─────────────────────
+    def test_v160_14_no_secret_leaks_tutorial_and_public_routes(self):
+        self.rng(0.5)
+        uid = self.prep("ws-leak", craft_xp=200, iron=2)
+        secrets = ("옥새", "낡은 지도", "trade_secret", "gunryeong_hash", "imperial_seal")
+        seen = []
+
+        def _check(r, tag, words=secrets):
+            raw = json.dumps(r, ensure_ascii=False)
+            for bad in words:
+                self.assertNotIn(bad, raw, f"{tag}: 비밀 누설 {bad}")
+            seen.append(tag)
+
+        _check(self.post("공방", uid), "공방")
+        _check(self.post("공방 도감", uid), "공방 도감")
+        _check(self.post("제작 1", uid), "제작 1")
+        _check(self.post("공방 풀무", uid), "공방 풀무")
+        self.edit_session(uid, temp=750, progress=95, durability=100, quality=30, turns_left=10)
+        _check(self.post("공방 강타", uid), "공방 강타 -> 담금질")
+        _check(self.post("찬물", uid), "찬물 완성")
+        _check(self.post("공방 도감", uid), "공방 도감 2")
+        _check(self.post("공방 포기", uid), "공방 포기")
+        # 튜토리얼은 기존 '낡은 지도'(대장간 항목명)만 있고 '옥새' 계열은 0
+        _check(self.post("튜토리얼", uid), "튜토리얼", ("옥새", "trade_secret", "gunryeong_hash", "imperial_seal"))
+        _check(self.post("없는군령xyz", uid), "폴백")
+        self.assertEqual(len(seen), 10)
+
+        # 튜토리얼 [2/2]에 명장 공방 소개 + 말풍선 950자 이내 + 비밀 단어 없음
+        tut = samguk.build_tutorial_bubbles()
+        self.assertEqual(len(tut), 2)
+        for part in tut:
+            self.assertLessEqual(len(part), 950)
+            self.assertNotIn("옥새", part)
+        self.assertIn("명장 공방", tut[1])
+        self.assertIn("공방", tut[1])
+        self.assertIn("5,000만 G", tut[1])
+        # 폴백 도움말에 명장 공방
+        self.assertIn("명장 공방", samguk.FALLBACK_TEXT)
+
+        # /health · /지도 · /거래소 공개 라우트
+        rawh = self.client.get("/health").get_data(as_text=True)
+        h = json.loads(rawh)
+        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["scenes"], 15)
+        self.assertGreaterEqual(h["players"], 1)
+        for bad in secrets:
+            self.assertNotIn(bad, rawh, f"/health 누설: {bad}")
+        for path in ("/지도", "/거래소"):
+            r = self.client.get(path, headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 200, path)
+            body = r.get_data(as_text=True)
+            for bad in secrets:
+                self.assertNotIn(bad, body, f"{path} 누설: {bad}")
+        r_img = self.client.get("/img/scene/workshop.jpg")
+        self.assertEqual(r_img.status_code, 200)
+        self.assertEqual(r_img.mimetype, "image/jpeg")
+        self.assertEqual(len(r_img.data), os.path.getsize(os.path.join(samguk.SCENE_IMG_DIR, "workshop.jpg")))
 
 
 
