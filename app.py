@@ -91,6 +91,12 @@
    - 납품 대금 = round((등급 기본×도안 배율)/1만)×1만, 하루 5,000만 G 한도(KST 자정 초기화) · 도감 최초 완성 +100만·첫 전설 +500만 G는 한도와 별도로 도안당 1회 · 숙련 XP(하품 10~전설 65, 현철 도안 +15).
    - ~15% 화로 돌풍(+60℃/-45℃/품질 +4) · 턴마다 화로 냉각 -20~35℃ · 내구/턴 소진 시 품질 35 이하 강제 하품 · 기본 대금: 하품 500,000 / 양품 1,200,000 / 상품 2,000,000 / 명품 3,500,000 / 전설 6,000,000.
    - 씬 아트워크 4종 추가(workshop · workshop_forge · workshop_quench · workshop_legend, 800×400 JPEG) → 씬 15종. 기존 12명 플레이어 자산·영지·거래·옥새 데이터 불변.
+20. [v1.7.0 병종 분배·삼각상성 — 2026-12-30] 은우님 지시 "야 모병을 하고 창병 방패병 궁수로 직접 분배하게 해줘 이미 있는 병사들은 다 창병으로 바꿔주고" · 선택 "🔄 삼각상성만 (기본 전투력은 동일 10점, 유저 쟁탈·전쟁 상성만 적용)".
+   - 병력은 창병(troops_spear)·방패병(troops_shield)·궁수(troops_archer)·미배치(troops_reserve) 4칸으로 나뉘고 troops = 4칸 합계(sync_troops_total). 모병·군량 병력으로 새로 모은 병사는 '미배치'로 들어온다.
+   - '병력'(별칭 병종·편성·병력현황) 현황 · '창병/방패병/궁수 <수|전부>'(별칭 배치/분배 접두·<병종>배치) 분배 · '병력 재배치'(무료, 전부 미배치로 반환).
+   - 1회성 마이그레이션(troops_migrated_v170): 기존 병력은 손실 없이 전부 창병으로 전환. 새 플레이어는 4칸 0 · 플래그 True.
+   - 삼각상성(창병 > 방패병 > 궁수 > 창병): 배치 병력 비율만으로 net ∈ [-1, 1] → 승률 보정 ±10.0%p(소수 1자리). 미배치 병력은 상성 제외. calc_power는 병종 무관 병사당 10점 그대로.
+   - 적용: 영지쟁탈(요새 차감 후 가산, 최종 20~80% 클램프) · 유저 전쟁(war_win_chance + 보정, 10~90% 클램프) · 비밀 옥새 쟁탈(피로도 보정에 합산 후 95% 상한). 토벌·의뢰·약탈·연습전·영지점령은 병종 상성 미적용.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -130,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -352,6 +358,21 @@ DAILY_PILLAGE_LIMIT = 3  # 은우님 확정: 하루 3회
 # 모병 — 은우님 확정: 10명당 500만 골드
 TROOP_BATCH = 10
 TROOP_BATCH_COST = 5_000_000
+
+# [v1.7.0] 병종 분배 — 창병 · 방패병 · 궁수 + 미배치 예비 병력
+TROOP_CLASS_ORDER = ("창병", "방패병", "궁수")
+TROOP_CLASS_FIELDS = {"창병": "troops_spear", "방패병": "troops_shield", "궁수": "troops_archer"}
+TROOP_CLASS_KEYS = ("troops_spear", "troops_shield", "troops_archer", "troops_reserve")
+TROOP_RESERVE_LABEL = "미배치"
+TROOP_MIGRATION_FLAG = "troops_migrated_v170"
+TROOP_MATCHUP_MAX_PCT = 10.0  # 삼각상성(전투력 동일 10점 · 상성만) 최대 보정 ±10.0%p
+# 상성 행렬 [내 병종][상대 병종]: 창병(0) > 방패병(1) > 궁수(2) > 창병(0)
+TROOP_COUNTER_MATRIX = (
+    (0, 1, -1),
+    (-1, 0, 1),
+    (1, -1, 0),
+)
+TROOP_ASSIGN_WORDS = ("전부", "모두", "올인", "다")
 
 # 유저 간 전쟁 — 2일에 3회 (48시간 롤링 창), KST 표시
 WAR_WINDOW_SECONDS = 48 * 3600
@@ -1244,6 +1265,12 @@ def new_player(name: str, now: int) -> dict:
         "craft_legend_count": 0,
         "craft_codex": {},
         "workshop_session": None,
+        # v1.7.0 병종 분배 — 창병·방패병·궁수·미배치 (신규 플레이어: 전부 0 · 마이그레이션 불필요)
+        "troops_spear": 0,
+        "troops_shield": 0,
+        "troops_archer": 0,
+        "troops_reserve": 0,
+        TROOP_MIGRATION_FLAG: True,
     }
 
 
@@ -1383,6 +1410,27 @@ def normalize_player(p: dict, now: int) -> dict:
         p["craft_codex"] = {}
     if not isinstance(p.get("workshop_session"), dict):
         p["workshop_session"] = None
+    # ── v1.7.0 병종 분배(창병·방패병·궁수·미배치) — 1회성 무손실 마이그레이션 ──
+    for _tk in TROOP_CLASS_KEYS:
+        p[_tk] = max(0, _safe_int(p.get(_tk, 0), 0))
+    if not bool(p.get(TROOP_MIGRATION_FLAG, False)):
+        # 기존 플레이어: 총 병력 전부를 창병으로 (한 명도 손실 없음)
+        p["troops_spear"] = max(0, _safe_int(p.get("troops", 0), 0))
+        p["troops_shield"] = 0
+        p["troops_archer"] = 0
+        p["troops_reserve"] = 0
+        p[TROOP_MIGRATION_FLAG] = True
+    else:
+        p[TROOP_MIGRATION_FLAG] = True
+        _breakdown = p["troops_spear"] + p["troops_shield"] + p["troops_archer"] + p["troops_reserve"]
+        _stored_total = max(0, _safe_int(p.get("troops", 0), 0))
+        if _breakdown != _stored_total:
+            # 병종 칸과 총 병력이 어긋난 예외 상태(구버전·직접 수정) — 총 병력 불변 원칙으로 창병에 흡수
+            p["troops_spear"] = _stored_total
+            p["troops_shield"] = 0
+            p["troops_archer"] = 0
+            p["troops_reserve"] = 0
+    sync_troops_total(p)
     for obsolete in ("sword_index", "mission_count", "last_supply", "last_war", "last_pillage"):
         p.pop(obsolete, None)
     return p
@@ -1527,6 +1575,83 @@ def war_win_chance(attacker_troops: int, defender_troops: int) -> float:
         return 0.5
     diff = (a - d) / total
     return round(max(0.2, min(0.8, 0.5 + diff * 0.3)), 4)
+
+
+# ── [v1.7.0] 병종 분배·삼각상성 헬퍼 ─────────────────────────────────────────
+def sync_troops_total(player: dict) -> int:
+    """창병+방패병+궁수+미배치 합을 총병력(player['troops'])으로 동기화 (음수 불가)."""
+    total = 0
+    for key in TROOP_CLASS_KEYS:
+        v = max(0, _safe_int(player.get(key, 0), 0))
+        player[key] = v
+        total += v
+    player["troops"] = total
+    return total
+
+
+def _has_troop_class_fields(player: dict) -> bool:
+    return any(k in player for k in TROOP_CLASS_KEYS)
+
+
+def troop_counts(player: dict) -> dict:
+    """{'창병','방패병','궁수','미배치'} 개수. v1.7.0 이전 형식(병종 칸 없음)은 모두 창병으로 간주."""
+    if not _has_troop_class_fields(player):
+        return {"창병": max(0, _safe_int(player.get("troops", 0), 0)), "방패병": 0, "궁수": 0, TROOP_RESERVE_LABEL: 0}
+    out = {cls: max(0, _safe_int(player.get(field, 0), 0)) for cls, field in TROOP_CLASS_FIELDS.items()}
+    out[TROOP_RESERVE_LABEL] = max(0, _safe_int(player.get("troops_reserve", 0), 0))
+    return out
+
+
+def deployed_troops(player: dict) -> int:
+    c = troop_counts(player)
+    return c["창병"] + c["방패병"] + c["궁수"]
+
+
+def primary_troop_class(player: dict):
+    """배치 병력 최다 병종 (동률이면 창병 → 방패병 → 궁수 순). 배치 병력이 없으면 None."""
+    c = troop_counts(player)
+    best, best_n = None, 0
+    for cls in TROOP_CLASS_ORDER:
+        if c[cls] > best_n:
+            best, best_n = cls, c[cls]
+    return best
+
+
+def troop_breakdown_text(player: dict) -> str:
+    c = troop_counts(player)
+    return f"창병 {c['창병']:,} · 방패병 {c['방패병']:,} · 궁수 {c['궁수']:,} · {TROOP_RESERVE_LABEL} {c[TROOP_RESERVE_LABEL]:,}"
+
+
+def troop_matchup_bonus_pct(attacker: dict, defender: dict) -> float:
+    """삼각상성(창병 > 방패병 > 궁수 > 창병) 승률 보정 %p — -10.0 ~ +10.0.
+    배치 병력(창병·방패병·궁수) 비율로만 계산하며 미배치 예비 병력은 제외한다.
+    어느 한 쪽이라도 배치 병력이 0이면 0.0%p."""
+    a = troop_counts(attacker)
+    d = troop_counts(defender)
+    av = (a["창병"], a["방패병"], a["궁수"])
+    dv = (d["창병"], d["방패병"], d["궁수"])
+    tot_a = sum(av)
+    tot_d = sum(dv)
+    if tot_a <= 0 or tot_d <= 0:
+        return 0.0
+    net = 0.0
+    for i in range(3):
+        for j in range(3):
+            sign = TROOP_COUNTER_MATRIX[i][j]
+            if sign:
+                net += (av[i] / tot_a) * (dv[j] / tot_d) * sign
+    return round(net * TROOP_MATCHUP_MAX_PCT, 1)
+
+
+def troop_matchup_line(attacker: dict, defender: dict) -> str:
+    """결과 화면용 한 줄 — '병종 상성: +X.X%p (내 주력 창병 vs 상대 주력 방패병)'."""
+    bonus = troop_matchup_bonus_pct(attacker, defender)
+    sign = "+" if bonus >= 0 else ""
+    if deployed_troops(attacker) <= 0 or deployed_troops(defender) <= 0:
+        return f"병종 상성: {sign}{bonus:.1f}%p (배치 병력 없음 — 미배치 병력은 상성 제외)"
+    my_p = primary_troop_class(attacker) or "없음"
+    opp_p = primary_troop_class(defender) or "없음"
+    return f"병종 상성: {sign}{bonus:.1f}%p (내 주력 {my_p} vs 상대 주력 {opp_p})"
 
 
 def war_attempts_used(player: dict, now: int) -> int:
@@ -3690,6 +3815,7 @@ def build_tutorial_bubbles() -> list:
         "• 토벌 초급 / 중급 / 상급 — 일 1회 · 패배해도 손실 0 · 골드 + 파괴방지권\n\n"
         "🏰 영지 · 군사 · 전쟁\n"
         "• 모병 — 10명 500만 G · 영지점령 · 영지강화 (위계: 산 < 일반영지 < 궁)\n"
+        "• 병력 — 창병·방패병·궁수 분배('창병 10') · 삼각상성 창병 > 방패병 > 궁수 > 창병(±10%p)\n"
         "• 약탈 — 일 3회 · 전쟁 — 2일에 3회 (전투력은 전쟁 승패에 일절 반영되지 않으며 일정) · 연습전 · /지도\n"
         "• 영지쟁탈 — 점령된 타 주군 영지 1곳 공성(같은 세력 포함) · 하루 3회 · 참전비 1,000만 G · 최소 병력 10명 · 승리 시 영지 획득(+Lv 유지), 패배 시 참전비만 소모\n"
         "• 주간 초기화 — 매주 월요일 00시(KST) 주간 점수·영지 점령 초기화 (첫 영지 초기화: 2027-01-04)\n"
@@ -3775,6 +3901,7 @@ def _cmd_info(db, player, now):
         f"   · {nxt}",
         f"💪 전투력: {calc_power(player):,} (일정 유지 · 전쟁 승패에는 미반영)",
         f"🛡️ 보유 병력: {player['troops']:,}명",
+        f"   · {troop_breakdown_text(player)}",
         f"🏰 보유 영지 {len(ters)}곳: {ter_txt}",
         f"   · 다음 영지 강화 비용: {fmt_gold_full(TERRITORY_UPGRADE_COST)} (최대 +{TERRITORY_MAX_LEVEL}강)",
         f"📅 오늘 보급: {max(0, sup_left)}/{DAILY_SUPPLY_LIMIT}회 남음 · 오늘 약탈: {max(0, pil_left)}/{DAILY_PILLAGE_LIMIT}회 남음",
@@ -4108,13 +4235,142 @@ def _cmd_draft(db, player, now, arg: str):
             default_quick_replies(),
         )
     player["gold"] -= cost
-    player["troops"] = int(player.get("troops", 0)) + count
+    # [v1.7.0] 새로 모은 병사는 '미배치'로 들어온다 (군량 병력과 동일)
+    player["troops_reserve"] = max(0, _safe_int(player.get("troops_reserve", 0), 0)) + count
+    sync_troops_total(player)
     return reply(
         f"🛡️ 모병 완료! 군사 {count:,}명을 모았습니다.\n"
         f"• 소모 자금: {fmt_gold_full(cost)} ({TROOP_BATCH}명당 {fmt_gold(TROOP_BATCH_COST)})\n"
-        f"• 보유 병력: {player['troops']:,}명\n"
+        f"• {TROOP_RESERVE_LABEL} +{count:,}명 → {TROOP_RESERVE_LABEL} {player['troops_reserve']:,}명\n"
+        f"• 보유 병력: {player['troops']:,}명 ({troop_breakdown_text(player)})\n"
+        f"• 분배: '창병 10' · '방패병 10' · '궁수 10' · '창병 전부' ('병력'으로 현황)\n"
         f"• 남은 자금: {fmt_gold_full(player['gold'])}",
-        [qr("내정보"), qr("영지점령"), qr("전쟁"), qr("보급"), qr("검강화")],
+        [qr("병력"), qr("창병 10"), qr("방패병 10"), qr("궁수 10"), qr("내정보")],
+    )
+
+
+def _parse_troop_assign(utterance: str):
+    """'창병 10' · '배치 창병 10' · '분배 창병 10' · '방패병배치 3' · '궁수 전부' 파싱 → (병종, 인자) 또는 None."""
+    s = "".join(str(utterance or "").split())
+    for pre in ("배치", "분배"):
+        if s.startswith(pre) and len(s) > len(pre):
+            s = s[len(pre):]
+            break
+    for cls in TROOP_CLASS_ORDER:
+        if not s.startswith(cls):
+            continue
+        rest = s[len(cls):]
+        if rest.startswith("배치") or rest.startswith("분배"):
+            rest = rest[2:]
+        return cls, rest
+    return None
+
+
+def _cmd_troops_menu(db, player, now):
+    """'병력' — 병종 현황 · 주력 · 삼각상성 · 분배/재배치 안내 (읽기 전용)."""
+    c = troop_counts(player)
+    deployed = c["창병"] + c["방패병"] + c["궁수"]
+    primary = primary_troop_class(player)
+    if primary:
+        primary_txt = f"{primary} ({c[primary]:,}명)"
+    elif c[TROOP_RESERVE_LABEL] > 0:
+        primary_txt = f"없음 — {TROOP_RESERVE_LABEL} 병력만 있습니다. '창병 10'처럼 분배하십시오."
+    else:
+        primary_txt = "없음 — '모병'으로 병력을 모집하십시오."
+    lines = [
+        "🛡️ [병력 현황 — 병종 분배]",
+        f"• 보유 병력: {player['troops']:,}명 (배치 {deployed:,} · {TROOP_RESERVE_LABEL} {c[TROOP_RESERVE_LABEL]:,})",
+        f"• 창병 {c['창병']:,} · 방패병 {c['방패병']:,} · 궁수 {c['궁수']:,} · {TROOP_RESERVE_LABEL} {c[TROOP_RESERVE_LABEL]:,}",
+        f"• 주력 병종: {primary_txt}",
+        "• 삼각상성: 창병 > 방패병 > 궁수 > 창병",
+        f"   · 전쟁·영지쟁탈 승률에 최대 ±{TROOP_MATCHUP_MAX_PCT:.1f}%p (배치 병력 비율만큼 · {TROOP_RESERVE_LABEL} 병력 제외)",
+        "",
+        "• 분배: '창병 <수|전부>' · '방패병 <수|전부>' · '궁수 <수|전부>' (예: 창병 10 · 궁수 전부)",
+        "• 재배치: '병력 재배치' — 창병·방패병·궁수를 모두 " + TROOP_RESERVE_LABEL + "로 무료 반환",
+    ]
+    return kakao_text(
+        "\n".join(lines),
+        [qr("병력"), qr("창병 10"), qr("방패병 10"), qr("궁수 10"), qr("병력 재배치"), qr("내정보")],
+    )
+
+
+def _cmd_troop_assign(db, player, now, cls: str, arg: str):
+    """'창병 <수|전부>' — 미배치 예비 병력을 선택한 병종으로 이동."""
+    field = TROOP_CLASS_FIELDS[cls]
+    reserve = max(0, _safe_int(player.get("troops_reserve", 0), 0))
+    cur = max(0, _safe_int(player.get(field, 0), 0))
+    qrs = [qr("병력"), qr("창병 10"), qr("방패병 10"), qr("궁수 10"), qr("병력 재배치"), qr("내정보")]
+    token = "".join((arg or "").split())
+    if not token:
+        # 병종 이름만 입력 — 현황과 사용법 안내 (거절 아님)
+        lines = [
+            f"🛡️ [{cls} — {cur:,}명 · {TROOP_RESERVE_LABEL} {reserve:,}명]",
+            f"• 보유 병력: {player['troops']:,}명 ({troop_breakdown_text(player)})",
+            "• 삼각상성: 창병 > 방패병 > 궁수 > 창병",
+            f"• 분배: '{cls} 10' · '{cls} 전부' — {TROOP_RESERVE_LABEL} 병력에서 옮깁니다.",
+        ]
+        if reserve <= 0:
+            lines.append(f"• 현재 {TROOP_RESERVE_LABEL} 병력이 없습니다. '모병'으로 모은 뒤 분배하십시오.")
+        return kakao_text("\n".join(lines), qrs)
+    if token in TROOP_ASSIGN_WORDS:
+        n = reserve
+    else:
+        num_txt = token[:-1] if token.endswith("명") else token
+        if not num_txt.isdigit() or int(num_txt) <= 0:
+            return kakao_text(
+                f"주군, '{cls}' 분배는 숫자 또는 '전부'로 명하십시오. (예: '{cls} 10', '{cls} 전부')\n"
+                f"• {TROOP_RESERVE_LABEL} 병력: {reserve:,}명 · {cls}: {cur:,}명",
+                qrs,
+            )
+        n = int(num_txt)
+    if reserve <= 0:
+        return kakao_text(
+            f"🛡️ [{cls} 분배] — {TROOP_RESERVE_LABEL} 예비 병력이 없습니다. (현재 {cls} {cur:,}명)\n"
+            f"• '모병'(10명 500만 G) · '군량 병력'(50석 → 10명)으로 병력을 모은 뒤 분배하십시오.\n"
+            f"• 이미 배치한 병사를 옮기려면 '병력 재배치'(무료) 후 다시 분배하십시오.",
+            qrs,
+        )
+    if reserve < n:
+        return kakao_text(
+            f"🛡️ [{cls} 분배] — {TROOP_RESERVE_LABEL} 병력이 부족합니다.\n"
+            f"• 요청 {n:,}명 · {TROOP_RESERVE_LABEL} {reserve:,}명 (부족 {n - reserve:,}명)\n"
+            f"• '{cls} {reserve}' 또는 '{cls} 전부'로 있는 만큼만 배치할 수 있습니다.",
+            qrs,
+        )
+    player["troops_reserve"] = reserve - n
+    player[field] = cur + n
+    sync_troops_total(player)
+    return kakao_text(
+        f"🛡️ [병종 배치 — {cls} +{n:,}명]\n"
+        f"• {TROOP_RESERVE_LABEL} {reserve:,}명 → {player['troops_reserve']:,}명 · {cls} {cur:,}명 → {player[field]:,}명\n"
+        f"• 보유 병력: {player['troops']:,}명 ({troop_breakdown_text(player)})\n"
+        f"• 삼각상성: 창병 > 방패병 > 궁수 > 창병 (±{TROOP_MATCHUP_MAX_PCT:.1f}%p · {TROOP_RESERVE_LABEL} 제외)",
+        qrs,
+    )
+
+
+def _cmd_troop_reset(db, player, now):
+    """'병력 재배치' — 배치한 창병·방패병·궁수를 모두 미배치로 무료 반환 (손실 0)."""
+    c = troop_counts(player)
+    moved = c["창병"] + c["방패병"] + c["궁수"]
+    qrs = [qr("병력"), qr("창병 10"), qr("방패병 10"), qr("궁수 10"), qr("내정보")]
+    if moved <= 0:
+        return kakao_text(
+            f"♻️ [병력 재배치] — 되돌릴 배치 병력이 없습니다.\n"
+            f"• 보유 병력: {player['troops']:,}명 ({troop_breakdown_text(player)})",
+            qrs,
+        )
+    player["troops_spear"] = 0
+    player["troops_shield"] = 0
+    player["troops_archer"] = 0
+    player["troops_reserve"] = c[TROOP_RESERVE_LABEL] + moved
+    sync_troops_total(player)
+    return kakao_text(
+        f"♻️ [병력 재배치 완료 — 무료 · 손실 0]\n"
+        f"• 창병 {c['창병']:,} · 방패병 {c['방패병']:,} · 궁수 {c['궁수']:,} → {TROOP_RESERVE_LABEL} +{moved:,}명\n"
+        f"• 보유 병력: {player['troops']:,}명 ({troop_breakdown_text(player)})\n"
+        f"• 원하는 병종으로 다시 분배하십시오: '창병 10' · '방패병 10' · '궁수 10' · '창병 전부'",
+        qrs,
     )
 
 
@@ -4476,7 +4732,11 @@ def _cmd_war(db, player, uid, now, args: list):
 
     mine = int(player.get("troops", 0))
     theirs = int(opp.get("troops", 0))
-    chance = war_win_chance(mine, theirs)  # 전투력 미반영 — 병력만
+    base_chance = war_win_chance(mine, theirs)  # 전투력 미반영 — 병력만
+    # [v1.7.0] 삼각상성 보정(±10.0%p)을 가산 후 10~90% 클램프
+    matchup_pct = troop_matchup_bonus_pct(player, opp)
+    chance = round(max(0.10, min(0.90, base_chance + matchup_pct / 100.0)), 4)
+    matchup_line = troop_matchup_line(player, opp)
     player.setdefault("war_times", []).append(now)
     won = _rng() < chance
     remaining_after = max(0, remaining - 1)
@@ -4502,6 +4762,7 @@ def _cmd_war(db, player, uid, now, args: list):
         intro = (
             f"🏆 전쟁 승리! {opp.get('name')}[{opp.get('faction')}] 주군을 꺾었습니다.\n"
             f"· 승률 {chance * 100:.1f}% (내 병력 {mine:,}명 vs 상대 병력 {theirs:,}명 · 전투력 미반영)\n"
+            f"· {matchup_line}\n"
             f"· 보상: {got_txt} + {fmt_gold_full(WAR_WIN_GOLD)}\n"
             f"· 3국 미션 점수 +{MISSION_POINTS['war_win']}점 · 남은 출전 {remaining_after}/{WAR_MAX_PER_WINDOW}회"
         )
@@ -4543,6 +4804,7 @@ def _cmd_war(db, player, uid, now, args: list):
     intro = (
         f"💀 전쟁 패배… {opp.get('name')}[{opp.get('faction')}] 주군에게 무릎을 꿇었습니다.\n"
         f"· 승률 {chance * 100:.1f}% (내 병력 {mine:,}명 vs 상대 병력 {theirs:,}명 · 전투력 미반영)\n"
+        f"· {matchup_line}\n"
         f"· 페널티: {'보유 영지 ' + lost_ter + ' 상실' if lost_ter else '상실한 영지 없음'} + {sword_txt}\n"
         f"· 남은 출전 {remaining_after}/{WAR_MAX_PER_WINDOW}회"
     )
@@ -5152,19 +5414,22 @@ def _food_lack_text(player, need: int, what: str):
 
 
 def _cmd_food_troops(db, player, now):
-    """군량 병력 — 50석 → 병력 +10명 (0 G)."""
+    """군량 병력 — 50석 → 병력 +10명 (0 G). [v1.7.0] 새 병사는 미배치로."""
     reply = scene_reply("farm")
     food = int(player.get("food", 0) or 0)
     if food < FOOD_TROOP_COST:
         return _food_lack_text(player, FOOD_TROOP_COST, "군량 병력")
     player["food"] = food - FOOD_TROOP_COST
-    player["troops"] = int(player.get("troops", 0) or 0) + FOOD_TROOP_GAIN
+    player["troops_reserve"] = max(0, _safe_int(player.get("troops_reserve", 0), 0)) + FOOD_TROOP_GAIN
+    sync_troops_total(player)
     return reply(
         "🛡️ [군량 병력 — 군량으로 모병]\n"
         f"• 군량 {FOOD_TROOP_COST}석을 풀어 병력 +{FOOD_TROOP_GAIN}명을 모았습니다. (0 G)\n"
-        f"• 보유 병력: {player['troops']:,}명\n"
+        f"• {TROOP_RESERVE_LABEL} +{FOOD_TROOP_GAIN}명 → {TROOP_RESERVE_LABEL} {player['troops_reserve']:,}명\n"
+        f"• 보유 병력: {player['troops']:,}명 ({troop_breakdown_text(player)})\n"
+        f"• 분배: '창병 10' · '방패병 10' · '궁수 10' · '창병 전부' ('병력'으로 현황)\n"
         f"• 남은 군량: {player['food']:,}석 · 보유 자금: {fmt_gold_full(player['gold'])}",
-        [qr("군량 병력"), qr("둔전"), qr("군량"), qr("의뢰"), qr("내정보")],
+        [qr("병력"), qr("창병 10"), qr("방패병 10"), qr("궁수 10"), qr("내정보")],
     )
 
 
@@ -5504,14 +5769,15 @@ def _seal_relocate_if_needed(db: dict, seal: dict) -> bool:
 
 
 def seal_win_chance(challenger: dict, holder: dict, fatigue_defenses: int):
-    """(최종%, 기본%, 피로도%) — 전투력 비율 20~85% + 방어 피로도 min(30, 횟수×5)%p, 최종 상한 95%."""
+    """(최종%, 기본%, 피로도%) — 전투력 비율 20~85% + 방어 피로도 min(30, 횟수×5)%p + 병종 상성(±10%p), 최종 상한 95%."""
     a = max(0, calc_power(challenger))
     d = max(0, calc_power(holder))
     total = a + d
     ratio = (a / total) if total > 0 else 0.5
     base = max(SEAL_CHANCE_MIN, min(SEAL_CHANCE_MAX, ratio * 100.0))
     bonus = min(SEAL_FATIGUE_CAP, max(0, _safe_int(fatigue_defenses, 0)) * SEAL_FATIGUE_STEP)
-    return min(SEAL_CHANCE_TOTAL_CAP, base + bonus), base, bonus
+    matchup = troop_matchup_bonus_pct(challenger, holder)
+    return min(SEAL_CHANCE_TOTAL_CAP, base + bonus + matchup), base, bonus
 
 
 def _cmd_craft_mystery_map(db, player, now):
@@ -5782,14 +6048,15 @@ def _territory_shield_until(db: dict, name: str) -> int:
 
 
 def territory_contest_chance(attacker: dict, defender: dict, ter_lv: int):
-    """(최종%, 기본%, 요새 차감%p) — 전투력 비율 25~85% 에서 (Lv-1)×3%p 차감, 최종 20~80% 클램프."""
+    """(최종%, 기본%, 요새 차감%p) — 전투력 비율 25~85% − (Lv-1)×3%p + 병종 상성(±10%p), 최종 20~80% 클램프."""
     a = max(0, calc_power(attacker))
     d = max(0, calc_power(defender))
     total = a + d
     ratio = (a / total) if total > 0 else 0.5
     base = max(CONTEST_BASE_MIN, min(CONTEST_BASE_MAX, ratio * 100.0))
     fort = max(0, _safe_int(ter_lv, 1) - 1) * CONTEST_FORTIFY_PER_LEVEL
-    final = max(CONTEST_FINAL_MIN, min(CONTEST_FINAL_MAX, base - fort))
+    matchup = troop_matchup_bonus_pct(attacker, defender)
+    final = max(CONTEST_FINAL_MIN, min(CONTEST_FINAL_MAX, base - fort + matchup))
     return final, base, fort
 
 
@@ -5899,6 +6166,7 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
         return reply(f"❌ {ter_name}의 주인 정보를 찾지 못했습니다.", [qr("영지쟁탈")])
     lv = int(own["level"])
     chance, _base, fort = territory_contest_chance(player, old_owner, lv)
+    matchup_line = troop_matchup_line(player, old_owner)
     player["gold"] = my_gold - CONTEST_ENTRY_COST
     player["contest_count"] = used + 1
     used_after = used + 1
@@ -5921,6 +6189,7 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
         intro = (
             f"🏆 영지쟁탈 승리! {own['name']}[{own['faction']}]의 {ter_name}({rank}) +{lv_now}강을 차지했습니다.\n"
             f"· 승률 {chance:.1f}% (전투력 {calc_power(player):,} vs {calc_power(old_owner):,} · 수비 +{lv_now}강 보정 -{fort:g}%p)\n"
+            f"· {matchup_line}\n"
             f"· 참전비 {fmt_gold(CONTEST_ENTRY_COST)} 차감 · 3국 미션 점수 +{CONTEST_WIN_WEEK_SCORE}점\n"
             f"· 🛡️ {ter_name}은(는) {CONTEST_SHIELD_SECONDS // 60}분간 재쟁탈 보호됩니다.\n"
             f"· 오늘 남은 쟁탈: {left_after}/{DAILY_CONTEST_LIMIT}회 · 보유 자금: {fmt_gold(player['gold'])}"
@@ -5940,6 +6209,7 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
     intro = (
         f"🛡️ 영지쟁탈 패배 — {own['name']}[{own['faction']}]의 {ter_name}({rank}) +{lv}강 수비를 뚫지 못했습니다.\n"
         f"· 승률 {chance:.1f}% (전투력 {calc_power(player):,} vs {calc_power(old_owner):,} · 수비 +{lv}강 보정 -{fort:g}%p)\n"
+        f"· {matchup_line}\n"
         f"· 손실: 참전비 {fmt_gold(CONTEST_ENTRY_COST)}뿐 — 검·영지·병력은 그대로입니다.\n"
         f"· 오늘 남은 쟁탈: {left_after}/{DAILY_CONTEST_LIMIT}회 · 보유 자금: {fmt_gold(player['gold'])}"
     )
@@ -7480,6 +7750,15 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
 
     # ── v1.1.0 수급처 확장 명령 (출석 · 의뢰/순찰 · 토벌 · 방지권) ──
     compact = "".join(u.split())
+
+    # ── [v1.7.0] 병종 분배·삼각상성 — '병력' 현황 · '창병/방패병/궁수 <수|전부>' · '병력 재배치' ──
+    if compact in ("병력", "병종", "편성", "병력현황"):
+        return _cmd_troops_menu(db, player, now)
+    if compact in ("병력재배치", "재배치", "병종초기화", "병력초기화"):
+        return _cmd_troop_reset(db, player, now)
+    troop_assign = _parse_troop_assign(u)
+    if troop_assign is not None:
+        return _cmd_troop_assign(db, player, now, troop_assign[0], troop_assign[1])
 
     # ── [v1.6.0] 명장 공방 — 공방·제작·도감 계열 + (세션 활성 시만) 맨몸 단축 명령 (대장간과 별개) ──
     ws_resp = _route_workshop(player, compact, now)

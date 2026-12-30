@@ -2314,9 +2314,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "1.6.0")
+        self.assertEqual(samguk.APP_VERSION, "1.7.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["version"], "1.7.0")
         self.assertEqual(h["scenes"], 15)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -3203,9 +3203,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "1.6.0")
+        self.assertEqual(samguk.APP_VERSION, "1.7.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["version"], "1.7.0")
         self.assertEqual(h["scenes"], 15)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -4306,7 +4306,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["version"], "1.7.0")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4924,7 +4924,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["version"], "1.7.0")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6299,7 +6299,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["version"], "1.7.0")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6428,7 +6428,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["version"], "1.7.0")
 
 
 
@@ -6780,7 +6780,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["version"], "1.7.0")
         self.assertEqual(h["scenes"], 15)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7572,7 +7572,7 @@ class TestV160Workshop(SamgukTestCase):
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.6.0")
+        self.assertEqual(h["version"], "1.7.0")
         self.assertEqual(h["scenes"], 15)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -7588,6 +7588,603 @@ class TestV160Workshop(SamgukTestCase):
         self.assertEqual(r_img.mimetype, "image/jpeg")
         self.assertEqual(len(r_img.data), os.path.getsize(os.path.join(samguk.SCENE_IMG_DIR, "workshop.jpg")))
 
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+class TestV170TroopClasses(SamgukTestCase):
+    """[v1.7.0] 병종 분배(창병·방패병·궁수·미배치) + 삼각상성(±10.0%p) + 1회성 무손실 마이그레이션.
+
+    · 기존 병력은 1회성 마이그레이션(troops_migrated_v170)으로 전부 창병 전환 · 한 명도 손실 없음 · 멱등.
+    · 모병·군량 병력으로 모은 병사는 '미배치'로 들어오고 '창병/방패병/궁수 <수|전부>'로 직접 분배.
+    · 창병 > 방패병 > 궁수 > 창병 · 승률 보정 ±10.0%p(미배치 제외) — 영지쟁탈·전쟁·비밀 옥새 쟁탈에만 적용.
+    · calc_power는 병종 무관 병사당 10점 그대로(전투력 불변).
+    """
+
+    def _new(self, uid, **fields):
+        self.post("내정보", uid)
+        if fields:
+            self.set_player(uid, **fields)
+        return self.get_player(uid)
+
+    def _set_troops(self, uid, spear=0, shield=0, archer=0, reserve=0, **extra):
+        total = spear + shield + archer + reserve
+        self.set_player(uid, troops=total, troops_spear=spear, troops_shield=shield,
+                        troops_archer=archer, troops_reserve=reserve, **extra)
+
+    @staticmethod
+    def _p(troops=0, spear=0, shield=0, archer=0, reserve=0, enhance_level=0, tier=1, territories=None):
+        return {
+            "troops": troops, "troops_spear": spear, "troops_shield": shield,
+            "troops_archer": archer, "troops_reserve": reserve,
+            "troops_migrated_v170": True, "enhance_level": enhance_level, "tier": tier,
+            "territories": dict(territories or {}),
+        }
+
+    @staticmethod
+    def _qr_labels(data):
+        return [q["label"] for q in data["template"].get("quickReplies", [])]
+
+    def _legacy_player(self, name, troops, gold=12_345_678):
+        """v1.6.0 이전 저장 형식 — 병종 칸·마이그레이션 플래그가 없는 플레이어."""
+        p = samguk.new_player(name, self.now)
+        for k in ("troops_spear", "troops_shield", "troops_archer", "troops_reserve",
+                  samguk.TROOP_MIGRATION_FLAG):
+            p.pop(k, None)
+        p["troops"] = troops
+        p["gold"] = gold
+        return p
+
+    # ── 01: 스키마 + 1회성 마이그레이션 + 멱등성 + 값 정화 ──────────────────
+    def test_v170_01_schema_migration_once_lossless_and_idempotent(self):
+        np = samguk.new_player("신규장수", self.now)
+        for k in ("troops_spear", "troops_shield", "troops_archer", "troops_reserve"):
+            self.assertEqual(np[k], 0, k)
+        self.assertIs(np[samguk.TROOP_MIGRATION_FLAG], True)
+
+        # 구버전 저장 형식(병종 칸·플래그 없음): 총 병력 전부 → 창병, 손실 0, 다른 자산 불변
+        legacy = {"name": "구장수", "gold": 777, "troops": 37, "territories": {"형주": 2}}
+        p = samguk.normalize_player(legacy, self.now)
+        self.assertEqual(p["troops_spear"], 37)
+        self.assertEqual((p["troops_shield"], p["troops_archer"], p["troops_reserve"]), (0, 0, 0))
+        self.assertEqual(p["troops"], 37, "한 명도 손실 없음")
+        self.assertIs(p[samguk.TROOP_MIGRATION_FLAG], True)
+        self.assertEqual(p["gold"], 777, "다른 자산 불변")
+
+        # 두 번째 normalize: 사용자가 나눠 둔 창병·방패병·궁수·미배치를 절대 덮어쓰지 않는다 (멱등)
+        p.update({"troops_spear": 30, "troops_shield": 5, "troops_archer": 3, "troops_reserve": 2, "troops": 40})
+        q = samguk.normalize_player(dict(p), self.now)
+        self.assertEqual((q["troops_spear"], q["troops_shield"], q["troops_archer"], q["troops_reserve"]),
+                         (30, 5, 3, 2))
+        self.assertEqual(q["troops"], 40)
+
+        # 음수·비정수·None 정화 후 합계 동기화 (유효 값 보존)
+        dirty = {"troops": 3, "troops_spear": -5, "troops_shield": "abc", "troops_archer": 3.0,
+                 "troops_reserve": None, "troops_migrated_v170": True}
+        d = samguk.normalize_player(dirty, self.now)
+        self.assertEqual((d["troops_spear"], d["troops_shield"], d["troops_archer"], d["troops_reserve"]),
+                         (0, 0, 3, 0))
+        self.assertEqual(d["troops"], 3)
+        # 총병력만 외부에서 덮어쓴 예외 상태(병종 칸과 불일치)는 총병력을 보존(창병 흡수)
+        mism = {"troops": 99, "troops_spear": 0, "troops_shield": 0, "troops_archer": 0,
+                "troops_reserve": 0, "troops_migrated_v170": True}
+        m = samguk.normalize_player(mism, self.now)
+        self.assertEqual((m["troops"], m["troops_spear"]), (99, 99))
+
+        # sync_troops_total 단독 검증 — 음수 칸은 0으로 고정, 총병력 = 4칸 합
+        x = {"troops_spear": 10, "troops_shield": -2, "troops_archer": 4, "troops_reserve": 5, "troops": 0}
+        self.assertEqual(samguk.sync_troops_total(x), 19)
+        self.assertEqual(x["troops"], 19)
+        self.assertEqual(x["troops_shield"], 0)
+
+    # ── 02: 실제 저장파일 + webhook 으로 마이그레이션 영속화 (무손실·다른 유저 보존) ──
+    def test_v170_02_webhook_migrates_legacy_save_persists_and_keeps_breakdown(self):
+        with open(samguk.SAVE_FILE, "w", encoding="utf-8") as f:
+            json.dump({
+                "old1": self._legacy_player("노장", 37),
+                "old2": self._legacy_player("신병", 64, gold=999),
+            }, f, ensure_ascii=False)
+        t = self.all_text(self.post("내정보", "old1"))
+        self.assertIn("보유 병력: 37명", t)
+        self.assertIn("창병 37 · 방패병 0 · 궁수 0 · 미배치 0", t)
+        saved = self.load_save()
+        self.assertEqual(samguk.player_count(saved), 2, "플레이어 기록 유지(초기화 없음)")
+        o1 = saved["old1"]
+        self.assertEqual((o1["troops"], o1["troops_spear"], o1["troops_shield"], o1["troops_archer"], o1["troops_reserve"]),
+                         (37, 37, 0, 0, 0))
+        self.assertIs(o1[samguk.TROOP_MIGRATION_FLAG], True)
+        self.assertEqual(o1["gold"], 12_345_678, "골드·기존 기록 불변")
+        self.assertEqual(saved["old2"]["troops"], 64, "다른 유저 병력 보존")
+
+        # 재배치 → 분배 → 다음 명령(재정규화)에서도 분배 결과가 덮어쓰이지 않는다
+        self.post("병력 재배치", "old1")
+        self.post("창병 7", "old1")
+        self.post("방패병 10", "old1")
+        self.post("궁수 5", "old1")
+        before = json.dumps(self.get_player("old1"), sort_keys=True, ensure_ascii=False)
+        self.post("내정보", "old1")
+        after = json.dumps(self.get_player("old1"), sort_keys=True, ensure_ascii=False)
+        self.assertEqual(before, after, "읽기 전용 재정규화는 멱등")
+        o1 = self.get_player("old1")
+        self.assertEqual((o1["troops_spear"], o1["troops_shield"], o1["troops_archer"], o1["troops_reserve"]),
+                         (7, 10, 5, 15))
+        self.assertEqual(o1["troops"], 37)
+
+        # 두 번째 구버전 유저도 자기 차례에 무손실 마이그레이션
+        self.post("내정보", "old2")
+        o2 = self.get_player("old2")
+        self.assertEqual((o2["troops"], o2["troops_spear"]), (64, 64))
+        self.assertEqual(o2["gold"], 999)
+
+    # ── 03: 모병·군량 병력 → 미배치, 총병력 동기화 ──────────────────────────
+    def test_v170_03_recruit_and_food_troops_go_to_reserve(self):
+        uid = "v170-rec"
+        self.post("내정보", uid)
+        r = self.post("모병", uid)
+        t = self.all_text(r)
+        p = self.get_player(uid)
+        self.assertEqual((p["troops"], p["troops_reserve"], p["troops_spear"], p["troops_shield"], p["troops_archer"]),
+                         (10, 10, 0, 0, 0))
+        self.assertIn("미배치 +10명", t)
+        self.assertIn("창병 0 · 방패병 0 · 궁수 0 · 미배치 10", t)
+        for s in ("창병 10", "방패병 10", "궁수 10", "창병 전부"):
+            self.assertIn(s, t)
+        self.assertEqual(self._qr_labels(r), ["병력", "창병 10", "방패병 10", "궁수 10", "내정보"])
+
+        self.set_player(uid, gold=20_000_000)
+        self.post("모병 30", uid)
+        p = self.get_player(uid)
+        self.assertEqual((p["troops"], p["troops_reserve"], p["gold"]), (40, 40, 5_000_000))
+
+        # 군량 병력: 50석 → 미배치 +10명
+        self.set_player(uid, food=89)
+        r2 = self.post("군량 병력", uid)
+        t2 = self.all_text(r2)
+        p = self.get_player(uid)
+        self.assertEqual((p["troops"], p["troops_reserve"], p["food"]), (50, 50, 39))
+        self.assertIn("병력 +10명", t2)
+        self.assertIn("미배치 +10명 → 미배치 50명", t2)
+        self.assertIn("창병 0 · 방패병 0 · 궁수 0 · 미배치 50", t2)
+        self.assertEqual(self._qr_labels(r2), ["병력", "창병 10", "방패병 10", "궁수 10", "내정보"])
+
+        # 별칭 '/둔전 모병'도 미배치로
+        self.set_player(uid, food=90)
+        self.post("/둔전 모병", uid)
+        p = self.get_player(uid)
+        self.assertEqual((p["troops"], p["troops_reserve"], p["food"]), (60, 60, 40))
+        # 군량 부족 거절은 상태 무변
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        self.assertIn("군량이 부족합니다", self.all_text(self.post("군량 병력", uid)))
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
+
+    # ── 04: 창병/방패병/궁수 배치 · 별칭 · 맨몸 안내 · 오류 거절 ───────────
+    def test_v170_04_assign_commands_aliases_bare_info_and_errors(self):
+        uid = "v170-asg"
+        self.post("내정보", uid)
+        self._set_troops(uid, reserve=60)
+
+        t = self.all_text(self.post("창병 10", uid))
+        p = self.get_player(uid)
+        self.assertEqual((p["troops_spear"], p["troops_reserve"], p["troops"]), (10, 50, 60))
+        self.assertIn("병종 배치 — 창병 +10명", t)
+        self.assertIn("미배치 60명 → 50명 · 창병 0명 → 10명", t)
+        self.assertIn("창병 10 · 방패병 0 · 궁수 0 · 미배치 50", t)
+
+        self.post("방패병 20", uid)        # shield 20 · reserve 30
+        self.post("궁수 5명", uid)          # archer 5 · reserve 25
+        self.post("배치 창병 5", uid)       # spear 15 · reserve 20
+        self.post("분배 방패병 5", uid)     # shield 25 · reserve 15
+        self.post("창병배치 5", uid)        # spear 20 · reserve 10
+        self.post("방패병배치 3", uid)      # shield 28 · reserve 7
+        self.post("궁수배치 2", uid)        # archer 7 · reserve 5
+        p = self.get_player(uid)
+        self.assertEqual((p["troops_spear"], p["troops_shield"], p["troops_archer"], p["troops_reserve"], p["troops"]),
+                         (20, 28, 7, 5, 60))
+
+        # '모두' = 남은 미배치 전부
+        t_all = self.all_text(self.post("창병 모두", uid))
+        p = self.get_player(uid)
+        self.assertEqual((p["troops_spear"], p["troops_reserve"], p["troops"]), (25, 0, 60))
+        self.assertIn("창병 +5명", t_all)
+
+        # 미배치 0 → 명확한 거절 (상태 무변)
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        t_zero = self.all_text(self.post("창병 올인", uid))
+        self.assertIn("미배치 예비 병력이 없습니다", t_zero)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
+
+        # '다' · '전부' 별칭
+        self.post("병력 재배치", uid)      # reserve 60
+        self.post("궁수 다", uid)
+        p = self.get_player(uid)
+        self.assertEqual((p["troops_archer"], p["troops_reserve"]), (60, 0))
+        self.post("병력 재배치", uid)
+        self.post("방패병 전부", uid)
+        p = self.get_player(uid)
+        self.assertEqual((p["troops_shield"], p["troops_reserve"]), (60, 0))
+        self.post("병력 재배치", uid)
+
+        # 병종 이름만 → 거절이 아니라 현황·사용법 안내 (상태 무변)
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        t_bare = self.all_text(self.post("창병", uid))
+        self.assertIn("창병 — 0명 · 미배치 60명", t_bare)
+        self.assertIn("'창병 10' · '창병 전부'", t_bare)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
+
+        # 미배치 부족 거절 (상태 무변)
+        t_lack = self.all_text(self.post("방패병 999", uid))
+        self.assertIn("미배치 병력이 부족합니다", t_lack)
+        self.assertIn("요청 999명 · 미배치 60명", t_lack)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
+
+        # 숫자 오류 → 안내 (상태 무변)
+        t_bad = self.all_text(self.post("궁수 abc", uid))
+        self.assertIn("'궁수' 분배는 숫자 또는 '전부'", t_bad)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
+
+        # '배치 창병'처럼 수 없이 접두만 → 현황 안내
+        t_pre = self.all_text(self.post("배치 창병", uid))
+        self.assertIn("창병 — 0명", t_pre)
+
+    # ── 05: 무료 재배치 · '병력' 메뉴 별칭 · 내정보 한 줄 ─────────────────
+    def test_v170_05_reset_menu_aliases_and_myinfo_line(self):
+        uid = "v170-menu"
+        self.post("내정보", uid)
+        self._set_troops(uid, spear=40, shield=30, archer=20, reserve=10)
+        r = self.post("병력", uid)
+        t = self.all_text(r)
+        self.assertIn("병력 현황 — 병종 분배", t)
+        self.assertIn("보유 병력: 100명 (배치 90 · 미배치 10)", t)
+        self.assertIn("창병 40 · 방패병 30 · 궁수 20 · 미배치 10", t)
+        self.assertIn("주력 병종: 창병 (40명)", t)
+        self.assertIn("삼각상성: 창병 > 방패병 > 궁수 > 창병", t)
+        self.assertIn("±10.0%p", t)
+        self.assertIn("'창병 <수|전부>'", t)
+        self.assertIn("'병력 재배치'", t)
+        self.assertEqual(self._qr_labels(r), ["병력", "창병 10", "방패병 10", "궁수 10", "병력 재배치", "내정보"])
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for alias in ("병종", "편성", "병력현황", "/병력"):
+            self.assertEqual(self.all_text(self.post(alias, uid)), t, alias)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before, "병력 메뉴는 읽기 전용")
+
+        # 내정보 한 줄 병종 현황
+        info = self.all_text(self.post("내정보", uid))
+        self.assertIn("🛡️ 보유 병력: 100명", info)
+        self.assertIn("   · 창병 40 · 방패병 30 · 궁수 20 · 미배치 10", info)
+
+        # 주력 동률 → 창병 > 방패병 > 궁수 순
+        self._set_troops(uid, shield=20, archer=20)
+        self.assertIn("주력 병종: 방패병 (20명)", self.all_text(self.post("병력", uid)))
+        # 배치 0 · 미배치만
+        self._set_troops(uid, reserve=15)
+        self.assertIn("주력 병종: 없음 — 미배치 병력만 있습니다", self.all_text(self.post("병력", uid)))
+        # 병력 0
+        self._set_troops(uid)
+        self.assertIn("없음 — '모병'으로 병력을 모집하십시오.", self.all_text(self.post("병력", uid)))
+
+        # 무료 재배치 — 총병력 보존 · 손실 0
+        self._set_troops(uid, spear=40, shield=30, archer=20, reserve=10)
+        t_reset = self.all_text(self.post("병력 재배치", uid))
+        p = self.get_player(uid)
+        self.assertEqual((p["troops_spear"], p["troops_shield"], p["troops_archer"], p["troops_reserve"], p["troops"]),
+                         (0, 0, 0, 100, 100))
+        self.assertIn("병력 재배치 완료 — 무료 · 손실 0", t_reset)
+        self.assertIn("창병 40 · 방패병 30 · 궁수 20 → 미배치 +90명", t_reset)
+
+        # 별칭 재배치 · 병종 초기화 · 병력 초기화
+        for alias in ("재배치", "병종 초기화", "병력 초기화"):
+            self._set_troops(uid, spear=10, shield=5, reserve=5)
+            self.post(alias, uid)
+            p = self.get_player(uid)
+            self.assertEqual((p["troops_spear"], p["troops_shield"], p["troops_archer"], p["troops_reserve"], p["troops"]),
+                             (0, 0, 0, 20, 20), alias)
+        # 되돌릴 배치 병력이 없으면 안내만 (손실 0)
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        t_none = self.all_text(self.post("병력 재배치", uid))
+        self.assertIn("되돌릴 배치 병력이 없습니다", t_none)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
+
+    # ── 06: 삼각상성 공식 정확성 ───────────────────────────────────────────
+    def test_v170_06_matchup_formula_exact(self):
+        P = self._p
+        # 창 > 방 > 궁 > 창 (순방향 +10.0, 역방향 -10.0)
+        for my_kw, op_kw in ((dict(spear=100), dict(shield=100)),
+                             (dict(shield=100), dict(archer=100)),
+                             (dict(archer=100), dict(spear=100))):
+            a = P(troops=100, **my_kw)
+            d = P(troops=100, **op_kw)
+            self.assertEqual(samguk.troop_matchup_bonus_pct(a, d), 10.0, (my_kw, op_kw))
+            self.assertEqual(samguk.troop_matchup_bonus_pct(d, a), -10.0, (op_kw, my_kw))
+        # 같은 병종·동일 구성 = 0.0
+        self.assertEqual(samguk.troop_matchup_bonus_pct(P(troops=100, spear=100), P(troops=100, spear=100)), 0.0)
+        # 혼합 50:50 → (창+방) vs (방+궁) = +2.5%p, 반대 = -2.5%p
+        mixed_a = P(troops=100, spear=50, shield=50)
+        mixed_d = P(troops=100, shield=50, archer=50)
+        self.assertEqual(samguk.troop_matchup_bonus_pct(mixed_a, mixed_d), 2.5)
+        self.assertEqual(samguk.troop_matchup_bonus_pct(mixed_d, mixed_a), -2.5)
+        # 3종 균등 vs 3종 균등 = 0.0 (상성 상쇄)
+        uni = P(troops=300, spear=100, shield=100, archer=100)
+        self.assertEqual(samguk.troop_matchup_bonus_pct(uni, uni), 0.0)
+        # 병력 수가 달라도 비율 기준: 창 300 vs (방 200 + 궁 100) = (2/3 - 1/3)×10 = 3.3
+        self.assertEqual(
+            samguk.troop_matchup_bonus_pct(P(troops=300, spear=300), P(troops=300, shield=200, archer=100)),
+            3.3,
+        )
+        # 미배치 예비 병력은 상성에 일절 영향 없음
+        self.assertEqual(samguk.troop_matchup_bonus_pct(P(troops=1000, spear=100, reserve=900), P(troops=100, shield=100)), 10.0)
+        self.assertEqual(samguk.troop_matchup_bonus_pct(P(troops=100, reserve=100), P(troops=100, shield=100)), 0.0)
+        self.assertEqual(samguk.troop_matchup_bonus_pct(P(troops=100, spear=100), P(troops=100, reserve=100)), 0.0)
+        # v1.7.0 이전 형식(병종 칸 없음)은 창병으로 간주
+        self.assertEqual(samguk.troop_matchup_bonus_pct({"troops": 100}, P(troops=100, shield=100)), 10.0)
+        self.assertEqual(samguk.troop_matchup_bonus_pct({"troops": 100}, {"troops": 100}), 0.0)
+        # 어떤 구성에서도 범위는 [-10.0, +10.0]
+        for s in range(0, 101, 25):
+            for d in range(0, 101 - s, 25):
+                for a_ in range(0, 101 - s - d, 25):
+                    my = P(troops=100, spear=s, shield=d, archer=a_, reserve=100 - s - d - a_)
+                    for os_ in range(0, 101, 50):
+                        op = P(troops=100, spear=os_, shield=100 - os_)
+                        b = samguk.troop_matchup_bonus_pct(my, op)
+                        self.assertGreaterEqual(b, -10.0)
+                        self.assertLessEqual(b, 10.0)
+        # 표시 문구
+        self.assertEqual(samguk.troop_matchup_line(P(troops=100, spear=100), P(troops=100, shield=100)),
+                         "병종 상성: +10.0%p (내 주력 창병 vs 상대 주력 방패병)")
+        self.assertEqual(samguk.troop_matchup_line(P(troops=100, shield=100), P(troops=100, spear=100)),
+                         "병종 상성: -10.0%p (내 주력 방패병 vs 상대 주력 창병)")
+        self.assertEqual(samguk.troop_matchup_line(P(troops=100, reserve=100), P(troops=100, shield=100)),
+                         "병종 상성: +0.0%p (배치 병력 없음 — 미배치 병력은 상성 제외)")
+
+    # ── 07: calc_power 불변 — 병종 무관 병사당 10점 ─────────────────────────
+    def test_v170_07_calc_power_unchanged_ten_per_soldier_regardless_of_class(self):
+        P = self._p
+        for kw in (dict(spear=100), dict(shield=100), dict(archer=100), dict(reserve=100),
+                   dict(spear=40, shield=30, archer=20, reserve=10)):
+            self.assertEqual(samguk.calc_power(P(troops=100, **kw)), 1000, kw)
+        self.assertEqual(samguk.calc_power(P(troops=100, spear=100, enhance_level=3, tier=1)), 1045)
+        self.assertEqual(samguk.calc_power(P(troops=100, spear=100, enhance_level=2, tier=2)), 1050)
+        self.assertEqual(samguk.calc_power(P(troops=100, spear=100, territories={"형주": 2})), 1050)
+
+    # ── 08: 영지쟁탈 — 상성 가산 · 20~80% 클램프 · 비밀 누설 0 ────────────
+    def test_v170_08_contest_applies_matchup_and_zero_secret_leak(self):
+        a = self._p(troops=100, spear=100, territories={"수춘": 1})
+        d = self._p(troops=100, shield=100, territories={"형주": 1})
+        self.assertEqual(samguk.territory_contest_chance(a, d, 1), (60.0, 50.0, 0.0))
+        self.assertEqual(samguk.territory_contest_chance(d, a, 1), (40.0, 50.0, 0.0))
+        # 요새 차감 뒤에 상성 가산: 50 - 12 + 10 = 48
+        self.assertEqual(samguk.territory_contest_chance(a, d, 5), (48.0, 50.0, 12.0))
+        # 최종 20~80% 클램프 유지
+        strong = self._p(troops=1000, spear=1000)
+        weak = self._p(troops=10, shield=10)
+        c_hi, b_hi, _ = samguk.territory_contest_chance(strong, weak, 1)
+        self.assertEqual((b_hi, c_hi), (85.0, 80.0))
+        c_lo, b_lo, _ = samguk.territory_contest_chance(weak, strong, 10)
+        self.assertEqual((b_lo, c_lo), (25.0, 20.0))
+        # 미배치만 있으면 상성 0
+        res_only = self._p(troops=100, reserve=100, territories={"수춘": 1})
+        self.assertEqual(samguk.territory_contest_chance(res_only, d, 1)[:2], (50.0, 50.0))
+
+        # 실제 라우트: 전투력 1,025 vs 1,025 · 창병 > 방패병 +10%p → 승률 60% (roll 0.55 승리)
+        self.post("내정보", "c-att")
+        self.post("내정보", "c-def")
+        self._set_troops("c-att", spear=100, gold=100_000_000, enhance_level=0, territories={"수춘": 1})
+        self._set_troops("c-def", shield=100, enhance_level=0, territories={"형주": 1})
+        self.rng(0.55)
+        t = self.all_text(self.post("영지쟁탈 형주", "c-att"))
+        self.assertIn("영지쟁탈 승리", t)
+        self.assertIn("승률 60.0%", t)
+        self.assertIn("병종 상성: +10.0%p (내 주력 창병 vs 상대 주력 방패병)", t)
+        for bad in ("옥새", "인장", "봉인", "흔적"):
+            self.assertNotIn(bad, t)
+        self.assertEqual(self.get_player("c-att")["territories"].get("형주"), 1)
+        self.assertNotIn("형주", self.get_player("c-def")["territories"])
+
+    # ── 09: 전쟁 — 상성 가산 · 10~90% 클램프 · 연습전 미적용 · 누설 0 ────
+    def test_v170_09_war_applies_matchup_clamped_and_zero_secret_leak(self):
+        # war_win_chance 자체는 불변 (병력만)
+        self.assertEqual(samguk.war_win_chance(50, 50), 0.5)
+        self.assertEqual(samguk.war_win_chance(200, 0), 0.8)
+        self.assertEqual(samguk.war_win_chance(0, 200), 0.2)
+
+        self.post("내정보", "w-a")
+        self.post("내정보", "w-b")
+        b_name = self.get_player("w-b")["name"]
+        wk = samguk.kst_week_key(self.now)
+        self._set_troops("w-a", spear=50, gold=0, enhance_level=0, territories={}, war_times=[], week_score=0, week_key=wk)
+        self._set_troops("w-b", shield=50, gold=0, enhance_level=0, territories={}, war_times=[], week_score=0, week_key=wk)
+        # 50:50 전투력에서 창>방 +10%p → 60%. roll 0.55 → 승리 (상성 없으면 50%로 패배했을 roll)
+        self.rng(0.55)
+        t = self.all_text(self.post(f"전쟁 {b_name}", "w-a"))
+        self.assertIn("전쟁 승리", t)
+        self.assertIn("승률 60.0%", t)
+        self.assertIn("병종 상성: +10.0%p (내 주력 창병 vs 상대 주력 방패병)", t)
+        for bad in ("옥새", "인장", "봉인", "흔적"):
+            self.assertNotIn(bad, t)
+
+        # 역방향: 방패병 50 vs 창병 50 = 40%. roll 0.45 → 패배 (상성 없으면 50%로 승리했을 roll)
+        self._set_troops("w-a", shield=50, gold=0, enhance_level=0, territories={"태항산": 1}, war_times=[], week_score=0, week_key=wk)
+        self._set_troops("w-b", spear=50, gold=0, enhance_level=0, territories={}, war_times=[], week_score=0, week_key=wk)
+        self.rng(0.45)
+        t2 = self.all_text(self.post(f"전쟁 {b_name}", "w-a"))
+        self.assertIn("전쟁 패배", t2)
+        self.assertIn("승률 40.0%", t2)
+        self.assertIn("병종 상성: -10.0%p", t2)
+
+        # 10~90% 클램프: 기본 85% + 10%p → 90% / 기본 15% - 10%p → 10%
+        orig = samguk.war_win_chance
+        try:
+            samguk.war_win_chance = lambda x, y: 0.85
+            self._set_troops("w-a", spear=50, gold=0, enhance_level=0, territories={"태항산": 1}, war_times=[], week_score=0, week_key=wk)
+            self._set_troops("w-b", shield=50, gold=0, enhance_level=0, territories={}, war_times=[], week_score=0, week_key=wk)
+            self.rng(0.899)
+            t_hi = self.all_text(self.post(f"전쟁 {b_name}", "w-a"))
+            self.assertIn("전쟁 승리", t_hi)
+            self.assertIn("승률 90.0%", t_hi)
+            samguk.war_win_chance = lambda x, y: 0.15
+            self._set_troops("w-a", shield=50, gold=0, enhance_level=0, territories={"태항산": 1}, war_times=[], week_score=0, week_key=wk)
+            self._set_troops("w-b", spear=50, gold=0, enhance_level=0, territories={}, war_times=[], week_score=0, week_key=wk)
+            self.rng(0.101)
+            t_lo = self.all_text(self.post(f"전쟁 {b_name}", "w-a"))
+            self.assertIn("전쟁 패배", t_lo)
+            self.assertIn("승률 10.0%", t_lo)
+        finally:
+            samguk.war_win_chance = orig
+
+        # 연습전은 병종 상성 미적용 (기존 war_win_chance 그대로 · 문구에도 없음)
+        self._set_troops("w-a", spear=50, gold=0, enhance_level=0, territories={}, war_times=[], week_score=0, week_key=wk)
+        t_p = self.all_text(self.post("연습전", "w-a"))
+        self.assertIn("연습전", t_p)
+        self.assertNotIn("병종 상성", t_p)
+
+    # ── 10: 비밀 전국옥새 쟁탈 — 상성 합산 후 95% 상한 유지 ───────────────
+    def test_v170_10_seal_challenge_applies_matchup_before_cap(self):
+        P = self._p
+        self.assertEqual(samguk.seal_win_chance(P(troops=100, spear=100), P(troops=100, shield=100), 0),
+                         (60.0, 50.0, 0))
+        self.assertEqual(samguk.seal_win_chance(P(troops=100, shield=100), P(troops=100, spear=100), 0),
+                         (40.0, 50.0, 0))
+        # 피로도 합산 뒤 95% 상한: 50 + 15 + 10 = 75
+        self.assertEqual(samguk.seal_win_chance(P(troops=100, spear=100), P(troops=100, shield=100), 3),
+                         (75.0, 50.0, 15))
+        # 85 + 30 + 상성 → 최종 95% 상한 유지
+        strong = P(troops=1000, spear=1000, enhance_level=20, territories={"형주": 10})
+        self.assertEqual(samguk.seal_win_chance(strong, P(troops=0), 6)[0], 95.0)
+        c_cap2, b_cap2, _ = samguk.seal_win_chance(strong, P(troops=10, shield=10), 6)
+        self.assertEqual(b_cap2, 85.0)
+        self.assertEqual(c_cap2, 95.0, "상성 +10%p를 더해도 최종 95% 상한")
+
+        # 실제 라우트: 전투력 1,025 vs 1,025 · 창병 > 방패병 +10%p → 60%. roll 0.55 → 승리
+        self.post("내정보", "s-held")
+        self.post("내정보", "s-chall")
+        wk_key = samguk.kst_week_key(self.now)
+        self._set_troops("s-held", shield=100, gold=50_000_000, enhance_level=0, territories={"형주": 1},
+                         seal_initial_notice=False, seal_reward_notice=False, seal_lost_notice=None,
+                         seal_defend_notice=False)
+        self._set_troops("s-chall", spear=100, gold=0, enhance_level=0, territories={"수춘": 1}, week_key=wk_key)
+
+        def _mut(db):
+            seal = db.get("imperial_seal")
+            self.assertIsInstance(seal, dict)
+            seal.update({
+                "holder_uid": "s-held", "territory": "형주", "location_version": 1,
+                "acquired_at": self.now, "last_moved_at": self.now, "fatigue_defenses": 0,
+                "shield_until": 0, "last_reward_week": "2099-W01", "history_count": 0,
+                "discoveries": {"s-chall": {"location_version": 1, "revealed_at": self.now, "retry_after": 0}},
+            })
+            for p in samguk.player_values(db):
+                p["seal_initial_notice"] = False
+                p["seal_reward_notice"] = False
+                p["seal_lost_notice"] = None
+                p["seal_defend_notice"] = False
+
+        self.edit_db(_mut)
+        self.rng(0.55)
+        t = self.all_text(self.post("흔적 추적", "s-chall"))
+        self.assertIn("옥새를 보유중입니다.", t)
+        seal = self.load_save()["imperial_seal"]
+        self.assertEqual(seal["holder_uid"], "s-chall")
+        self.assertEqual(self.get_player("s-held")["gold"], 45_000_000, "탈취 10% = 500만")
+        self.assertEqual(self.get_player("s-chall")["gold"], 5_000_000)
+
+    # ── 11: 명령 라우팅 비충돌 ─────────────────────────────────────────────
+    def test_v170_11_routing_no_collision_with_existing_and_secret_commands(self):
+        uid = "v170-route"
+        other = "v170-route2"
+        self.post("내정보", uid)
+        self.post("내정보", other)
+        self._set_troops(uid, reserve=30)
+
+        def _seal_holder():
+            def _m(db):
+                db["imperial_seal"]["holder_uid"] = other
+                db["imperial_seal"]["discoveries"] = {}
+            self.edit_db(_m)
+        _seal_holder()
+
+        t = self.all_text(self.post("거래소", uid))
+        self.assertIn("웹 거래소", t)
+        self.assertNotIn("병력 현황", t)
+        t = self.all_text(self.post("공방", uid))
+        self.assertIn("명장 공방", t)
+        self.assertNotIn("병력 현황", t)
+        t = self.all_text(self.post("제작", uid))
+        self.assertIn("명장 공방", t)
+        self.assertNotIn("병력 현황", t)
+        t = self.all_text(self.post("영지쟁탈", uid))
+        self.assertIn("영지쟁탈", t)
+        self.assertNotIn("병력 현황", t)
+        t = self.all_text(self.post("전쟁", uid))
+        self.assertIn("전쟁", t)
+        self.assertNotIn("병력 현황", t)
+        # 비밀(전국옥새) 명령 — 기존 비밀 응답 그대로, 병력 핸들러로 새지 않음
+        t = self.all_text(self.post("흔적 추적", uid))
+        self.assertIn("지도의 흔적이 없습니다", t)
+        self.assertNotIn("병력 현황", t)
+        t = self.all_text(self.post("지도 펼치기", uid))
+        self.assertIn("낡은 지도가 없습니다", t)
+        self.assertNotIn("병력 현황", t)
+        t = self.all_text(self.post("옥새 은닉 형주", uid))
+        self.assertNotIn("병력 현황", t)
+        self.assertNotIn("병종 배치", t)
+        t = self.all_text(self.post("옥새", uid))
+        self.assertNotIn("병력 현황", t)
+        # 군량 병력은 군량 핸들러 (군량 0 → 부족 안내)
+        t = self.all_text(self.post("군량 병력", uid))
+        self.assertIn("군량이 부족합니다", t)
+        self.assertNotIn("병력 현황", t)
+        # 병력 · 분배는 병력 핸들러
+        self.assertIn("병력 현황", self.all_text(self.post("병력", uid)))
+        t = self.all_text(self.post("창병 10", uid))
+        self.assertIn("병종 배치 — 창병 +10명", t)
+        p = self.get_player(uid)
+        self.assertEqual((p["troops_spear"], p["troops_reserve"]), (10, 20))
+
+    # ── 12: 공개 라우트 · 병력 명령 · 튜토리얼 비밀 누설 0 ─────────────────
+    def test_v170_12_zero_secret_leaks_public_routes_and_troop_commands(self):
+        uid = "v170-leak"
+        self.post("내정보", uid)
+        self._set_troops(uid, spear=40, shield=30, archer=20, reserve=10, mystery_maps=1,
+                         gunryeong_hash="x", gunryeong_salt="y")
+        banned = ("옥새", "전국", "인장", "imperial", "holder", "seal", "낡은 지도", "discoveries",
+                  "fatigue", "mystery", "trade_secret", "gunryeong_hash", "gunryeong_salt")
+
+        def _scan_public(text, tag):
+            for bad in banned:
+                if bad == "holder":
+                    # HTML input 속성어 'placeholder' 내부의 부분 문자열은 비밀 키(holder_uid)가 아니다
+                    probe = re.sub("placeholder", "", text, flags=re.IGNORECASE)
+                    self.assertNotIn("holder", probe, f"{tag} 누설: holder")
+                else:
+                    self.assertNotIn(bad, text, f"{tag} 누설: {bad}")
+
+        rawh = self.client.get("/health").get_data(as_text=True)
+        h = json.loads(rawh)
+        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["storage_ok"], True)
+        _scan_public(rawh, "/health")
+        for path in ("/지도", "/거래소"):
+            r = self.client.get(path, headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 200, path)
+            _scan_public(r.get_data(as_text=True), path)
+
+        # 병력 관련 명령 응답에도 비밀 단서 0
+        cmds = ("병력", "병종", "편성", "병력현황", "창병", "방패병", "궁수",
+                "창병 5", "방패병 5", "궁수 5", "병력 재배치", "모병", "군량 병력", "내정보")
+        troop_banned = tuple(b for b in banned if b != "낡은 지도")
+        for cmd in cmds:
+            raw = json.dumps(self.post(cmd, uid), ensure_ascii=False)
+            for bad in troop_banned:
+                self.assertNotIn(bad, raw, f"{cmd}: 비밀 누설 {bad}")
+
+        # 튜토리얼: '옥새' 계열 0 (기존 '낡은 지도' 항목명만 유지) + 말풍선 950자 이내
+        tut_data = self.post("튜토리얼", uid)
+        tut_raw = json.dumps(tut_data, ensure_ascii=False)
+        for bad in ("옥새", "전국", "인장", "imperial", "holder", "seal", "discoveries", "fatigue", "mystery"):
+            self.assertNotIn(bad, tut_raw, f"튜토리얼 누설: {bad}")
+        bubbles = samguk.build_tutorial_bubbles()
+        for b in bubbles:
+            self.assertLessEqual(len(b), 950)
+        self.assertIn("삼각상성", bubbles[0])
+        self.assertIn("병력", bubbles[0])
 
 
 if __name__ == "__main__":
