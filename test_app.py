@@ -2314,9 +2314,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "1.7.0")
+        self.assertEqual(samguk.APP_VERSION, "1.7.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["version"], "1.7.1")
         self.assertEqual(h["scenes"], 15)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -2646,7 +2646,7 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertIn("보유 군량: 77석", t)
         self.assertIn("오늘 남은 둔전: 3/3회", t)
         self.assertIn("곡창(형주·익주·강하) +15석 / 궁 +12석 / 평야 +10석 / 산 +3석", t)
-        self.assertIn("1) 군량 병력 — 50석 → 병력 +10명", t)
+        self.assertIn("1) 군량 병력 — 20석 → 병력 +10명", t)
         self.assertIn("2) 군량 의뢰 — 60석 → 오늘 의뢰 +1회", t)
         self.assertIn("3) 군량 토벌 — 100석 → 오늘 토벌 +1회", t)
         self.assertIn("4) 군량 환전 — 40석 →", t)
@@ -2661,22 +2661,22 @@ class TestV12FoodAndIron(SamgukTestCase):
 
     def test_104_food_spend_troops_exchange_and_rejections(self):
         uid = "fm-spend"
-        self._new(uid, food=89, gold=0, troops=0)
-        # 군량 병력: 50석 → +10명 (0 G)
+        self._new(uid, food=39, gold=0, troops=0)
+        # 군량 병력: 20석 → +10명 (0 G)
         t = self.all_text(self.post("군량 병력", uid))
         p = self.get_player(uid)
         self.assertIn("군량 병력", t)
         self.assertIn("병력 +10명", t)
         self.assertEqual(p["troops"], 10)
-        self.assertEqual(p["food"], 39)
+        self.assertEqual(p["food"], 19)
         self.assertEqual(p["gold"], 0)
-        # 39석 < 50석 → 거절 · 상태 변화 없음
+        # 19석 < 20석 → 거절 · 상태 변화 없음
         before = json.dumps(self.get_player(uid), sort_keys=True)
         t_lack = self.all_text(self.post("군량병력", uid))
         self.assertIn("군량이 부족합니다", t_lack)
-        self.assertIn("50석이 필요", t_lack)
+        self.assertIn("20석이 필요", t_lack)
         self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
-        # 39석 < 40석: 환전 거절 → 40석이면 +1,000만 G
+        # 19석 < 40석: 환전 거절 → 40석이면 +1,000만 G
         self.assertIn("군량이 부족합니다", self.all_text(self.post("군량 환전", uid)))
         self.set_player(uid, food=40)
         t_ex = self.all_text(self.post("군량 환전", uid))
@@ -2686,7 +2686,7 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(p["gold"], 10_000_000)
         self.assertEqual(p["food"], 0)
         # 별칭 + 슬래시 + 공백: '/둔전 모병', '/군량 환전'
-        self.set_player(uid, food=90, gold=0, troops=0)
+        self.set_player(uid, food=60, gold=0, troops=0)
         t2 = self.all_text(self.post("/둔전 모병", uid))
         self.assertIn("병력 +10명", t2)
         self.assertEqual(self.get_player(uid)["troops"], 10)
@@ -3203,9 +3203,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "1.7.0")
+        self.assertEqual(samguk.APP_VERSION, "1.7.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["version"], "1.7.1")
         self.assertEqual(h["scenes"], 15)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -4306,7 +4306,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["version"], "1.7.1")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4924,7 +4924,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["version"], "1.7.1")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6299,7 +6299,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["version"], "1.7.1")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6428,7 +6428,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["version"], "1.7.1")
 
 
 
@@ -6780,7 +6780,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["version"], "1.7.1")
         self.assertEqual(h["scenes"], 15)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7572,7 +7572,7 @@ class TestV160Workshop(SamgukTestCase):
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["version"], "1.7.1")
         self.assertEqual(h["scenes"], 15)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -7735,25 +7735,28 @@ class TestV170TroopClasses(SamgukTestCase):
         p = self.get_player(uid)
         self.assertEqual((p["troops"], p["troops_reserve"], p["gold"]), (40, 40, 5_000_000))
 
-        # 군량 병력: 50석 → 미배치 +10명
-        self.set_player(uid, food=89)
+        # 군량 병력: 20석 → 미배치 +10명
+        self.set_player(uid, food=49)
         r2 = self.post("군량 병력", uid)
         t2 = self.all_text(r2)
         p = self.get_player(uid)
-        self.assertEqual((p["troops"], p["troops_reserve"], p["food"]), (50, 50, 39))
+        self.assertEqual((p["troops"], p["troops_reserve"], p["food"]), (50, 50, 29))
         self.assertIn("병력 +10명", t2)
         self.assertIn("미배치 +10명 → 미배치 50명", t2)
         self.assertIn("창병 0 · 방패병 0 · 궁수 0 · 미배치 50", t2)
         self.assertEqual(self._qr_labels(r2), ["병력", "창병 10", "방패병 10", "궁수 10", "내정보"])
 
         # 별칭 '/둔전 모병'도 미배치로
-        self.set_player(uid, food=90)
+        self.set_player(uid, food=40)
         self.post("/둔전 모병", uid)
         p = self.get_player(uid)
-        self.assertEqual((p["troops"], p["troops_reserve"], p["food"]), (60, 60, 40))
-        # 군량 부족 거절은 상태 무변
+        self.assertEqual((p["troops"], p["troops_reserve"], p["food"]), (60, 60, 20))
+        # 군량 부족 거절은 상태 무변 (19석 < 20석)
+        self.set_player(uid, food=19)
         before = json.dumps(self.get_player(uid), sort_keys=True)
-        self.assertIn("군량이 부족합니다", self.all_text(self.post("군량 병력", uid)))
+        t_lack = self.all_text(self.post("군량 병력", uid))
+        self.assertIn("군량이 부족합니다", t_lack)
+        self.assertIn("20석이 필요", t_lack)
         self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
 
     # ── 04: 창병/방패병/궁수 배치 · 별칭 · 맨몸 안내 · 오류 거절 ───────────
@@ -8158,7 +8161,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.7.0")
+        self.assertEqual(h["version"], "1.7.1")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
