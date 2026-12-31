@@ -4688,12 +4688,13 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
 
     if result == "keep":
         lore = _weapon_lore(player, lv) if lv >= 1 else LORE_ZERO
+        keep_asc_note = f"\n👑 2티어 +20강 달성 시 장군 소환권 +{TIER2_ASCEND_TICKET}장 + 1티어 +0강 환생!" if (tier >= 2 and lv >= 18) else ""
         intro = (
             f"{manual_note}{action_tag} {rates_txt}\n"
             f"{whet_txt}"
             f"· {cost_txt} — 단계 하락은 없습니다.\n"
             f"{protect_kept_note}"
-            f"🛡️ {protection_summary(player)}"
+            f"🛡️ {protection_summary(player)}{keep_asc_note}"
         )
         desc = f"단계는 그대로 {weapon} +{lv}강입니다.\n{lore}\n{remain_txt}"
         return kakao_card(
