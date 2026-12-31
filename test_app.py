@@ -2318,9 +2318,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "1.8.1")
+        self.assertEqual(samguk.APP_VERSION, "1.8.2")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -3207,9 +3207,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.1")
+        self.assertEqual(samguk.APP_VERSION, "1.8.2")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -4311,7 +4311,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4929,7 +4929,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6304,7 +6304,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6433,7 +6433,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
 
 
 
@@ -6785,7 +6785,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         self.assertEqual(h["scenes"], 18)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7577,7 +7577,7 @@ class TestV160Workshop(SamgukTestCase):
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         self.assertEqual(h["scenes"], 18)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -8166,7 +8166,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
@@ -8233,9 +8233,9 @@ class TestV181ArenaRig(SamgukTestCase):
 
     # ── 01: 버전 · 파이터 리그 메타(내 편 + 상대) · cue_kind · 0 비밀 누설 ──────
     def test_v181_01_fighter_rig_metadata_and_cue_kind(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.1")
+        self.assertEqual(samguk.APP_VERSION, "1.8.2")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
         self._give_general("u1", "여포", stars=2, level=10)
@@ -8351,8 +8351,9 @@ class TestV181ArenaRig(SamgukTestCase):
         r = c.get(self.ARENA, headers=BASE_HEADERS)
         self.assertEqual(r.status_code, 200)
         page = r.get_data(as_text=True)
-        for must in ("천하의 전장", "duelCanvas", "drawDuelScene", "buildSkeleton", "drawWeaponAura",
-                     "rigScript", "drawCape", "drawHead", "drawWeapon", "v1.8.1",
+        for must in ("천하의 전장", "duelCanvas", "drawDuelScene", "drawFighterSprite", "drawWeaponAuraFx",
+                     "rigScript", "drawArenaAtmos", "drawCueAura", "drawGhosts", "preloadSprites",
+                     "cutinHero", "/img/sprite/", "v1.8.2",
                      'id="bHeavy"', 'id="bGuard"', 'id="bQuick"', 'id="bUlt"', 'id="cueBox"',
                      'id="fireCanvas"', 'id="bFireStart"', 'id="rankTable"'):
             self.assertIn(must, page, must)
@@ -8364,6 +8365,465 @@ class TestV181ArenaRig(SamgukTestCase):
         # 적벽 화계 · 랭킹 탭 보존 (기존 요소 그대로)
         for keep in ("secFire", "secRank", "fireT1", "fireT2", "rankRewards", "rankLast", "적벽 화계", "천하비무 시즌 랭킹"):
             self.assertIn(keep, page, keep)
+
+class TestV182SpriteArena(SamgukTestCase):
+    """[v1.8.2] /전장 원화 스프라이트 — static/sprites/*.webp 11종 · /img/sprite 화이트리스트 ·
+    장군 22인 → sprite_key 매핑 · /전장/state rig/fighters sprite_key · 비밀 누설 0.
+    """
+
+    ARENA = "/%EC%A0%84%EC%9E%A5"  # '/전장'
+
+    def setUp(self):
+        super().setUp()
+        samguk.reset_trade_rate_limits()
+        samguk.reset_duel_frame_cache()
+        self.now = self.ts(2026, 12, 31, 23, 0, 0)
+        samguk.now_ts = lambda: self.now
+
+    def _arena_client(self, name, pw):
+        c = samguk.app.test_client()
+        r = c.post(self.ARENA + "/login", data={"name": name, "password": pw}, headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 302, "전장 로그인 성공")
+        st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
+        self.assertTrue(st.get("ok"))
+        return c, st["csrf"]
+
+    def _seed_gunryeong(self, uid="u1", pw="pw-1820"):
+        self.post("군령 " + pw, uid)
+        return self.get_player(uid)["name"], pw
+
+    # ── 01: 버전 1.8.2 · 스프라이트 11종 파일(투명 WebP, 높이 560px, 폴더 < 1.5MB) ──────
+    def test_v182_01_version_and_sprite_files(self):
+        self.assertEqual(samguk.APP_VERSION, "1.8.2")
+        h = self.client.get("/health", headers=BASE_HEADERS).get_json()
+        self.assertEqual(h["version"], "1.8.2")
+        self.assertEqual(len(samguk.SPRITE_KEYS), 11)
+        self.assertEqual(set(samguk.SPRITE_KEYS), {"lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan",
+                                                    "zhouyu", "wei_elite", "shu_elite", "wu_elite", "wanderer"})
+        sprite_dir = os.path.join(samguk.STATIC_DIR, "sprites")
+        total = 0
+        for key in samguk.SPRITE_KEYS:
+            path = os.path.join(sprite_dir, key + ".webp")
+            self.assertTrue(os.path.isfile(path), key)
+            size = os.path.getsize(path)
+            total += size
+            self.assertGreater(size, 20000, key + " 너무 작음")
+            self.assertLess(size, 200000, key + " 너무 큼")
+            with open(path, "rb") as f:
+                head = f.read(16)
+            self.assertEqual(head[:4], b"RIFF", key)
+            self.assertEqual(head[8:12], b"WEBP", key)
+            if getattr(samguk, "PIL_AVAILABLE", False):
+                from PIL import Image
+                im = Image.open(path)
+                self.assertEqual(im.mode, "RGBA", key)
+                self.assertEqual(im.size[1], 560, key)
+                self.assertGreater(im.size[0], 240, key)
+                a = im.getchannel("A")
+                lo, hi = a.getextrema()
+                self.assertEqual(lo, 0, key + " 투명 영역 없음")
+                self.assertGreater(hi, 240, key + " 불투명 영역 없음")
+                # 모서리는 투명해야 한다(컷아웃 확인)
+                self.assertEqual(im.getpixel((2, 2))[3], 0, key + " 모서리 불투명")
+                ax = samguk.SPRITE_FOOT_AX.get(key)
+                self.assertIsNotNone(ax, key)
+                self.assertTrue(0.2 < ax < 0.8, key + " 발 기준점")
+        self.assertLess(total, 1500 * 1024, "스프라이트 폴더 1.5MB 초과")
+
+    # ── 02: 장군 22인 + 무명 도객 → sprite_key 매핑 ──────────────────────────────
+    def test_v182_02_general_sprite_key_mapping(self):
+        expect = {
+            "여포": "lubu", "관우": "guanyu", "장비": "zhangfei", "조운": "zhaoyun",
+            "조조": "caocao", "손권": "sunquan", "주유": "zhouyu",
+            "하후돈": "wei_elite", "장료": "wei_elite", "허저": "wei_elite", "전위": "wei_elite",
+            "순욱": "wei_elite", "조인": "wei_elite", "서황": "wei_elite", "장합": "wei_elite",
+            "마초": "shu_elite", "황충": "shu_elite", "위연": "shu_elite",
+            "감녕": "wu_elite", "태사자": "wu_elite", "황개": "wu_elite", "주태": "wu_elite",
+        }
+        self.assertEqual(len(expect), 22)
+        self.assertEqual(set(expect), set(samguk.GENERALS), "명장 22인 전원 매핑")
+        for gname, key in expect.items():
+            self.assertEqual(samguk._general_sprite_key(gname, ""), key, gname)
+            self.assertIn(key, samguk.SPRITE_KEYS)
+        # 무명 도객 — 세력과 무관하게 wanderer
+        for fac in ("", "촉(蜀)", "위(魏)", "오(吳)", "군웅"):
+            self.assertEqual(samguk._general_sprite_key("", fac), "wanderer")
+        # 잘못된 이름/미등록 → wanderer
+        self.assertEqual(samguk._general_sprite_key("없는장군", "기타"), "wanderer")
+
+    # ── 03: /img/sprite/<key>.webp 서빙 · MIME · 캐시 · 404/경로이탈 차단 ──────────
+    def test_v182_03_sprite_endpoint_serving_and_404(self):
+        c = samguk.app.test_client()
+        for key in samguk.SPRITE_KEYS:
+            r = c.get("/img/sprite/" + key + ".webp", headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 200, key)
+            self.assertEqual(r.mimetype, "image/webp", key)
+            self.assertIn("max-age=86400", r.headers.get("Cache-Control", ""), key)
+            body = r.get_data()
+            self.assertEqual(body[:4], b"RIFF", key)
+            self.assertEqual(body[8:12], b"WEBP", key)
+            self.assertGreater(len(body), 20000, key)
+        # 화이트리스트 외 이름·확장자·경로 이탈 모두 404
+        for bad in ("/img/sprite/unknown.webp", "/img/sprite/lubu.png", "/img/sprite/LUBU.webp",
+                    "/img/sprite/lubu.webp.bak", "/img/sprite/..%2Fapp.webp", "/img/sprite/..%2Fscenes%2Fduel.jpg",
+                    "/img/sprite/%2e%2e%2fapp.py"):
+            r = c.get(bad, headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 404, bad)
+
+    # ── 04: /전장/state rig·fighters sprite_key/sprite_ax · 비밀 누설 0 ─────────────
+    def test_v182_04_state_rig_fighters_sprite_key_and_no_leak(self):
+        name, pw = self._seed_gunryeong()
+        self.post("내정보", "u1")
+        self.post("내정보", "u2")
+        self.edit_db(lambda db: db["u1"].setdefault("generals", {}).update({"여포": {"stars": 1, "level": 5, "xp": 0}}))
+        self.edit_db(lambda db: db["u1"].update({"active_general": "여포", "faction": "촉(蜀)", "weapon": "염제방천화극", "tier": 2, "enhance_level": 20}))
+        c, csrf = self._arena_client(name, pw)
+        st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
+        rig = st["state"]["me"]["rig"]
+        self.assertEqual(rig["sprite_key"], "lubu")
+        self.assertAlmostEqual(rig["sprite_ax"], samguk.SPRITE_FOOT_AX["lubu"], places=4)
+        self.assertIn("sprite_key", samguk._arena_fighter_rig("촉(蜀)", "", "", "청룡언월도", 1, 5))
+        self.assertEqual(samguk._arena_fighter_rig("촉(蜀)", "", "", "청룡언월도", 1, 5)["sprite_key"], "wanderer")
+        self.assertEqual(samguk._arena_fighter_rig("촉(蜀)", "마초", "일품 명장", "방천화극", 1, 8)["sprite_key"], "shu_elite")
+        # AI(무명 도객) 상대 → 양쪽 sprite_key
+        self.rng(0.5)
+        d = c.post(self.ARENA + "/duel/start", json={"tier": "초급", "csrf": csrf}, headers=BASE_HEADERS).get_json()
+        self.assertTrue(d["ok"])
+        du = d["state"]["duel"]
+        self.assertEqual(du["fighters"]["left"]["sprite_key"], "lubu")
+        self.assertEqual(du["fighters"]["right"]["sprite_key"], "wanderer")
+        for side in ("left", "right"):
+            ax = du["fighters"][side]["sprite_ax"]
+            self.assertTrue(0.2 < ax < 0.8)
+        c.post(self.ARENA + "/duel/forfeit", json={"csrf": csrf}, headers=BASE_HEADERS)
+        # PvP — 관우 상대 → guanyu
+        self.edit_db(lambda db: db["u2"].setdefault("generals", {}).update({"관우": {"stars": 2, "level": 8, "xp": 0}}))
+        self.edit_db(lambda db: db["u2"].update({"active_general": "관우", "faction": "촉(蜀)", "weapon": "청룡신월도", "tier": 2, "enhance_level": 15}))
+        d = c.post(self.ARENA + "/duel/start", json={"opponent": self.get_player("u2")["name"], "csrf": csrf}, headers=BASE_HEADERS).get_json()
+        self.assertTrue(d["ok"], d.get("error"))
+        r = d["state"]["duel"]["fighters"]["right"]
+        self.assertEqual(r["sprite_key"], "guanyu")
+        # 비밀 누설 0 — state / HTML
+        raw = json.dumps(st, ensure_ascii=False)
+        page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
+        real_hash = self.get_player("u1")["gunryeong_hash"]
+        for bad in ("옥새", "전국", "인장", "imperial", "gunryeong_hash", "gunryeong_salt", "trade_secret",
+                    "first_destroy_shield", "mystery_maps", "discoveries", "fatigue", "holder", real_hash):
+            self.assertNotIn(bad, raw, f"/전장/state 누설: {bad}")
+            self.assertNotIn(bad, page, f"/전장 HTML 누설: {bad}")
+        # HTML — 스프라이트 경로/컷인 요소/외부 CDN 0
+        for must in ("/img/sprite/", "cutinHero", "SPRITE_KEYS", "drawFighterSprite", "v1.8.2", "duelStage"):
+            self.assertIn(must, page, must)
+        for banned_cdn in ("cdn.", "unpkg", "jsdelivr", "googleapis", "cdnjs", "<script src"):
+            self.assertNotIn(banned_cdn, page, banned_cdn)
+
+
+class TestV182PvpOnlyRankingAndGradeRebalance(SamgukTestCase):
+    """[v1.8.2] 랭킹은 사람과의 대결만 — 시즌 점수·출전(PvP 전용) · 일일 한도 PvP 10회 + AI 수련 별도 20회
+    · 장수 등급 재조정(조자룡 일품 명장 1등 · 마초 일품 승격 · 손권·하후돈 절세).
+    """
+
+    ARENA = "/%EC%A0%84%EC%9E%A5"  # '/전장'
+
+    def setUp(self):
+        super().setUp()
+        samguk.reset_trade_rate_limits()
+        samguk.reset_duel_frame_cache()
+        self.now = self.ts(2026, 12, 31, 23, 0, 0)
+        samguk.now_ts = lambda: self.now
+
+    def _set(self, uid, **fields):
+        def _mut(db):
+            db[uid].update(fields)
+        self.edit_db(_mut)
+
+    def _give_general(self, uid, gname, stars=0, level=1, active=True):
+        def _mut(db):
+            p = db[uid]
+            p.setdefault("generals", {})[gname] = {"stars": stars, "level": level, "xp": 0}
+            if active:
+                p["active_general"] = gname
+        self.edit_db(_mut)
+
+    def _start(self, uid, tier_key="", opp_name=""):
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            p = db[uid]
+            samguk.normalize_player(p, self.now)
+            ok, res = samguk.start_duel(db, p, uid, self.now, tier_key=tier_key, opp_name=opp_name)
+            samguk.save_db(db)
+        return ok, res
+
+    def _tweak_session(self, uid, **fields):
+        def _mut(db):
+            s = db[uid]["duel_session"]
+            for k, v in fields.items():
+                s[k] = v
+        self.edit_db(_mut)
+
+    def _round(self, uid, move):
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            p = db[uid]
+            samguk.normalize_player(p, self.now)
+            ok, ev = samguk.duel_round(p, move, self.now)
+            samguk.save_db(db)
+        return ok, ev
+
+    # ── 05: 장수 등급 재조정 — 조자룡이 일품 명장 1번 ──────────────────────────
+    def test_v182_05_general_grade_rebalance_jojaryong_number_one(self):
+        order = list(samguk.GENERALS.keys())
+        self.assertEqual(len(order), 22)
+        self.assertEqual(order[0], "여포")
+        self.assertEqual(order[1], "조운", "조자룡이 여포 바로 다음 — 일품 명장 1등")
+        self.assertEqual(order[:8], ["여포", "조운", "관우", "장비", "마초", "조조", "장료", "주유"])
+        by_grade = {}
+        for n, g in samguk.GENERALS.items():
+            by_grade.setdefault(g["grade"], []).append(n)
+        self.assertEqual(by_grade["천하무쌍"], ["여포"])
+        self.assertEqual(by_grade["일품 명장"], ["조운", "관우", "장비", "마초", "조조", "장료", "주유"])
+        self.assertEqual(by_grade["절세 맹장"], ["황충", "손권", "하후돈", "허저", "전위", "순욱", "감녕", "태사자"])
+        self.assertEqual(by_grade["선봉 무장"], ["조인", "서황", "장합", "위연", "황개", "주태"])
+        self.assertEqual(len(by_grade["일품 명장"]), 7)
+        self.assertEqual(len(by_grade["절세 맹장"]), 8)
+        self.assertEqual(len(by_grade["선봉 무장"]), 6)
+        zy = samguk.GENERALS["조운"]
+        self.assertEqual(zy["grade"], "일품 명장")
+        self.assertEqual(zy["fx"], {"dodge_pct": 18, "quick_pct": 30, "crit_pct": 8}, "조자룡 단기구주 상향")
+        self.assertEqual(zy["skill"], "단기구주")
+        self.assertEqual(zy["title"], "오호대장군 · 상산 조자룡")
+        self.assertEqual(zy["skill_desc"], "회피 +18%p, 속격 피해 +30%, 치명타 +8%p")
+        # 등급 정보(전투력 기본) 순서 유지
+        self.assertEqual(samguk.GENERAL_GRADE_ORDER, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
+        self.assertEqual([samguk.GENERAL_GRADE_INFO[g]["power"] for g in samguk.GENERAL_GRADE_ORDER], [1200, 700, 450, 250])
+        # 같은 Lv·돌파라면 조운(일품)이 손권·하후돈(절세)보다 강하다
+        self.assertGreater(samguk.GENERAL_GRADE_INFO[zy["grade"]]["hp"], samguk.GENERAL_GRADE_INFO["절세 맹장"]["hp"])
+
+    # ── 06: AI 수련 4등급 — 보상(골드·XP·현철·파방)은 정상, 시즌 점수·출전은 0 ──────
+    def test_v182_06_ai_duels_no_season_score_but_normal_rewards(self):
+        uid = "v182-ai"
+        self.post("내정보", uid)
+        self._give_general(uid, "관우", level=8)
+        self._set(uid, gold=0, iron=0, protect_tickets=0, food=100)
+        cases = [("초급", True, 2_500_000, 50), ("초급", False, 800_000, 20),
+                 ("중급", True, 5_000_000, 90), ("중급", False, 1_200_000, 30),
+                 ("상급", True, 8_000_000, 140),
+                 ("여포", True, 12_000_000, 200), ("여포", False, 2_500_000, 60)]
+        for i, (tier, win, gold_gain, xp_gain) in enumerate(cases):
+            self._set(uid, duel_session=None)
+            pre_start = self.get_player(uid)
+            ok, view = self._start(uid, tier_key=tier)
+            self.assertTrue(ok, view)
+            self.assertEqual(view.get("mode"), "ai")
+            self.assertEqual(self.get_player(uid)["duel_ai_daily_count"], pre_start["duel_ai_daily_count"] + 1, "AI 20회 카운터만 +1")
+            if win:
+                self._tweak_session(uid, enemy_hp=1, enemy_intent="방비")
+            else:
+                self._tweak_session(uid, my_hp=1, enemy_intent="강격")
+            self.rng(0.5)
+            before = self.get_player(uid)
+            ok, ev = self._round(uid, "강격" if win else "방비")
+            self.assertTrue(ok and ev["finished"], ev.get("log_lines"))
+            self.assertEqual(ev["result"], "win" if win else "lose", ev.get("log_lines"))
+            after = self.get_player(uid)
+            rw = ev["reward"]
+            self.assertEqual(after["gold"] - before["gold"], gold_gain, f"AI {tier} 골드 보상 정상")
+            self.assertEqual(rw["xp"], xp_gain, f"AI {tier} XP 보상 정상")
+            self.assertFalse(rw["ranked"], "AI 수련은 비랭킹")
+            self.assertEqual(rw["season_score"], 0, "AI 수련 시즌 점수 0")
+            self.assertEqual(after["duel_season_score"], 0, f"AI {tier} — 시즌 점수 누적 0")
+            self.assertEqual(after["duel_season_plays"], 0, f"AI {tier} — 시즌 출전 수 0")
+            self.assertEqual(after["duel_count"], 0, "AI 수련은 PvP 10회 한도 미소모")
+            self.assertEqual(after["duel_ai_daily_count"], pre_start["duel_ai_daily_count"] + 1, "AI 20회 카운터만 +1")
+        # 상급 승리 현철 +2 · 여포 승리 현철 +3 = 5 · 여포 첫 승리 파괴방지권 +1 은 그대로
+        p = self.get_player(uid)
+        self.assertEqual(p["iron"], 5)
+        self.assertEqual(p["protect_tickets"], 1)
+        self.assertEqual(p["duel_ai_daily_count"], len(cases))
+        # AI 수련 패배는 PvP 연승에 손대지 않는다 (연승은 유저 대결 전용)
+        self.assertEqual(p["duel_streak"], 0)
+
+    # ── 07: 유저 대결(PvP) — 시즌 점수·출전 누적 · 시즌 결산(참가상 포함) ──────────
+    def test_v182_07_pvp_duels_count_season_score_plays_and_settle(self):
+        a, b, c = "v182-pvp-a", "v182-pvp-b", "v182-pvp-c"
+        for u in (a, b, c):
+            self.post("내정보", u)
+        self._set(b, name="맞수·강동")
+        self._give_general(a, "관우", level=8)
+        self.freeze_seal_reward("2099-W01")
+        # PvP 승리 — 시즌 +50 · 출전 +1 · PvP 카운터 +1
+        before = self.get_player(a)
+        ok, view = self._start(a, opp_name="맞수강동")
+        self.assertTrue(ok, view)
+        self.assertEqual(view["mode"], "pvp")
+        self.assertTrue(view.get("ranked"))
+        self._tweak_session(a, enemy_hp=1, enemy_intent="방비")
+        self.rng(0.5)
+        ok, ev = self._round(a, "강격")
+        self.assertEqual(ev["result"], "win", ev.get("log_lines"))
+        after = self.get_player(a)
+        self.assertEqual(after["duel_season_score"], before["duel_season_score"] + samguk.DUEL_PVP_WIN_SCORE)
+        self.assertEqual(after["duel_season_plays"], before["duel_season_plays"] + 1)
+        self.assertEqual(after["duel_count"], before["duel_count"] + 1)
+        self.assertEqual(after["duel_ai_daily_count"], 0)
+        self.assertTrue(ev["reward"]["ranked"])
+        self.assertEqual(ev["reward"]["season_score"], samguk.DUEL_PVP_WIN_SCORE)
+        self.assertEqual(after["gold"] - before["gold"], samguk.DUEL_PVP_WIN_GOLD)
+        # PvP 패배 — 시즌 +10 · 출전 +1
+        self._set(a, duel_session=None)
+        before = self.get_player(a)
+        ok, view = self._start(a, opp_name="맞수강동")
+        self.assertTrue(ok, view)
+        self._tweak_session(a, my_hp=1, enemy_intent="강격")
+        self.rng(0.5)
+        ok, ev = self._round(a, "방비")
+        self.assertEqual(ev["result"], "lose", ev.get("log_lines"))
+        after = self.get_player(a)
+        self.assertEqual(after["duel_season_score"], before["duel_season_score"] + samguk.DUEL_PVP_LOSE_SCORE)
+        self.assertEqual(after["duel_season_plays"], before["duel_season_plays"] + 1)
+        self.assertEqual(after["duel_streak"], 0, "PvP 패배 → 연승 초기화")
+        self.assertEqual(after["duel_season_score"], 60)
+        self.assertEqual(after["duel_season_plays"], 2)
+        self.assertEqual(after["duel_count"], 2)
+        # c — PvP 1패만 (출전 1 · 10점) / b — AI 수련만 (점수 0 · 출전 0 → 랭킹 제외)
+        self._set(c, duel_session=None)
+        ok, _ = self._start(c, opp_name="맞수강동")
+        self.assertTrue(ok)
+        self._tweak_session(c, my_hp=1, enemy_intent="강격")
+        self.rng(0.5)
+        ok, ev = self._round(c, "방비")
+        self.assertEqual(ev["result"], "lose")
+        self._set(b, name="맞수·강동", duel_session=None)
+        ok, _ = self._start(b, tier_key="초급")
+        self.assertTrue(ok)
+        self._tweak_session(b, enemy_hp=1, enemy_intent="방비")
+        self.rng(0.5)
+        ok, ev = self._round(b, "강격")
+        self.assertEqual(ev["result"], "win")
+        pb = self.get_player(b)
+        self.assertEqual((pb["duel_season_score"], pb["duel_season_plays"]), (0, 0), "AI 승리만 한 주군은 시즌 점수·출전 0")
+        # 시즌 결산 (2027-01-18 00:00 KST) — 유저 대결 출전자만 순위·보상
+        pre_a, pre_b, pre_c = self.get_player(a), self.get_player(b), self.get_player(c)
+        self.now = self.ts(2027, 1, 18, 0, 0, 0)
+        samguk.now_ts = lambda: self.now
+        self.post("내정보", a)
+        pa, pb2, pc = self.get_player(a), self.get_player(b), self.get_player(c)
+        # a 1위(60점) · c 2위(10점) · b 미참가(0점·0출전) → 보상 없음
+        self.assertEqual(pa["protect_tickets"] - pre_a["protect_tickets"], 25, "PvP 1위 파방 25장")
+        self.assertEqual(pa["gold"] - pre_a["gold"], 1_500_000_000)
+        self.assertEqual(pa["food"] - pre_a["food"], 600)
+        self.assertEqual(pc["protect_tickets"] - pre_c["protect_tickets"], 18, "PvP 2위 파방 18장")
+        self.assertEqual(pc["gold"] - pre_c["gold"], 1_000_000_000)
+        self.assertEqual((pb2["protect_tickets"], pb2["gold"], pb2["food"]),
+                         (pre_b["protect_tickets"], pre_b["gold"], pre_b["food"]), "AI 수련만 한 주군은 결산 보상 없음")
+        db = self.load_save()
+        st = db[samguk.DUEL_RANKING_STATE_KEY]
+        ranked_names = [r["name"] for r in st["last_results"]]
+        self.assertEqual(len(ranked_names), 2, "유저 대결 출전자 2명만 랭킹에 오른다")
+        self.assertNotIn(pb["name"], ranked_names)
+
+    # ── 08: 일일 한도 — 유저 대결 10회 / AI 수련 20회 별도 집계 ──────────────────
+    def test_v182_08_daily_limits_pvp10_separate_from_ai20(self):
+        a, b = "v182-lim-a", "v182-lim-b"
+        self.post("내정보", a)
+        self.post("내정보", b)
+        self._set(b, name="맞수·강동")
+        self.post("군령 pw-1820", a)
+        c = samguk.app.test_client()
+        r = c.post(self.ARENA + "/login", data={"name": self.get_player(a)["name"], "password": "pw-1820"}, headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 302)
+        st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
+        me = st["state"]["me"]
+        self.assertEqual(me["duel_remaining"], 10)
+        self.assertEqual(me["duel_limit"], 10)
+        self.assertEqual(me["duel_ai_remaining"], 20)
+        self.assertEqual(me["duel_ai_limit"], 20)
+        self.assertEqual(samguk.DAILY_DUEL_LIMIT, 10)
+        self.assertEqual(samguk.DUEL_AI_DAILY_LIMIT, 20)
+        # PvP 10회 소진 — 매번 포기 (PvP 카운터만 +1)
+        for i in range(10):
+            ok, view = self._start(a, opp_name="맞수강동")
+            self.assertTrue(ok, f"PvP {i+1}회차: {view}")
+            with samguk.DB_LOCK:
+                db = samguk.load_db(); p = db[a]; samguk.normalize_player(p, self.now)
+                okf, _ = samguk.duel_forfeit(p, self.now)
+                self.assertTrue(okf)
+                samguk.save_db(db)
+        pa = self.get_player(a)
+        self.assertEqual(pa["duel_count"], 10)
+        self.assertEqual(pa["duel_ai_daily_count"], 0, "PvP 만으로는 AI 카운터가 늘지 않는다")
+        self.assertEqual(samguk.duel_remaining(pa, self.now), 0)
+        self.assertEqual(samguk.duel_ai_remaining(pa, self.now), 20)
+        ok, msg = self._start(a, opp_name="맞수강동")
+        self.assertFalse(ok)
+        self.assertIn("유저 대결 10회", msg)
+        # PvP 한도 소진 상태에서도 AI 수련은 별도 20회까지 가능
+        ok, view = self._start(a, tier_key="초급")
+        self.assertTrue(ok, f"AI 수련은 PvP 한도와 별개: {view}")
+        self.assertEqual(self.get_player(a)["duel_ai_daily_count"], 1)
+        self.assertEqual(self.get_player(a)["duel_count"], 10)
+        self._tweak_session(a, enemy_hp=1, enemy_intent="방비")
+        self.rng(0.5)
+        ok, ev = self._round(a, "강격")
+        self.assertEqual(ev["result"], "win")
+        self.assertEqual(self.get_player(a)["duel_season_score"], 0, "AI 승리여도 시즌 점수 0")
+        # AI 수련 20회 소진 → 21번째 거절 · 그 사이 PvP 한도는 영향 없음
+        self._set(a, duel_ai_daily_date=samguk.kst_date_str(self.now), duel_ai_daily_count=20)
+        ok, msg = self._start(a, tier_key="초급")
+        self.assertFalse(ok)
+        self.assertIn("AI 수련 20회", msg)
+        # b — AI 20회를 다 써도 PvP 10회는 온전히 남아 있다
+        self._set(b, duel_ai_daily_date=samguk.kst_date_str(self.now), duel_ai_daily_count=20)
+        ok, view = self._start(b, opp_name=self.get_player(a)["name"])
+        self.assertTrue(ok, f"AI 한도와 무관하게 PvP 가능: {view}")
+        self.assertEqual(self.get_player(b)["duel_count"], 1)
+        # 자정 리셋 — 두 카운터 모두 초기화
+        self.now = self.ts(2027, 1, 1, 0, 0, 3)
+        samguk.now_ts = lambda: self.now
+        self.post("내정보", a)
+        pa2 = self.get_player(a)
+        self.assertEqual(samguk.duel_remaining(pa2, self.now), 10)
+        self.assertEqual(samguk.duel_ai_remaining(pa2, self.now), 20)
+        self._set(a, duel_session=None)
+        ok, view = self._start(a, tier_key="초급")
+        self.assertTrue(ok, view)
+        self.assertEqual(self.get_player(a)["duel_ai_daily_count"], 1)
+        self.assertEqual(self.get_player(a)["duel_count"], 0, "새 날 PvP 카운터 0")
+
+    # ── 09: 안내 문구 — 천하비무 · 천하비무 랭킹 · /전장 랭킹 탭 · 상단 pill ──────
+    def test_v182_09_notices_hub_ranking_and_arena(self):
+        uid = "v182-note"
+        self.post("내정보", uid)
+        notice = "시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다"
+        t_hub = self.all_text(self.post("천하비무", uid))
+        self.assertIn(notice, t_hub)
+        self.assertIn("AI 수련", t_hub)
+        self.assertIn("10/10", t_hub)
+        self.assertIn("20/20", t_hub)
+        t_rank = self.all_text(self.post("천하비무 랭킹", uid))
+        self.assertIn(notice, t_rank)
+        self.assertIn("유저 대결", t_rank)
+        self.assertIn("20", t_rank)
+        self.assertIn("ROUND 1", self.all_text(self.post("천하비무 초급", uid)))
+        self.edit_db(lambda db: db[uid]["duel_session"].update({"enemy_hp": 1, "enemy_intent": "방비"}))
+        self.rng(0.5)
+        t_ai = self.all_text(self.post("강격", uid))
+        self.assertIn("AI 수련", t_ai, "AI 수련 결과 카드에 랭킹 제외 안내")
+        self.assertIn("시즌 랭킹 점수·보상", t_ai)
+        self.assertIn("19/20", t_ai, "AI 수련 잔여 19/20 표시")
+        self.assertIn("10/10", t_ai, "유저 대결 잔여 10/10 표시")
+        # /전장 HTML — 랭킹 탭 안내 · 상단 pill(PvP·AI 분리) · AI 수련 상대 안내
+        self.post("군령 pw-1820", uid)
+        c = samguk.app.test_client()
+        c.post(self.ARENA + "/login", data={"name": self.get_player(uid)["name"], "password": "pw-1820"}, headers=BASE_HEADERS)
+        page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
+        self.assertIn(notice, page)
+        self.assertIn("유저 대결 <b>", page)
+        self.assertIn("AI 수련 <b>", page)
+        self.assertIn("me.duel_ai_remaining", page)
+        self.assertIn("me.duel_ai_limit", page)
+        self.assertIn("하루 20회", page)
+        self.assertIn("유저 대결만 반영", page)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
@@ -8449,7 +8909,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 01: 버전 · 씬 18종 · 명장 22인 4등급 카탈로그 ─────────────────────────
     def test_v180_01_version_scenes_and_general_catalog(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.1")
+        self.assertEqual(samguk.APP_VERSION, "1.8.2")
         self.assertEqual(len(samguk.SCENE_ASSETS), 18)
         for key in ("fire_attack", "general_summon", "duel"):
             self.assertIn(key, samguk.SCENE_ASSETS)
@@ -8460,7 +8920,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             im = Image.open(path)
             self.assertEqual(im.size, (800, 400), key)
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.1")
+        self.assertEqual(h["version"], "1.8.2")
         self.assertEqual(h["scenes"], 18)
         # 등급 4단계 + 확률 합 100%
         self.assertEqual(samguk.GENERAL_GRADES, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
@@ -8473,7 +8933,17 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         counts = {}
         for g in samguk.GENERALS.values():
             counts[g["grade"]] = counts.get(g["grade"], 0) + 1
-        self.assertEqual(counts, {"천하무쌍": 1, "일품 명장": 8, "절세 맹장": 7, "선봉 무장": 6})
+        self.assertEqual(counts, {"천하무쌍": 1, "일품 명장": 7, "절세 맹장": 8, "선봉 무장": 6})
+        # [v1.8.2] 등급 재조정 — 조자룡이 일품 명장 1번(천하무쌍 여포 다음), 마초 일품 승격, 손권·하후돈 절세
+        self.assertEqual(list(samguk.GENERALS.keys())[:8], ["여포", "조운", "관우", "장비", "마초", "조조", "장료", "주유"])
+        self.assertEqual(samguk.GENERALS["조운"]["grade"], "일품 명장")
+        self.assertEqual(samguk.GENERALS["마초"]["grade"], "일품 명장")
+        self.assertEqual(samguk.GENERALS["손권"]["grade"], "절세 맹장")
+        self.assertEqual(samguk.GENERALS["하후돈"]["grade"], "절세 맹장")
+        self.assertEqual(samguk.GENERALS["조운"]["fx"], {"dodge_pct": 18, "quick_pct": 30, "crit_pct": 8})
+        self.assertIn("회피 +18%p", samguk.GENERALS["조운"]["skill_desc"])
+        self.assertIn("속격 피해 +30%", samguk.GENERALS["조운"]["skill_desc"])
+        self.assertIn("치명타 +8%p", samguk.GENERALS["조운"]["skill_desc"])
         for required in ("여포", "관우", "장비", "조운", "조조", "하후돈", "장료", "손권", "주유",
                          "마초", "황충", "허저", "전위", "순욱", "감녕", "태사자",
                          "조인", "서황", "장합", "황개", "주태", "위연"):
@@ -9010,34 +9480,54 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         # '적벽' 별칭은 진행 중이면 현황을 보여 준다
         self.assertIn("2턴 결행", self.all_text(self.post("적벽", uid)))
 
-    # ── 16: 천하비무 허브 · 하루 10회 한도 · 자정 리셋 ──────────────────────────
+    # ── 16: 천하비무 허브 · 유저 대결 하루 10회 한도(별도 AI 수련 20회) · 자정 리셋 ──
     def test_v180_16_duel_hub_daily_limit_10_and_reset(self):
         uid = "duel-lim"
         self.post("내정보", uid)
+        self.post("내정보", "duel-lim-opp")
+        self._set("duel-lim-opp", name="맞수·강동")
         d = self.post("천하비무", uid)
         t = self.all_text(d)
         self.assertIn("천하비무", t)
         self.assertIn("10/10", t)
+        self.assertIn("20/20", t, "AI 수련 별도 한도 표시")
+        self.assertIn("유저 간 대결만 반영", t)
         self.assertIn("강격 > 방비", t)
         self.assertIn("천하비무 초급", t)
         self.assertIn("천하비무 여포", t)
         self.assertIn("천하비무 랭킹", t)
         card = self.cards(d)[0]
         self.assertTrue(card["thumbnail"]["imageUrl"].endswith("/img/scene/duel.jpg"))
-        # 10회 소진 (포기로 정리)
         self.rng(0.5)
+        # 유저 대결(PvP)만 10회 한도를 소진한다 — 매번 포기로 정리
         for i in range(samguk.DAILY_DUEL_LIMIT):
-            self.assertIn("ROUND 1", self.all_text(self.post("천하비무 초급", uid)), f"{i+1}회차")
+            r = self.post("천하비무 맞수강동", uid)
+            self.assertIn("ROUND 1", self.all_text(r), f"PvP {i+1}회차")
             self.post("천하비무 포기", uid)
         p = self.get_player(uid)
         self.assertEqual(p["duel_count"], 10)
-        t = self.all_text(self.post("천하비무 초급", uid))
+        self.assertEqual(p["duel_ai_daily_count"], 0, "AI 수련 카운터는 그대로")
+        t = self.all_text(self.post("천하비무 맞수강동", uid))
+        self.assertIn("유저 대결", t)
         self.assertIn("모두 마치셨습니다", t)
         self.assertEqual(self.get_player(uid)["duel_count"], 10)
-        # 다음 날 리셋
+        # PvP 한도가 차도 AI 수련은 별도 20회까지 가능
+        self.assertIn("ROUND 1", self.all_text(self.post("천하비무 초급", uid)), "AI 수련은 PvP 10회 한도와 무관")
+        self.assertEqual(self.get_player(uid)["duel_ai_daily_count"], 1)
+        self.post("천하비무 포기", uid)
+        # AI 수련 20회 소진 → 21번째 거절 (PvP 한도와 별개)
+        self._set(uid, duel_ai_daily_date=samguk.kst_date_str(self.now), duel_ai_daily_count=samguk.DUEL_AI_DAILY_LIMIT)
+        t_ai = self.all_text(self.post("천하비무 초급", uid))
+        self.assertIn("AI 수련", t_ai)
+        self.assertIn("모두 마치셨습니다", t_ai)
+        # 다음 날 리셋 — 두 카운터 모두 0
         self.now = self.ts(2027, 1, 1, 0, 0, 3)
         samguk.now_ts = lambda: self.now
         self.assertIn("ROUND 1", self.all_text(self.post("천하비무 초급", uid)))
+        self.assertEqual(self.get_player(uid)["duel_ai_daily_count"], 1)
+        self.assertEqual(self.get_player(uid)["duel_count"], 0, "다음 날 PvP 카운터도 리셋")
+        self.post("천하비무 포기", uid)
+        self.assertIn("ROUND 1", self.all_text(self.post("천하비무 맞수강동", uid)), "다음 날 PvP 재개")
         self.assertEqual(self.get_player(uid)["duel_count"], 1)
 
     # ── 17: 천하비무 AI 4단계 보상(승/패·현철·여포 파방) ─────────────────────────
@@ -9047,7 +9537,8 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         self._give_general(uid, "여포", level=5)
         def _win(tier_key, rng_v=0.5):
             # 적 체력 1로 낮추고, 예고를 '방비'로 고정 → '강격' 파쇄로 확정 승리
-            self._set(uid, duel_date=samguk.kst_date_str(self.now), duel_count=0)
+            self._set(uid, duel_date=samguk.kst_date_str(self.now), duel_count=0,
+                      duel_ai_daily_date=samguk.kst_date_str(self.now), duel_ai_daily_count=0)
             with samguk.DB_LOCK:
                 db = samguk.load_db(); p = db[uid]; samguk.normalize_player(p, self.now)
                 ok, _ = samguk.start_duel(db, p, uid, self.now, tier_key=tier_key)
@@ -9067,7 +9558,8 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             self.assertTrue(ev["finished"] and ev["result"] == "win", ev["log_lines"])
             return before, self.get_player(uid), ev
         def _lose(tier_key):
-            self._set(uid, duel_date=samguk.kst_date_str(self.now), duel_count=0)
+            self._set(uid, duel_date=samguk.kst_date_str(self.now), duel_count=0,
+                      duel_ai_daily_date=samguk.kst_date_str(self.now), duel_ai_daily_count=0)
             with samguk.DB_LOCK:
                 db = samguk.load_db(); p = db[uid]; samguk.normalize_player(p, self.now)
                 ok, _ = samguk.start_duel(db, p, uid, self.now, tier_key=tier_key)
@@ -9169,7 +9661,8 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         self._set(a, duel_date=samguk.kst_date_str(self.now))
         with samguk.DB_LOCK:
             db = samguk.load_db(); p = db[a]; samguk.normalize_player(p, self.now)
-            ok, view = samguk.start_duel(db, p, a, self.now, tier_key="초급")
+            ok, view = samguk.start_duel(db, p, a, self.now, opp_name="이름둘강동")
+            self.assertTrue(ok, view)
             p["duel_session"]["my_hp"] = 1
             p["duel_session"]["enemy_intent"] = "강격"
             samguk.save_db(db)
@@ -9178,9 +9671,10 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         ok, ev = self._duel_round_direct(a, "방비")
         self.assertEqual(ev["result"], "lose")
         after = self.get_player(a)
-        self.assertEqual(after["gold"], before["gold"] + 800_000)
+        self.assertEqual(after["gold"], before["gold"] + samguk.DUEL_PVP_LOSE_GOLD)
         self.assertEqual(after["duel_streak"], 0, "패배 시 연승 초기화")
         self.assertEqual(after["duel_losses"], before["duel_losses"] + 1)
+        self.assertEqual(after["duel_season_score"], before["duel_season_score"] + samguk.DUEL_PVP_LOSE_SCORE)
 
     # ── 19: 천하비무 수읽기 — 파쇄·반격·선수·격돌·필살기·포기 ───────────────────
     def test_v180_19_duel_stances_clash_guard_break_counter_interrupt_ultimate(self):
@@ -9190,7 +9684,8 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         self._set(uid, weapon="청룡언월도", enhance_level=10)
 
         def prep(enemy_intent="강격", my_qi=0, enemy_qi=0):
-            self._set(uid, duel_date=samguk.kst_date_str(self.now), duel_session=None)
+            self._set(uid, duel_date=samguk.kst_date_str(self.now), duel_session=None,
+                      duel_ai_daily_date=samguk.kst_date_str(self.now), duel_ai_daily_count=0)
             with samguk.DB_LOCK:
                 db = samguk.load_db(); p = db[uid]; samguk.normalize_player(p, self.now)
                 ok, _ = samguk.start_duel(db, p, uid, self.now, tier_key="중급")
@@ -9324,7 +9819,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         self.assertEqual(p["duel_season_key"], "S2")
         self.assertEqual((p["duel_season_score"], p["duel_season_plays"]), (0, 0))
 
-    # ── 22: 천하비무 시즌 점수 — AI 등급별 · PvP 연승 보너스(최대 +30) ─────────
+    # ── 22: [v1.8.2] 천하비무 시즌 점수 — AI 수련 0점(보상은 정상) · PvP 연승 보너스(최대 +30) ──
     def test_v180_22_duel_ranking_scoring_ai_and_pvp_streak(self):
         uid = "score-1"
         self.post("내정보", uid)
@@ -9332,7 +9827,8 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         self._set(uid, gold=50_000_000)
 
         def finish(tier_key, win=True, rng_v=0.5):
-            self._set(uid, duel_date=samguk.kst_date_str(self.now), duel_count=0)
+            self._set(uid, duel_date=samguk.kst_date_str(self.now), duel_count=0,
+                      duel_ai_daily_date=samguk.kst_date_str(self.now), duel_ai_daily_count=0)
             with samguk.DB_LOCK:
                 db = samguk.load_db(); p = db[uid]; samguk.normalize_player(p, self.now)
                 ok, _ = samguk.start_duel(db, p, uid, self.now, tier_key=tier_key)
@@ -9346,15 +9842,20 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             before = self.get_player(uid)
             return before, self._duel_round_direct(uid, "강격" if win else "방비")[1]
 
-        expect = [("초급", True, 10), ("초급", False, 3), ("중급", True, 20), ("중급", False, 5),
-                  ("상급", True, 35), ("상급", False, 8), ("여포", True, 60), ("여포", False, 12)]
-        for tier_key, win, pts in expect:
+        expect = [("초급", True, 2_500_000), ("초급", False, 800_000), ("중급", True, 5_000_000), ("중급", False, 1_200_000),
+                  ("상급", True, 8_000_000), ("상급", False, 1_500_000), ("여포", True, 12_000_000), ("여포", False, 2_500_000)]
+        for tier_key, win, gold_gain in expect:
             before = self.get_player(uid)
             _b, ev = finish(tier_key, win)
             after = self.get_player(uid)
-            self.assertEqual(after["duel_season_score"] - before["duel_season_score"], pts, f"{tier_key} {'승' if win else '패'} +{pts}")
-            self.assertEqual(after["duel_season_plays"] - before["duel_season_plays"], 1, "출전 수 증가")
-            self.assertEqual(ev["reward"]["season_score"], pts)
+            # [v1.8.2] AI 수련은 골드·XP 보상은 그대로, 시즌 랭킹 점수·출전 수는 0
+            self.assertEqual(after["gold"] - before["gold"], gold_gain, f"AI {tier_key} {'승' if win else '패'} 골드 보상 정상")
+            self.assertEqual(after["duel_season_score"], before["duel_season_score"], f"AI {tier_key} 시즌 점수 +0")
+            self.assertEqual(after["duel_season_plays"], before["duel_season_plays"], f"AI {tier_key} 시즌 출전 +0")
+            self.assertEqual(ev["reward"]["season_score"], 0)
+            self.assertEqual(ev["reward"]["gold"], gold_gain)
+            self.assertFalse(ev["reward"].get("ranked"), "AI 수련은 비랭킹")
+            self.assertEqual(after["duel_count"], before["duel_count"], "AI 수련은 PvP 10회 한도 미소모")
         # PvP 승 연승 보너스: +50, +60, +70, +80, +80 (최대 +30)
         self.post("내정보", "score-2")
         self._set("score-2", name="상대·무명")
