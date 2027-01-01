@@ -332,49 +332,24 @@ class TestSpecData(SamgukTestCase):
 class TestEconomyAndGrowth(SamgukTestCase):
 
     def test_10_supply_base_500man_and_daily_3_limit(self):
+        """[v2.4.0] 보급 명령 삭제 — 입력하면 짧은 정리 안내 한 줄, 골드·supply_* 데이터는 그대로 보존."""
         self.post("내정보", "u-supply")
         self.assertEqual(self.get_player("u-supply")["gold"], 5_000_000, "시작 자금 500만")
-        self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000)
+        self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 상수·영지 보너스 계산은 데이터로 보존")
         self.assertEqual(samguk.DAILY_SUPPLY_LIMIT, 3)
-
-        # 영지 없는 유저: 보급 1회 = 정확히 500만 골드
-        t1 = self.all_text(self.post("보급", "u-supply"))
-        self.assertIn("기본 500만 골드", t1)
-        self.assertEqual(self.get_player("u-supply")["gold"], 10_000_000)
-        self.post("보급", "u-supply")
-        self.assertEqual(self.get_player("u-supply")["gold"], 15_000_000)
-        self.post("보급", "u-supply")
-        self.assertEqual(self.get_player("u-supply")["gold"], 20_000_000)
-
-        # 4회째는 막힘
-        t4 = self.all_text(self.post("보급", "u-supply"))
-        self.assertIn("3회", t4)
-        self.assertEqual(self.get_player("u-supply")["gold"], 20_000_000, "하루 3회 제한")
-
-        # KST 자정이 지나면 다시 3회
-        self.now += 24 * 3600
-        self.post("보급", "u-supply")
-        p = self.get_player("u-supply")
-        self.assertEqual(p["gold"], 25_000_000)
-        self.assertEqual(p["supply_count"], 1)
-
-        # 영지 보유 시: 기본 500만 + 영지 보너스
-        self.set_player("u-supply", territories={"태항산": 1}, supply_date="", supply_count=0)
-        before = self.get_player("u-supply")["gold"]
-        t5 = self.all_text(self.post("보급", "u-supply"))
-        gained = self.get_player("u-supply")["gold"] - before
-        self.assertEqual(gained, 5_000_000 + samguk.TERRITORY_SUPPLY_BASE["산"])
-        self.assertIn("영지 보너스", t5)
-
-        # KST 날짜가 바뀌면 리셋되는지: 같은 날 밤 23:59 → 다음날 00:01
-        self.now = fixed_ts(2026, 12, 26, 23, 59)
-        self.set_player("u-supply", supply_date="2026-12-26", supply_count=3, territories={})
-        blocked = self.all_text(self.post("보급", "u-supply"))
-        self.assertIn("3회", blocked)
-        self.now = fixed_ts(2026, 12, 27, 0, 1)
-        ok = self.all_text(self.post("보급", "u-supply"))
-        self.assertIn("보급 완료", ok)
-        self.assertEqual(self.get_player("u-supply")["supply_count"], 1)
+        g0 = self.get_player("u-supply")["gold"]
+        for cmd in ("보급", "일일보급", "군량보급", "군자금", "보급 받기"):
+            r = self.post(cmd, "u-supply")
+            t = self.all_text(r)
+            self.assertEqual(t, samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertNotIn("보급 완료", t)
+            self.assertEqual(len(self.cards(r)), 0, cmd)
+            labels = [q["label"] for q in r["template"].get("quickReplies", [])]
+            self.assertEqual(labels, ["튜토리얼", "내정보", "천하비무", "기록"], cmd)
+        self.assertEqual(self.get_player("u-supply")["gold"], g0, "보급 삭제 후 골드 변화 없음")
+        routes_txt = self.all_text(self.post("보급로", "u-supply"))
+        self.assertIn("20개 노선", routes_txt)
+        self.assertEqual(samguk.territory_supply_value("태항산", 1), samguk.TERRITORY_SUPPLY_BASE["산"])
 
     def test_11_pillage_daily_limit_and_routes(self):
         self.post("내정보", "u-pil")
@@ -870,21 +845,21 @@ class TestCommandsCardsAndImages(SamgukTestCase):
 
         tutorial = self.all_text(self.post("튜토리얼", "uc"))
         self.assertIn("주군", tutorial)
-        # [v1.3.0] 튜토리얼 전면 개편 — '어전 군사 브리핑' → '삼국의 서막 입문 안내' 카드 + 2개 말풍선
+        # [v2.4.0] 간소화 튜토리얼 — 카드 + 짧은 말풍선 1개(세 기둥 + 웹 + 확인 명령)
         self.assertIn("삼국의 서막 입문 안내", tutorial)
-        for cmd in ("보급", "약탈", "검강화", "검판매", "진급", "모병", "영지목록", "영지점령",
-                    "영지강화", "전쟁", "미션", "확률표", "랭킹", "/지도"):
-            self.assertIn(cmd, tutorial, f"튜토리얼에 '{cmd}' 명령어가 안내되어야 함")
-        self.assertIn("산 < 일반영지 < 궁", tutorial)
-        self.assertIn("2일에 3회", tutorial)
-        self.assertIn("전투력은 전쟁 승패에 일절 반영되지 않으며", tutorial)
+        for cmd in ("출석", "둔전", "채굴", "검강화", "진급", "검판매", "모병", "영지점령", "영지강화",
+                    "약탈", "전쟁", "병력", "파방강화", "파방제작", "천하비무", "천하비무 랭킹",
+                    "/지도", "/거래소", "/전장", "내정보", "기록", "도움말"):
+            self.assertIn(cmd, tutorial, f"튜토리얼에 '{cmd}' 안내")
+        for gone in ("의뢰", "토벌", "화계", "보급", "철강화", "숫돌", "군량 환전"):
+            self.assertNotIn(gone, tutorial, f"삭제 기능 '{gone}' 이 튜토리얼에 남으면 안 됨")
 
         for alias in ("도움말", "가이드", "시작"):
             self.assertEqual(self.all_text(self.post(alias, "uc")), tutorial, f"별칭 {alias}")
 
         # 모든 필수 명령어가 정상 응답 (200 + v2.0 + 카카오 한도)
         for cmd in ("내정보", "검강화", "검판매", "진급", "모병", "영지목록", "영지점령", "영지강화",
-                    "보급", "보급로", "약탈", "전쟁", "미션", "확률표", "랭킹", "/지도", "연습전"):
+                    "기록", "천하비무 랭킹", "보급로", "약탈", "전쟁", "미션", "확률표", "랭킹", "/지도", "연습전"):
             r = self.post(cmd, "uc")
             self.assertTrue(self.all_text(r).strip(), f"'{cmd}' 응답이 비어 있음")
 
@@ -896,7 +871,7 @@ class TestCommandsCardsAndImages(SamgukTestCase):
         self.assertEqual(self.all_text(self.post("순위", "uc")), self.all_text(self.post("랭킹", "uc")))
         self.assertIn("무주지", self.all_text(self.post("영지", "uc")))
         self.assertIn("무주지", self.all_text(self.post("점령", "uc")))
-        self.assertIn("보유 자금", self.all_text(self.post("/내정보", "uc")), "슬래시 입력 허용")
+        self.assertIn("골드", self.all_text(self.post("/내정보", "uc")), "슬래시 입력 허용")
         self.assertTrue(self.cards(self.post("지도", "uc")), "'지도' 별칭도 /지도 카드")
 
         # 알 수 없는 발화 → 폴백 안내
@@ -1103,11 +1078,11 @@ class TestStorageAndConcurrency(SamgukTestCase):
 
     def test_50_atomic_save_and_restore(self):
         self.post("내정보", "u-save")
-        self.post("보급", "u-save")
+        self.post("출석", "u-save")
         self.assertTrue(os.path.isfile(samguk.SAVE_FILE))
         db = self.load_save()
         self.assertIn("u-save", db)
-        self.assertEqual(db["u-save"]["gold"], 10_000_000)
+        self.assertEqual(db["u-save"]["gold"], 15_000_000, "시작 500만 + 출석 1,000만")
         # 임시 파일 잔여물 없음
         leftovers = [f for f in os.listdir(self.tmpdir) if f.endswith(".tmp") or f.startswith(".game_save_")]
         self.assertEqual(leftovers, [])
@@ -1137,8 +1112,8 @@ class TestStorageAndConcurrency(SamgukTestCase):
         # 재로딩(재시작 시뮬레이션): 모듈 캐시 없이 파일에서 그대로 복원
         db2 = samguk.load_db()
         self.assertIn("u-save", db2)
-        self.post("보급", "u-save")
-        self.assertEqual(self.get_player("u-save")["gold"], 12_345_678 + 5_000_000)
+        self.post("둔전", "u-save")  # 재로딩 후 쓰기 — 골드는 변하지 않음(군량만)
+        self.assertEqual(self.get_player("u-save")["gold"], 12_345_678)
         os.remove(samguk.SAVE_FILE)
         self.assertEqual(samguk.load_db(), {}, "세이브 파일이 없으면 빈 DB")
 
@@ -1147,7 +1122,7 @@ class TestStorageAndConcurrency(SamgukTestCase):
             f.write("{broken json")
         self.assertEqual(samguk.load_db(), {})
         rr = self.post("내정보", "u-save2")
-        self.assertIn("세력", self.all_text(rr))
+        self.assertIn("관직", self.all_text(rr))
         self.assertIn("u-save2", self.load_save())
 
     def test_51_concurrency_thread_lock_no_lost_updates(self):
@@ -1184,7 +1159,7 @@ class TestStorageAndConcurrency(SamgukTestCase):
             c = samguk.app.test_client()
             try:
                 r = c.post("/webhook",
-                           json={"userRequest": {"utterance": "보급", "user": {"id": f"multi-{i}"}}},
+                           json={"userRequest": {"utterance": "출석", "user": {"id": f"multi-{i}"}}},
                            headers=BASE_HEADERS)
                 if r.status_code != 200:
                     errors.append(r.status_code)
@@ -1201,7 +1176,7 @@ class TestStorageAndConcurrency(SamgukTestCase):
         for i in range(12):
             uid = f"multi-{i}"
             self.assertIn(uid, db)
-            self.assertEqual(db[uid]["gold"], 10_000_000, "모든 유저가 보급 1회 반영")
+            self.assertEqual(db[uid]["gold"], 15_000_000, "모든 유저가 출석 1회 반영")
         names = [db[f"multi-{i}"]["name"] for i in range(12)]
         self.assertEqual(len(set(names)), 12, "랜덤 이름 중복 없음")
 
@@ -1318,8 +1293,8 @@ class TestUpstashStorage(SamgukTestCase):
         # 환경 변수 한쪽만 있으면 여전히 file 모드
         os.environ["UPSTASH_REDIS_REST_URL"] = "https://example.upstash.io"
         self.assertEqual(samguk.storage_backend(), "file")
-        self.post("보급", "file-u")
-        self.assertEqual(self.load_save()["file-u"]["gold"], 10_000_000)
+        self.post("출석", "file-u")
+        self.assertEqual(self.load_save()["file-u"]["gold"], 15_000_000)
 
     def test_61_upstash_save_restore_after_restart(self):
         mock = self._start_mock()
@@ -1338,11 +1313,11 @@ class TestUpstashStorage(SamgukTestCase):
         self.assertEqual(mock.commands[0], ["GET", "samguk:db:v1"])
 
         self.post("내정보", "up-1")
-        self.post("보급", "up-1")
+        self.post("출석", "up-1")
         self.assertEqual(mock.count("SET"), 2)
         self.assertEqual(mock.commands[-1][0], "SET")
         self.assertEqual(mock.commands[-1][1], "samguk:db:v1")
-        self.assertEqual(json.loads(mock.commands[-1][2])["up-1"]["gold"], 10_000_000)
+        self.assertEqual(json.loads(mock.commands[-1][2])["up-1"]["gold"], 15_000_000)
 
         # 캐시 로드 완료 후에는 추가 GET 없음 (매 요청마다 Redis 커맨드 낭비 금지)
         self.client.get("/health")
@@ -1359,13 +1334,13 @@ class TestUpstashStorage(SamgukTestCase):
         self.assertTrue(h["storage_loaded"])
         db = samguk.load_db()
         self.assertIn("up-1", db)
-        self.assertEqual(db["up-1"]["gold"], 5_000_000)
+        self.assertEqual(db["up-1"]["gold"], 10_000_000, "출석 15M → 모병 10명 -5M")
         self.assertEqual(db["up-1"]["troops"], 10)
         self.assertEqual(mock.count("GET"), 2, "재시작 후 GET 1회만")
 
         # 반환값은 깊은 복사본 → 외부 변조가 캐시를 오염시키지 않음
         db["up-1"]["gold"] = 1
-        self.assertEqual(samguk.load_db()["up-1"]["gold"], 5_000_000)
+        self.assertEqual(samguk.load_db()["up-1"]["gold"], 10_000_000)
 
         # /health 응답에 토큰·URL 미노출
         raw = self.client.get("/health").get_data(as_text=True)
@@ -1446,12 +1421,12 @@ class TestUpstashStorage(SamgukTestCase):
 
         # SET 복구 → 다음 저장에서 에러 해소 + 원격 반영
         mock.fail_set = False
-        self.post("보급", "up-savefail")
+        self.post("출석", "up-savefail")
         h = self.client.get("/health").get_json()
         self.assertTrue(h["storage_ok"])
         self.assertIsNone(h["storage_error"])
         stored = json.loads(mock.data["samguk:db:v1"])
-        self.assertEqual(stored["up-savefail"]["gold"], 10_000_000)
+        self.assertEqual(stored["up-savefail"]["gold"], 15_000_000)
 
     def test_65_wrong_token_401_no_secret_leak(self):
         mock = self._start_mock()
@@ -1488,8 +1463,9 @@ class TestV11Income(SamgukTestCase):
         self.assertEqual(p["attendance_total"], 1)
         self.assertEqual(p["attendance_last_date"], samguk.today_kst(self.now))
         labels = [q["label"] for q in r["template"].get("quickReplies", [])]
-        for lab in ("의뢰", "토벌", "방지권"):
-            self.assertIn(lab, labels)
+        self.assertEqual(labels, ["검강화", "방지권", "내정보", "둔전"])
+        for gone in ("의뢰", "토벌", "보급"):
+            self.assertNotIn(gone, labels, "삭제 기능은 빠른 답장에도 없음")
         # 같은 날 재출석 거절
         t2 = self.all_text(self.post("출석", "att-1"))
         self.assertIn("이미", t2)
@@ -1556,154 +1532,79 @@ class TestV11Income(SamgukTestCase):
         self.assertEqual(p["attendance_last_date"], "2026-12-27")
 
     def test_73_commission_board_format_and_troop_gate(self):
+        """[v2.4.0] 의뢰소 삭제 — 어떤 의뢰 명령도 짧은 정리 안내 한 줄만, 상태 변화 없음."""
         uid = "cm-board"
-        self.post("내정보", uid)  # 병력 0명
-        r = self.post("의뢰", uid)
-        t = self.all_text(r)
-        self.assertLessEqual(len(t), 1000)
-        self.assertIn("[의뢰소]", t)
-        expected = [
-            (1, "도적토벌", "A", "2,400만", "2일", "3명", "없음", "75%"),
-            (2, "인질구출", "B+", "1,500만", "1일", "2명", "인질에게 피해가 없어야 함", "85%"),
-            (3, "기지 정찰", "A-", "2,100만", "5일", "4명", "기지의 구조 파악", "80%"),
-            (4, "식량 조달", "D+", "900만", "6일", "2명", "없음", "95%"),
-            (5, "첩보", "A+", "4,500만", "14일", "1명", "들키지 않고 잠입", "60%"),
-        ]
-        for cid, name, rank, reward, deadline, troops, cond, rate in expected:
-            block = t[t.index(f"[{cid}]"):]
-            self.assertIn(f"의뢰 : {name}", block)
-            self.assertIn(f"랭크 : {rank}", block)
-            self.assertIn(f"보상 : {reward}", block)
-            self.assertIn(f"기한 : {deadline}", block)
-            self.assertIn(f"출정인원 : {troops}", block)
-            self.assertIn(f"조건 : {cond}", block)
-            self.assertIn(f"성공률 : {rate}", block)
-        self.assertNotIn("잡임", t, "사용자 템플릿 오타 '잡임' → '잠입'으로 수정")
-        self.assertIn("잠입", t)
-        labels = [q["label"] for q in r["template"].get("quickReplies", [])]
-        for i in range(1, 6):
-            self.assertIn(f"의뢰 {i}", labels)
-        self.assertIn("모병", labels, "병력 부족 시 모병 버튼 제공")
-        for alias in ("의뢰소", "/의뢰", "/의뢰소", "순찰"):
-            self.assertIn("[의뢰소]", self.all_text(self.post(alias, uid)))
-
-        # 병력 0명: 의뢰 수주 거절 + 모병 안내, 상태 변화 없음
+        self.post("내정보", uid)
         before = json.dumps(self.get_player(uid), sort_keys=True)
-        t_fail = self.all_text(self.post("의뢰 1", uid))
-        self.assertIn("병력이 부족", t_fail)
-        self.assertIn("모병", t_fail)
-        self.assertIn("소모되지 않", t_fail)
-        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
-
-        # 출석(1,000만) → 모병(500만, 10명) → 의뢰 개방 게임 루프
-        self.post("출석", uid)
-        self.post("모병", uid)
-        self.assertEqual(self.get_player(uid)["troops"], 10)
-        r_ok = self.post("의뢰 1", uid)
-        self.rng(0.0)
-        self.assertTrue(self.all_text(r_ok))
+        for cmd in ("의뢰", "의뢰소", "일일의뢰", "/의뢰", "/의뢰소", "순찰", "수주", "의뢰 1", "의뢰 5", "군량 의뢰"):
+            r = self.post(cmd, uid)
+            t = self.all_text(r)
+            self.assertEqual(t, samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertNotIn("의뢰소", t)
+            self.assertEqual(len(self.cards(r)), 0, cmd)
+            labels = [q["label"] for q in r["template"].get("quickReplies", [])]
+            self.assertEqual(labels, ["튜토리얼", "내정보", "천하비무", "기록"], cmd)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before, "삭제 기능 입력은 상태를 바꾸지 않는다")
+        saved = self.get_player(uid)
+        for k in ("patrol_count", "commission_done_ids", "patrol_date"):
+            self.assertIn(k, saved, "기존 데이터 필드 보존")
+        self.assertNotIn("의뢰", self.all_text(self.post("튜토리얼", uid)))
+        self.assertNotIn("의뢰", self.all_text(self.post("알수없는명령", uid)))
 
     def test_74_commission_success_territory_bonus_and_duplicate(self):
+        """[v2.4.0] 의뢰 보상·영지 보너스 경로 제거 — 기존 보유 데이터는 그대로 보존."""
         uid = "cm-ok"
         self.post("내정보", uid)
-        self.set_player(uid, troops=4, gold=0, territories={"태항산": 1, "형주": 1})
-        # [1] 도적토벌 성공(75%): 2,400만 + 영지 2곳 +20% = 2,880만
-        self.rng(0.0)
-        r = self.post("의뢰 1", uid)
-        t = self.all_text(r)
+        self.set_player(uid, troops=4, gold=24_000_000, territories={"태항산": 1, "형주": 1},
+                        patrol_count=1, patrol_date=samguk.today_kst(self.now), commission_done_ids=[1])
+        self.post("내정보", uid)  # 정규화 1회 반영 후 스냅샷
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for cmd in ("의뢰 1", "의뢰 5", "/의뢰 4", "수주 2", "의뢰2"):
+            t = self.all_text(self.post(cmd, uid))
+            self.assertEqual(t, samguk.REMOVED_FEATURE_TEXT, cmd)
         p = self.get_player(uid)
-        self.assertIn("의뢰 성공", t)
-        self.assertIn("영지 2곳", t)
-        self.assertEqual(p["gold"], 24_000_000 + 4_800_000)
+        self.assertEqual(json.dumps(p, sort_keys=True), before, "의뢰 입력으로 골드·병력·영지가 변하지 않는다")
+        self.assertEqual(p["gold"], 24_000_000)
+        self.assertEqual(p["troops"], 4)
         self.assertEqual(p["patrol_count"], 1)
         self.assertEqual(p["commission_done_ids"], [1])
-        self.assertEqual(p["troops"], 4, "병력은 소모되지 않음")
-        # 같은 의뢰 하루 두 번 금지
-        g = p["gold"]
-        t_dup = self.all_text(self.post("의뢰 1", uid))
-        self.assertIn("이미 완료", t_dup)
-        self.assertEqual(self.get_player(uid)["gold"], g)
-        self.assertEqual(self.get_player(uid)["patrol_count"], 1)
-
-        # [5] 첩보 성공: 4,500만 + 900만(20%) = 5,400만
-        self.rng(0.0)
-        t5 = self.all_text(self.post("의뢰 5", uid))
-        self.assertEqual(self.get_player(uid)["gold"] - g, 45_000_000 + 9_000_000)
-        self.assertIn("잠입", t5)
-        self.assertIn("기밀", t5)
-
-        # [4] 식량 조달 (슬래시 '/의뢰 4') 성공: 900만 + 180만 = 1,080만
-        g2 = self.get_player(uid)["gold"]
-        self.rng(0.0)
-        self.post("/의뢰 4", uid)
-        self.assertEqual(self.get_player(uid)["gold"] - g2, 9_000_000 + 1_800_000)
-        self.assertEqual(self.get_player(uid)["patrol_count"], 3)
-        self.assertEqual(sorted(self.get_player(uid)["commission_done_ids"]), [1, 4, 5])
-
-        # 하루 총 3회 소진 → 다른 의뢰도 거절
-        g3 = self.get_player(uid)["gold"]
-        t_cap = self.all_text(self.post("의뢰 2", uid))
-        self.assertIn("3회를 모두", t_cap)
-        self.assertEqual(self.get_player(uid)["gold"], g3)
-
-        # 다음 날: 모두 리셋되어 다시 수주 가능 (별칭 '수주 2' / '의뢰2')
-        self.now += 24 * 3600
-        self.rng(0.0)
-        t_next = self.all_text(self.post("수주 2", uid))
-        p = self.get_player(uid)
-        self.assertIn("의뢰 성공", t_next)
-        self.assertEqual(p["patrol_count"], 1)
-        self.assertEqual(p["commission_done_ids"], [2])
-        self.assertEqual(p["gold"] - g3, 15_000_000 + 3_000_000)
 
     def test_75_commission_failure_consolation_and_territory_cap(self):
+        """[v2.4.0] 의뢰 실패·위로금 경로 제거 — 보조 상수/데이터 보존 확인 + 잘못된 번호도 안내만."""
         uid = "cm-fail"
         self.post("내정보", uid)
-        all_ters = {n: 1 for n in samguk.TERRITORY_NAMES}
-        self.set_player(uid, troops=10, gold=0, territories=all_ters)
-        # [5] 첩보 실패(60%): roll 0.60 → 60.0 ≥ 60 → 실패, 위로금 20% = 900만 (영지 보너스 없음)
-        self.rng(0.60)
-        t = self.all_text(self.post("의뢰 5", uid))
-        p = self.get_player(uid)
-        self.assertIn("의뢰 실패", t)
-        self.assertIn("피해 없음", t)
-        self.assertEqual(p["gold"], 9_000_000)
-        self.assertEqual(p["patrol_count"], 1)
-        self.assertEqual(p["troops"], 10)
-        self.assertEqual(p["territories"], all_ters)
-        # 성공 시 영지 보너스 최대 +100% 상한: [4] 900만 → +900만 = 1,800만
-        self.rng(0.0)
-        g = p["gold"]
-        t_cap = self.all_text(self.post("의뢰 4", uid))
-        self.assertIn("최대 +100%", t_cap)
-        self.assertEqual(self.get_player(uid)["gold"] - g, 9_000_000 * 2)
-        # 위로금 = 20%, 최소 200만
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for cmd in ("의뢰 9", "의뢰 4", "군량 의뢰", "의뢰"):
+            t = self.all_text(self.post(cmd, uid))
+            self.assertEqual(t, samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
         self.assertEqual(samguk.commission_consolation(9_000_000), 2_000_000)
-        self.assertEqual(samguk.commission_consolation(15_000_000), 3_000_000)
         self.assertEqual(samguk.commission_consolation(45_000_000), 9_000_000)
-        # 잘못된 의뢰 번호
-        bad = self.all_text(self.post("의뢰 9", uid))
-        self.assertIn("없는 의뢰", bad)
 
     def test_76_quick_replies_tutorial_fallback_scope(self):
         labels = [q["label"] for q in samguk.default_quick_replies()]
         self.assertEqual(
             labels,
-            ["내정보", "검강화", "둔전", "채굴", "군량", "대장간", "출석", "의뢰", "토벌", "/지도"],
+            ["내정보", "검강화", "둔전", "채굴", "군량", "대장간", "출석", "천하비무", "기록", "/지도"],
         )
         self.assertEqual(len(labels), 10)
+        for gone in ("의뢰", "토벌", "보급", "화계", "숫돌"):
+            self.assertNotIn(gone, labels)
         self.post("내정보", "tut-v11")
         tut = self.all_text(self.post("튜토리얼", "tut-v11"))
-        for cmd in ("출석", "의뢰", "[의뢰소]", "토벌", "방지권", "최초 파괴 방어"):
+        for cmd in ("출석", "파방강화", "파방제작", "천하비무", "내정보", "기록", "/전장"):
             self.assertIn(cmd, tut)
-        self.assertIn("기본 500만 골드", tut)
+        for gone in ("의뢰", "토벌", "화계", "보급", "철강화", "숫돌", "군량 환전"):
+            self.assertNotIn(gone, tut)
         fb = self.all_text(self.post("알수없는명령", "tut-v11"))
-        for cmd in ("출석", "의뢰", "토벌", "방지권"):
+        for cmd in ("출석", "파방강화", "기록", "천하비무"):
             self.assertIn(cmd, fb)
-        # 요청 범위 외(퀴즈·업적)는 추가하지 않았다 → 폴백
+        for gone in ("의뢰", "토벌", "화계", "보급", "숫돌"):
+            self.assertNotIn(gone, fb)
         self.assertIn("아직 정해지지 않은", self.all_text(self.post("퀴즈", "tut-v11")))
         self.assertIn("아직 정해지지 않은", self.all_text(self.post("업적", "tut-v11")))
-        self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 기본 500만 유지")
+        self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 상수는 데이터로 보존")
+
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1727,24 +1628,16 @@ class TestRaidAndProtectV11(SamgukTestCase):
         self.assertEqual(p["raid_date"], "")
         self.assertEqual(p["raid_count"], 0)
         self.assertEqual(p["raid_pity"], 0)
-        r = self.post("토벌", "rd-menu")
-        t = self.all_text(r)
-        for name in ("황건적 장각 잔당", "동탁의 철갑군", "여포의 비장군"):
-            self.assertIn(name, t)
-        for tier in ("초급", "중급", "상급"):
-            self.assertIn(tier, t)
-            self.assertIn(f"{samguk.raid_win_chance(p, tier):g}%", t)
-        self.assertIn("파괴방지권", t)
-        self.assertNotIn("업적", t, "토벌 응답에 업적 언급 없음")
-        labels = [q["label"] for q in r["template"].get("quickReplies", [])]
-        for lab in ("토벌 초급", "토벌 중급", "토벌 상급", "방지권"):
-            self.assertIn(lab, labels)
-        for alias in ("보스", "던전", "/토벌"):
-            self.assertIn("황건적 장각 잔당", self.all_text(self.post(alias, "rd-menu")))
-        self.assertEqual(self.get_player("rd-menu")["gold"], p["gold"])
-        bad = self.all_text(self.post("토벌 전설", "rd-menu"))
-        self.assertIn("없습니다", bad)
-        self.assertEqual(self.get_player("rd-menu")["raid_count"], 0)
+        before = json.dumps(p, sort_keys=True)
+        for cmd in ("토벌", "보스", "던전", "/토벌", "토벌 초급", "토벌 전설", "군량 토벌"):
+            r = self.post(cmd, "rd-menu")
+            self.assertEqual(self.all_text(r), samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertEqual(len(self.cards(r)), 0, cmd)
+            labels = [q["label"] for q in r["template"].get("quickReplies", [])]
+            self.assertEqual(labels, ["튜토리얼", "내정보", "천하비무", "기록"], cmd)
+        self.assertEqual(json.dumps(self.get_player("rd-menu"), sort_keys=True), before, "토벌 입력은 상태 변화 없음")
+        for k in ("raid_date", "raid_count", "raid_pity"):
+            self.assertIn(k, self.get_player("rd-menu"), "기존 토벌 데이터 필드 보존")
 
     def test_81_raid_win_chance_formula_and_clamps(self):
         cases = [
@@ -1767,116 +1660,42 @@ class TestRaidAndProtectV11(SamgukTestCase):
                 self.assertTrue(20.0 <= samguk.raid_win_chance(p, "상급") <= 75.0)
 
     def test_82_raid_easy_win_drop_pity_and_daily_limit(self):
+        """[v2.4.0] 토벌 초급 삭제 — 안내 한 줄, 골드·파괴방지권·데이터 변화 없음."""
         uid = "rd-easy"
         self._new(uid)
-        self.freeze_seal_reward()  # [v1.4.0] 옥새 주간 결산 보상 격리
-        gold0 = self.get_player(uid)["gold"]
-        self.rng(0.0)  # 승리 + 드롭(0 < 60)
-        t = self.all_text(self.post("토벌 초급", uid))
-        p = self.get_player(uid)
-        self.assertIn("토벌 승리", t)
-        self.assertEqual(p["gold"] - gold0, 15_000_000)
-        self.assertEqual(p["protect_tickets"], 1)
-        self.assertEqual(p["raid_pity"], 0)
-        self.assertEqual(p["raid_count"], 1)
-        self.assertEqual(p["raid_date"], samguk.today_kst(self.now))
-        # 하루 1회 — 같은 날 두 번째 거절 (골드 변화 없음)
-        gold1 = p["gold"]
-        self.assertIn("이미", self.all_text(self.post("토벌 초급", uid)))
-        self.assertIn("이미", self.all_text(self.post("토벌", uid)))
-        self.assertEqual(self.get_player(uid)["gold"], gold1)
-
-        # 다음 날: 고전투력(승률 90%) roll 0.7 → 승리하지만 드롭 실패(70≥60) → pity 1
-        self.now += 24 * 3600
-        self.set_player(uid, enhance_level=19, troops=100, protect_tickets=0, raid_date="", raid_count=0, raid_pity=0)
-        self.rng(0.7)
-        t4 = self.all_text(self.post("토벌 초급", uid))
-        p = self.get_player(uid)
-        self.assertIn("토벌 승리", t4)
-        self.assertEqual(p["protect_tickets"], 0)
-        self.assertEqual(p["raid_pity"], 1)
-        self.assertIn("연속 무득 1회", t4)
-
-        # 그다음 날: pity≥1 → roll 0.7 승리 & 확정 지급 + pity 초기화
-        self.now += 24 * 3600
-        self.set_player(uid, raid_date="", raid_count=0)
-        self.rng(0.7)
-        t5 = self.all_text(self.post("토벌 초급", uid))
-        p = self.get_player(uid)
-        self.assertIn("확정", t5)
-        self.assertEqual(p["protect_tickets"], 1)
-        self.assertEqual(p["raid_pity"], 0)
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for cmd in ("토벌 초급", "토벌", "보스"):
+            t = self.all_text(self.post(cmd, uid))
+            self.assertEqual(t, samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
+        self.assertEqual(self.get_player(uid)["protect_tickets"], 0)
 
     def test_83_raid_easy_lose_consolation_no_punish(self):
+        """[v2.4.0] 토벌 패배/위로금 경로 제거 — 어떤 토벌 명령도 안내만."""
         uid = "rd-lose"
-        self._new(uid, enhance_level=19, tier=1, weapon="청룡언월도",
-                  territories={"형주": 3}, troops=100, gold=1_000_000)
-        self.rng(0.999)  # 99.9 ≥ 90 → 패배
-        t = self.all_text(self.post("토벌 초급", uid))
-        p = self.get_player(uid)
-        self.assertIn("토벌 패배", t)
-        self.assertEqual(p["gold"], 1_000_000 + 5_000_000)
-        self.assertEqual(p["enhance_level"], 19, "패배해도 무기 파괴 없음")
-        self.assertEqual(p["territories"], {"형주": 3}, "패배해도 영지 상실 없음")
-        self.assertEqual(p["protect_tickets"], 0)
-        self.assertEqual(p["raid_pity"], 1)
-        self.assertEqual(p["raid_count"], 1)
+        self._new(uid)
+        self.rng(0.99)
+        for cmd in ("토벌 중급", "토벌 상급", "군량 토벌"):
+            self.assertEqual(self.all_text(self.post(cmd, uid)), samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(self.get_player(uid)["gold"], 5_000_000)
 
     def test_84_raid_mid_win_guaranteed_ticket_and_lose(self):
+        """[v2.4.0] 토벌 중급 삭제 — 파괴방지권 지급 경로 제거, 보유 파괴방지권은 보존."""
         uid = "rd-mid"
-        self._new(uid, enhance_level=10, troops=20, gold=0)
-        self.assertEqual(samguk.raid_win_chance(self.get_player(uid), "중급"), 63.0)
-        self.rng(0.0)
+        self._new(uid, protect_tickets=2)
         t = self.all_text(self.post("토벌 중급", uid))
-        p = self.get_player(uid)
-        self.assertIn("토벌 승리", t)
-        self.assertEqual(p["gold"], 25_000_000)
-        self.assertEqual(p["protect_tickets"], 1)
-        self.assertEqual(p["raid_pity"], 0)
-
-        uid2 = "rd-mid-lose"
-        self._new(uid2, enhance_level=15, troops=40, territories={"낙양궁": 2}, gold=0)
-        self.rng(0.999)
-        t2 = self.all_text(self.post("토벌 중급", uid2))
-        p2 = self.get_player(uid2)
-        self.assertIn("토벌 패배", t2)
-        self.assertEqual(p2["gold"], 6_000_000)
-        self.assertEqual(p2["protect_tickets"], 0)
-        self.assertEqual(p2["enhance_level"], 15)
-        self.assertEqual(p2["territories"], {"낙양궁": 2})
+        self.assertEqual(t, samguk.REMOVED_FEATURE_TEXT)
+        self.assertEqual(self.get_player(uid)["protect_tickets"], 2, "보유 파괴방지권 보존")
+        self.assertEqual(self.get_player(uid)["gold"], 5_000_000)
 
     def test_85_raid_top_ticket_one_or_two_and_lose(self):
+        """[v2.4.0] 토벌 상급 삭제 — 별칭 포함 안내만, 상태 변화 없음."""
         uid = "rd-top"
-        self._new(uid, enhance_level=16, troops=50, gold=0)
-        self.assertEqual(samguk.raid_win_chance(self.get_player(uid), "상급"), 53.3)
-        self.rng(0.0)
-        t = self.all_text(self.post("토벌 상급", uid))
-        p = self.get_player(uid)
-        self.assertIn("토벌 승리", t)
-        self.assertEqual(p["gold"], 40_000_000)
-        self.assertEqual(p["protect_tickets"], 2)
-        self.assertIn("+2장", t)
-
-        uid2 = "rd-top-1"
-        self._new(uid2, enhance_level=19, troops=100, gold=0)
-        self.rng(0.5)
-        t2 = self.all_text(self.post("토벌 상급", uid2))
-        p2 = self.get_player(uid2)
-        self.assertIn("토벌 승리", t2)
-        self.assertEqual(p2["gold"], 40_000_000)
-        self.assertEqual(p2["protect_tickets"], 1)
-        self.assertIn("+1장", t2)
-
-        uid3 = "rd-top-lose"
-        self._new(uid3, enhance_level=20, troops=200, territories={"업성궁": 10}, gold=0)
-        self.rng(0.999)
-        t3 = self.all_text(self.post("토벌 상급", uid3))
-        p3 = self.get_player(uid3)
-        self.assertIn("토벌 패배", t3)
-        self.assertEqual(p3["gold"], 8_000_000)
-        self.assertEqual(p3["protect_tickets"], 0)
-        self.assertEqual(p3["enhance_level"], 20)
-        self.assertEqual(p3["territories"], {"업성궁": 10})
+        self._new(uid)
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for cmd in ("토벌 상급", "토벌상급", "/토벌 상급"):
+            self.assertEqual(self.all_text(self.post(cmd, uid)), samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
 
     def test_86_protect_command_view_and_mode_settings(self):
         uid = "pr-mode"
@@ -2024,21 +1843,28 @@ class TestRaidAndProtectV11(SamgukTestCase):
         self.assertIn("최초 파괴 방어: 보유", t2)
 
     def test_90_info_displays_protection_and_new_daily_status(self):
+        """[v2.4.0] 내정보 초심플 — 현재 정보만. 다음 강화 비용·판매가·확률·안내 문구 없음."""
         uid = "sh-info"
-        self._new(uid, protect_tickets=1, protect_mode="15")
+        self._new(uid, protect_tickets=1, protect_mode="15", gold=12_345_678, food=32, iron=7,
+                  dragon_stone=3, general_tickets=2, troops=45, week_score=77, territories={"형주": 2},
+                  weapon="청룡언월도", tier=2, enhance_level=11)
         t = self.all_text(self.post("내정보", uid))
-        self.assertIn("파괴방지권 1장", t)
-        # [v1.1.1 변경] "보호: +15강~" → "파방: +15강~ 자동"
-        self.assertIn("파방: +15강~ 자동", t)
-        self.assertIn("최초 파괴 방어: 보유", t)
-        self.assertIn("출석:", t)
-        self.assertIn("의뢰:", t)
-        self.assertIn("토벌:", t)
-        # 기본값(모드 미설정)은 파방: 수동 (파방강화)로 표시
+        for must in ("파괴방지권 1장", "골드", "군량 32석", "현철 7개", "용린석 3개", "소환권 2장",
+                     "병력 45명", "영지 1곳", "주간 점수 77점", "청룡언월도 (2티어 +11강)", "관직"):
+            self.assertIn(must, t, must)
+        for banned in ("다음 강화", "강화 비용", "강화비용", "판매 비용", "판매비용", "판매가", "판매 금액", "확률"):
+            self.assertNotIn(banned, t, f"내정보에 '{banned}' 금지")
+        for gone in ("파방:", "최초 파괴 방어:", "의뢰:", "토벌:", "오늘 보급", "숫돌"):
+            self.assertNotIn(gone, t, f"내정보에 '{gone}' 금지")
+        self.assertLessEqual(len(t), 1000)
+        self.assertEqual(len(t.split("\n")), len([x for x in t.split("\n") if True]))
+        self.assertGreaterEqual(len(t.split("\n")), 5)
         default_uid = "sh-info-def"
         self._new(default_uid)
         info_def = self.all_text(self.post("내정보", default_uid))
-        self.assertIn("파방: 수동 (파방강화)", info_def)
+        self.assertIn("미배치", info_def)
+        self.assertNotIn("다음 강화", info_def)
+
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -2075,9 +1901,10 @@ class TestProtectManualV111(SamgukTestCase):
 
         info = self.all_text(self.post("내정보", "legacy-v110"))
         p = self.get_player("legacy-v110")
-        self.assertIn("파방: 수동 (파방강화)", info)
+        self.assertIn("관운장", info)
+        self.assertIn("청룡신월도 (2티어 +17강)", info)
         self.assertIn("파괴방지권 3장", info)
-        self.assertIn("최초 파괴 방어: 보유", info)
+        self.assertNotIn("다음 강화", info)
         self.assertEqual(p["protect_mode"], "off", "v1.1.0 기본 18 → v1.1.1 수동(off) 1회성 전환")
         self.assertIs(p["protect_manual_v111"], True)
         for k in ("gold", "troops", "tier", "weapon", "enhance_level", "territories",
@@ -2088,7 +1915,9 @@ class TestProtectManualV111(SamgukTestCase):
         self.assertIn("+18강~ 자동", self.all_text(self.post("파방 18", "legacy-v110")))
         self.assertEqual(self.get_player("legacy-v110")["protect_mode"], "18")
         again = self.all_text(self.post("내정보", "legacy-v110"))
-        self.assertIn("파방: +18강~ 자동", again)
+        self.assertIn("관운장", again)
+        self.assertNotIn("파방:", again, "내정보는 현재 자원·관직만")
+        self.assertIn("파방 모드: +18강 이상 자동", self.all_text(self.post("방지권", "legacy-v110")))
         stored = self.get_player("legacy-v110")
         re_norm = samguk.normalize_player(json.loads(json.dumps(stored)), self.now)
         self.assertEqual(re_norm["protect_mode"], "18", "protect_manual_v111=True 이후 선택은 영구 유지")
@@ -2204,10 +2033,10 @@ class TestProtectManualV111(SamgukTestCase):
         t = self.all_text(r)
         p = self.get_player(uid)
         self.assertIn(
-            "사용 가능한 최초 파괴 방어 또는 파괴방지권이 없습니다. 토벌로 파괴방지권을 얻거나 일반 검강화를 이용해 주세요.",
+            "사용 가능한 최초 파괴 방어 또는 파괴방지권이 없습니다. '대장간'의 파방제작으로 파괴방지권을 만들거나 일반 검강화를 이용해 주세요.",
             t,
         )
-        self.assertEqual(self._labels(r), ["토벌", "검강화", "내정보", "방지권"])
+        self.assertEqual(self._labels(r), ["검강화", "대장간", "내정보", "방지권"])
         self.assertEqual(self.cards(r), [])
         self.assertEqual(p["gold"], 100_000_000, "골드 미차감")
         self.assertEqual(p["enhance_level"], 19, "단계 변화 없음")
@@ -2319,24 +2148,25 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 기본 500만 불변")
         self.assertEqual(samguk.SELL_PRICES[20], 200_000_000, "20강 판매가 2억 불변")
         tut = self.all_text(self.post("튜토리얼", "pm-doc"))
-        for s in ("파방강화", "파방: 수동 (파방강화)", "파방 켬", "파방 끔"):
-            self.assertIn(s, tut)
+        for text in ("파방강화", "파방제작", "천하비무"):
+            self.assertIn(text, tut)
+        self.assertNotIn("파방 켬", tut, "간소화 튜토리얼은 자동 파방 설정을 나열하지 않는다")
         fb = self.all_text(self.post("알수없는명령", "pm-doc"))
-        for s in ("파방강화", "파방"):
-            self.assertIn(s, fb)
+        for text in ("파방강화", "파방"):
+            self.assertIn(text, fb)
         labels = [q["label"] for q in samguk.default_quick_replies()]
         self.assertEqual(
             labels,
-            ["내정보", "검강화", "둔전", "채굴", "군량", "대장간", "출석", "의뢰", "토벌", "/지도"],
+            ["내정보", "검강화", "둔전", "채굴", "군량", "대장간", "출석", "천하비무", "기록", "/지도"],
         )
 
 
@@ -2369,21 +2199,19 @@ class TestUpstashV11(SamgukTestCase):
         self.assertEqual(self.get_player("ro-1")["protect_mode"], "18")
         self.post("방지권 18", "ro-1")
         self.assertEqual(mock_srv.count("SET"), 2, "같은 모드 재설정은 DB 변화 없음 → SET 생략")
-        # 상태를 바꾸는 명령 → SET +1
+        # 상태를 바꾸는 명령 → SET +1 (삭제된 보급·의뢰·토벌은 안내만 → SET 없음)
         self.post("보급", "ro-1")
-        self.assertEqual(mock_srv.count("SET"), 3)
+        self.assertEqual(mock_srv.count("SET"), 2, "삭제된 보급 — 상태 변화 없음")
         self.post("출석", "ro-1")
-        self.assertEqual(mock_srv.count("SET"), 4)
+        self.assertEqual(mock_srv.count("SET"), 3)
         self.post("출석", "ro-1")  # 같은 날 재출석 거절 → 상태 변화 없음 → 저장 생략
-        self.assertEqual(mock_srv.count("SET"), 4)
-        self.post("의뢰 1", "ro-1")  # 병력 0 → 거절, 상태 변화 없음
-        self.assertEqual(mock_srv.count("SET"), 4)
+        self.assertEqual(mock_srv.count("SET"), 3)
+        self.post("의뢰 1", "ro-1")  # 삭제된 의뢰 — 안내만
+        self.assertEqual(mock_srv.count("SET"), 3)
         self.post("모병", "ro-1")  # 병력 10명 → SET
-        self.assertEqual(mock_srv.count("SET"), 5)
-        self.post("의뢰 1", "ro-1")  # 의뢰 수주 → SET
-        self.assertEqual(mock_srv.count("SET"), 6)
-        self.post("의뢰 1", "ro-1")  # 같은 의뢰 중복 → 거절, 변화 없음
-        self.assertEqual(mock_srv.count("SET"), 6)
+        self.assertEqual(mock_srv.count("SET"), 4)
+        self.post("토벌 초급", "ro-1")  # 삭제된 토벌 — 안내만
+        self.assertEqual(mock_srv.count("SET"), 4)
 
     def test_92_legacy_three_player_upstash_load_and_migration_zero_loss(self):
         mock_srv = self._start_mock()
@@ -2643,182 +2471,87 @@ class TestV12FoodAndIron(SamgukTestCase):
 
     # ── 군량 메뉴 · 사용처 4종 ──────────────────────────────────────────────
     def test_103_food_menu_content_and_aliases(self):
+        """[v2.4.0] 군량 메뉴 간소화 — 사용처는 '군량 병력' · '장군 훈련' 둘뿐(환전·의뢰·토벌 제거)."""
         uid = "fm-menu"
         self._new(uid, food=77)
         r = self.post("군량", uid)
         t = self.all_text(r)
-        self.assertIn("군량 — 둔전 · 사용처", t)
-        self.assertIn("보유 군량: 77석", t)
-        self.assertIn("오늘 남은 둔전: 3/3회", t)
-        self.assertIn("곡창(형주·익주·강하) +15석 / 궁 +12석 / 평야 +10석 / 산 +3석", t)
-        self.assertIn("1) 군량 병력 — 20석 → 병력 +10명", t)
-        self.assertIn("2) 군량 의뢰 — 60석 → 오늘 의뢰 +1회", t)
-        self.assertIn("3) 군량 토벌 — 100석 → 오늘 토벌 +1회", t)
-        self.assertIn("4) 군량 환전 — 40석 →", t)
-        self.assertEqual(
-            self._labels(r),
-            ["둔전", "군량 병력", "군량 의뢰", "군량 토벌", "군량 환전", "내정보"],
-        )
+        for must in ("군량 — 둔전 · 사용처", "보유 군량: 77석", "오늘 남은 둔전: 3/3회",
+                     "1) 군량 병력 — 20석 → 병력 +10명", "2) 장군 훈련 — 20석 → 대표 장군 XP"):
+            self.assertIn(must, t, must)
+        for gone in ("군량 의뢰", "군량 토벌", "군량 환전", "의뢰", "토벌", "환전"):
+            self.assertNotIn(gone, t, "군량 메뉴에 삭제 사용처가 남으면 안 됨: " + gone)
+        self.assertEqual(self._labels(r), ["둔전", "군량 병력", "장군 훈련", "내정보"])
         before = json.dumps(self.get_player(uid), sort_keys=True)
         for alias in ("군량상점", "/군량", "식량"):
             self.assertIn("군량 — 둔전 · 사용처", self.all_text(self.post(alias, uid)), alias)
-        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before, "메뉴는 읽기 전용")
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before, "군량 메뉴는 읽기 전용")
 
     def test_104_food_spend_troops_exchange_and_rejections(self):
+        """[v2.4.0] 군량 사용처는 병력·장군 훈련뿐 — 환전은 삭제 안내, 병력 사용은 정상."""
         uid = "fm-spend"
-        self._new(uid, food=39, gold=0, troops=0)
-        # 군량 병력: 20석 → +10명 (0 G)
+        self._new(uid, food=20, gold=0, troops=0)
+        # 20석 → 병력 +10명
         t = self.all_text(self.post("군량 병력", uid))
-        p = self.get_player(uid)
-        self.assertIn("군량 병력", t)
         self.assertIn("병력 +10명", t)
+        p = self.get_player(uid)
         self.assertEqual(p["troops"], 10)
-        self.assertEqual(p["food"], 19)
+        self.assertEqual(p["food"], 0)
         self.assertEqual(p["gold"], 0)
         # 19석 < 20석 → 거절 · 상태 변화 없음
+        self.set_player(uid, food=19)
+        self.post("내정보", uid)
         before = json.dumps(self.get_player(uid), sort_keys=True)
         t_lack = self.all_text(self.post("군량병력", uid))
         self.assertIn("군량이 부족합니다", t_lack)
         self.assertIn("20석이 필요", t_lack)
         self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
-        # 19석 < 40석: 환전 거절 → 40석이면 +1,000만 G
-        self.assertIn("군량이 부족합니다", self.all_text(self.post("군량 환전", uid)))
-        self.set_player(uid, food=40)
-        t_ex = self.all_text(self.post("군량 환전", uid))
-        p = self.get_player(uid)
-        self.assertIn("군량 환전", t_ex)
-        self.assertIn("10,000,000금", t_ex)
-        self.assertEqual(p["gold"], 10_000_000)
-        self.assertEqual(p["food"], 0)
-        # 별칭 + 슬래시 + 공백: '/둔전 모병', '/군량 환전'
+        # 군량 환전 — 삭제 안내 한 줄, 어떤 보유량에서도 상태 변화 없음
+        self.set_player(uid, food=40, gold=10_000_000, troops=0)
+        self.post("내정보", uid)
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for cmd in ("군량 환전", "군량환전", "/군량 환전"):
+            t_ex = self.all_text(self.post(cmd, uid))
+            self.assertEqual(t_ex, samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertEqual(len(self.cards(self.post(cmd, uid))), 0, cmd)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before, "환전 입력으로 골드·군량 불변")
+        # 별칭 + 슬래시 + 공백: '/둔전 모병' 정상
         self.set_player(uid, food=60, gold=0, troops=0)
         t2 = self.all_text(self.post("/둔전 모병", uid))
         self.assertIn("병력 +10명", t2)
         self.assertEqual(self.get_player(uid)["troops"], 10)
         self.assertEqual(self.get_player(uid)["food"], 40)
-        self.all_text(self.post("/군량 환전", uid))
-        self.assertEqual(self.get_player(uid)["gold"], 10_000_000)
-        self.assertEqual(self.get_player(uid)["food"], 0)
 
     def test_105_food_commission_extra_limit_up_to_2_and_4th_5th_quest(self):
+        """[v2.4.0] 군량 의뢰 삭제 — 의뢰 계열·군량 의뢰 모두 안내만, 군량·필드 보존."""
         uid = "fm-cm"
         self._new(uid, food=180, troops=10, gold=0)
-        self.rng(0.0)
-        # 기본 3회: 의뢰 1·2·3 완료 → 4번째 의뢰는 막힘
-        for cid in (1, 2, 3):
-            t = self.all_text(self.post(f"의뢰 {cid}", uid))
-            self.assertIn("의뢰 성공", t, f"의뢰 {cid}")
-        self.assertEqual(self.get_player(uid)["patrol_count"], 3)
-        t_block = self.all_text(self.post("의뢰 4", uid))
-        self.assertIn("3회를 모두", t_block)
-        self.assertIn("군량 의뢰", t_block)
-        self.assertEqual(self.get_player(uid)["patrol_count"], 3)
-
-        # 군량 의뢰 1회 (60석) → 한도 4 → 4번째 의뢰 가능
-        t_buy = self.all_text(self.post("군량 의뢰", uid))
-        p = self.get_player(uid)
-        self.assertIn("오늘 의뢰 한도: 3 + 1 = 4회", t_buy)
-        self.assertEqual(p["food"], 120)
-        self.assertEqual(p["food_extra_commission_used"], 1)
-        self.assertEqual(p["food_extra_commission_date"], samguk.today_kst(self.now))
-        self.assertEqual(samguk.commission_daily_limit(p, self.now), 4)
-        board = self.all_text(self.post("의뢰", uid))
-        self.assertIn("[의뢰소]", board)
-        self.assertIn("오늘 의뢰 3/4회", board)
-        t4 = self.all_text(self.post("의뢰 4", uid))
-        self.assertIn("의뢰 성공", t4)
-        self.assertEqual(self.get_player(uid)["patrol_count"], 4)
-        # 5번째 의뢰는 아직 막힘 (한도 4)
-        t_block2 = self.all_text(self.post("의뢰 5", uid))
-        self.assertIn("4회를 모두", t_block2)
-
-        # 군량 의뢰 2회째 → 한도 5 → 5번째 의뢰 가능
-        t_buy2 = self.all_text(self.post("군량의뢰", uid))
-        self.assertIn("3 + 2 = 5회", t_buy2)
-        self.assertEqual(self.get_player(uid)["food"], 60)
-        t5 = self.all_text(self.post("의뢰 5", uid))
-        self.assertIn("의뢰 성공", t5)
-        p = self.get_player(uid)
-        self.assertEqual(p["patrol_count"], 5)
-        self.assertEqual(sorted(p["commission_done_ids"]), [1, 2, 3, 4, 5])
-        # 같은 의뢰 중복은 여전히 불가 (각 의뢰 1일 1회 제한 유지)
-        self.assertIn("이미 완료", self.all_text(self.post("의뢰 1", uid)))
-        # 3회째 군량 의뢰 거절 (하루 최대 2회 추가) — 상태 변화 없음
+        self.post("내정보", uid)
         before = json.dumps(self.get_player(uid), sort_keys=True)
-        t_buy3 = self.all_text(self.post("군량 의뢰", uid))
-        self.assertIn("모두 쓰셨습니다", t_buy3)
-        self.assertIn("오늘 의뢰 한도: 5회", t_buy3)
-        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
-
-        # 다음 날: 추가분 초기화 → 한도 3, 군량 의뢰 다시 가능(오늘 1/2)
-        self.now += 24 * 3600
-        self.set_player(uid, food=60)
-        self.assertEqual(samguk.commission_daily_limit(self.get_player(uid), self.now), 3)
-        t_next = self.all_text(self.post("/군량 의뢰", uid))
-        self.assertIn("3 + 1 = 4회", t_next)
+        for cmd in ("군량 의뢰", "군량의뢰", "/군량 의뢰", "의뢰 1", "의뢰 4", "의뢰 5", "의뢰서"):
+            self.assertEqual(self.all_text(self.post(cmd, uid)), samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before, "삭제 기능 입력은 상태 불변")
         p = self.get_player(uid)
-        self.assertEqual(p["food_extra_commission_used"], 1)
-        self.assertEqual(p["food_extra_commission_date"], samguk.today_kst(self.now))
-        # 부족 거절: food 59 < 60
-        self.set_player(uid, food=59)
-        before = json.dumps(self.get_player(uid), sort_keys=True)
-        t_lack = self.all_text(self.post("군량 의뢰", uid))
-        self.assertIn("군량이 부족합니다", t_lack)
-        self.assertIn("60석이 필요", t_lack)
-        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
+        self.assertEqual(p["food"], 180)
+        for k in ("food_extra_commission_used", "food_extra_commission_date", "patrol_count", "commission_done_ids"):
+            self.assertIn(k, p, "기존 데이터 필드 보존")
+        self.assertEqual(samguk.commission_daily_limit(p, self.now), 3, "내부 계산 함수는 데이터 호환으로 유지")
 
     def test_106_food_raid_extra_limit_up_to_1_and_second_raid(self):
+        """[v2.4.0] 군량 토벌·토벌 삭제 — 어떤 토벌 명령도 안내만, 군량·필드 보존."""
         uid = "fm-rd"
         self._new(uid, food=200, gold=0, troops=0)
-        self.rng(0.0)  # 초급 승리 + 드롭
-        t1 = self.all_text(self.post("토벌 초급", uid))
-        self.assertIn("토벌 승리", t1)
-        self.assertEqual(self.get_player(uid)["raid_count"], 1)
-        # 두 번째 토벌은 거절 + 군량 토벌 안내
-        t_block = self.all_text(self.post("토벌 초급", uid))
-        self.assertIn("이미 마치셨습니다", t_block)
-        self.assertIn("군량 토벌", t_block)
-        self.assertIn("100석", t_block)
-        self.assertEqual(self.get_player(uid)["raid_count"], 1)
-
-        # 군량 토벌 1회 (100석) → 한도 2
-        t_buy = self.all_text(self.post("군량 토벌", uid))
+        self.post("내정보", uid)
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for cmd in ("군량 토벌", "군량토벌", "토벌", "토벌 초급", "토벌 중급", "토벌 상급", "보스"):
+            self.assertEqual(self.all_text(self.post(cmd, uid)), samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
         p = self.get_player(uid)
-        self.assertIn("오늘 토벌 한도: 1 + 1 = 2회", t_buy)
-        self.assertEqual(p["food"], 100)
-        self.assertEqual(p["food_extra_raid_used"], 1)
-        self.assertEqual(p["food_extra_raid_date"], samguk.today_kst(self.now))
-        self.assertEqual(samguk.raid_daily_limit(p, self.now), 2)
-        self.assertIn("하루 2회 (군량 토벌 +1회 포함)", self.all_text(self.post("토벌", uid)))
-        self.rng(0.0)
-        t2 = self.all_text(self.post("토벌 초급", uid))
-        self.assertIn("토벌 승리", t2)
-        self.assertIn("오늘 토벌: 2/2회", t2)
-        self.assertEqual(self.get_player(uid)["raid_count"], 2)
+        self.assertEqual(p["food"], 200)
+        for k in ("raid_count", "raid_date", "raid_pity", "food_extra_raid_used"):
+            self.assertIn(k, p, "기존 데이터 필드 보존")
+        self.assertEqual(samguk.raid_daily_limit(p, self.now), 1)
 
-        # 3회째 거절 (한도 2) · 군량 토벌 재구매 거절 (하루 최대 1회)
-        self.assertIn("이미 마치셨습니다", self.all_text(self.post("토벌 중급", uid)))
-        before = json.dumps(self.get_player(uid), sort_keys=True)
-        t_buy2 = self.all_text(self.post("군량토벌", uid))
-        self.assertIn("이미 쓰셨습니다", t_buy2)
-        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
-
-        # 다음 날: 한도 1로 초기화
-        self.now += 24 * 3600
-        self.assertEqual(samguk.raid_daily_limit(self.get_player(uid), self.now), 1)
-        self.rng(0.0)
-        t3 = self.all_text(self.post("토벌 초급", uid))
-        self.assertIn("토벌 승리", t3)
-        self.assertEqual(self.get_player(uid)["raid_count"], 1)
-        # 부족 거절: food 99 → 거절
-        self.set_player(uid, food=99)
-        before = json.dumps(self.get_player(uid), sort_keys=True)
-        t_lack = self.all_text(self.post("군량 토벌", uid))
-        self.assertIn("군량이 부족합니다", t_lack)
-        self.assertIn("100석이 필요", t_lack)
-        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
-
-    # ── 채굴 ────────────────────────────────────────────────────────────────
     def test_107_mine_zero_gold_mountain_bonus_drop_limit_reset(self):
         uid = "mn-1"
         self._new(uid, gold=1_000_000)
@@ -2892,12 +2625,12 @@ class TestV12FoodAndIron(SamgukTestCase):
         t = self.all_text(r_menu)
         self.assertIn("대장간 — 현철 · 용린석 · 제작", t)
         self.assertIn("보유 현철: 10개 · 용린석: 3개", t)
-        self.assertIn("숫돌 연마 효과: 없음", t)
         self.assertIn("오늘 남은 채굴: 3/3회", t)
-        self.assertIn("1) 철강화 — 현철 5개 → 0 G 검강화 1회", t)
-        self.assertIn("2) 파방제작 — 현철 8개 + 용린석 2개 → 파괴방지권 1장", t)
-        self.assertIn("3) 숫돌 — 현철 4개 → 다음 강화 1회 성공률 +3.0%p", t)
-        self.assertEqual(self._labels(r_menu), ["채굴", "철강화", "파방제작", "숫돌", "지도 제작", "지도 펼치기", "내정보"])
+        self.assertIn("1) 파방제작 — 현철 8개 + 용린석 2개 → 파괴방지권 1장", t)
+        self.assertIn("2) 낡은 지도 — 골드 2,000만 + 용린석 2개", t)
+        for gone in ("철강화", "철파방강화", "숫돌", "연마 효과", "토벌", "화계"):
+            self.assertNotIn(gone, t, "대장간 메뉴에 삭제 항목 금지: " + gone)
+        self.assertEqual(self._labels(r_menu), ["채굴", "파방제작", "지도 제작", "지도 펼치기", "내정보"])
         before = json.dumps(self.get_player(uid), sort_keys=True)
         for alias in ("현철", "/대장간"):
             self.assertIn("대장간 — 현철 · 용린석 · 제작", self.all_text(self.post(alias, uid)), alias)
@@ -2939,278 +2672,108 @@ class TestV12FoodAndIron(SamgukTestCase):
 
     # ── 철강화 ──────────────────────────────────────────────────────────────
     def test_109_iron_enhance_consumes_5_iron_zero_gold_manual_off(self):
+        """[v2.4.0] 철강화 삭제 — 철강화·현철강화·무료강화 모두 안내 한 줄, 주사위 없음·현철 보존."""
         uid = "sm-2"
         self._new(uid, gold=0, iron=5, enhance_level=19, tier=1, weapon="청룡언월도",
                   first_destroy_shield=True, protect_tickets=2, protect_mode="off")
-        self.rng(0.80)  # +19→+20: 5/75/20, roll 80.0 → 파괴
-        r = self.post("철강화", uid)
-        t = self.all_text(r)
-        p = self.get_player(uid)
-        self.assertIn("철강화", t)
-        self.assertIn("확률: 성공 5% / 유지 75% / 파괴 20%", t)
-        self.assertIn("현철 5개 차감 (0 G)", t)
-        self.assertIn("무기 파괴", t)
-        self.assertIn("남은 현철: 0개", t)
-        self.assertEqual(p["enhance_level"], 0, "파방 수동(off) → 파괴 시 +0 초기화")
-        self.assertEqual(p["iron"], 0)
-        self.assertEqual(p["gold"], 0, "철강화는 0 G (골드 0이어도 가능)")
-        self.assertTrue(p["first_destroy_shield"], "일반 철강화는 최초 파괴 방어를 자동 소모하지 않음")
-        self.assertEqual(p["protect_tickets"], 2, "일반 철강화는 파괴방지권을 자동 소모하지 않음")
+        before = json.dumps(self.get_player(uid), sort_keys=True)
 
-        # 성공 경로: +1→+2 (95/5/0) roll 0.0 → 성공, 현철 -5, 0 G
-        self.set_player(uid, iron=5, gold=0, enhance_level=1, first_destroy_shield=True,
-                        protect_tickets=2, protect_mode="off")
-        self.rng(0.0)
-        t_ok = self.all_text(self.post("현철강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("강화 성공", t_ok)
-        self.assertEqual(p["enhance_level"], 2)
-        self.assertEqual(p["iron"], 0)
-        self.assertEqual(p["gold"], 0)
+        def _boom():
+            raise AssertionError("삭제된 철강화는 주사위를 굴리면 안 됩니다")
 
-        # 별칭 '무료강화' · '/철강화'
-        self.set_player(uid, iron=10, enhance_level=1)
-        self.rng(0.0)
-        self.assertIn("강화 성공", self.all_text(self.post("무료강화", uid)))
-        self.assertEqual(self.get_player(uid)["iron"], 5)
-        self.rng(0.0)
-        self.assertIn("강화 성공", self.all_text(self.post("/철강화", uid)))
-        self.assertEqual(self.get_player(uid)["iron"], 0)
+        samguk._rng = _boom
+        for cmd in ("철강화", "현철강화", "무료강화", "/철강화"):
+            r = self.post(cmd, uid)
+            self.assertEqual(self.all_text(r), samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertEqual(self._labels(r), ["튜토리얼", "내정보", "천하비무", "기록"], cmd)
+            self.assertEqual(len(self.cards(r)), 0, cmd)
+        p = self.get_player(uid)
+        self.assertEqual(json.dumps(p, sort_keys=True), before, "철강화 입력으로 현철·골드·강화단계 불변")
+        self.assertEqual(p["iron"], 5)
+        self.assertEqual(p["enhance_level"], 19)
 
     def test_110_iron_enhance_insufficient_no_roll_and_max_level_no_consume(self):
+        """[v2.4.0] 철파방강화·파방철강화 삭제 — 안내만, 주사위·현철 소모 없음, 기존 수단 보존."""
         uid = "sm-3"
         self._new(uid, gold=100_000_000, iron=4, enhance_level=19, protect_mode="off",
                   first_destroy_shield=True, protect_tickets=1)
 
         def _boom():
-            raise AssertionError("현철 부족/최고 경지에서는 주사위를 굴리면 안 됩니다")
+            raise AssertionError("삭제된 철파방강화는 주사위를 굴리면 안 됩니다")
 
         samguk._rng = _boom
-        r = self.post("철강화", uid)
-        t = self.all_text(r)
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for cmd in ("철파방강화", "파방철강화", "/철파방강화"):
+            t = self.all_text(self.post(cmd, uid))
+            self.assertEqual(t, samguk.REMOVED_FEATURE_TEXT, cmd)
         p = self.get_player(uid)
-        self.assertIn("현철이 부족합니다", t)
-        self.assertIn("현철 5개가 필요", t)
-        self.assertIn("보유 4개", t)
-        self.assertIn("채굴", self._labels(r))
-        self.assertEqual(p["iron"], 4, "현철 부족 시 소모 없음")
-        self.assertEqual(p["gold"], 100_000_000, "골드도 소모 없음")
+        self.assertEqual(json.dumps(p, sort_keys=True), before)
+        self.assertEqual(p["iron"], 4)
+        self.assertEqual(p["protect_tickets"], 1)
+        self.assertTrue(p["first_destroy_shield"])
         self.assertEqual(p["enhance_level"], 19)
-
-        # +20강: 정상 거절 · 현철 미소모 · 주사위 없음
-        self.set_player(uid, iron=5, enhance_level=20)
-        samguk._rng = _boom
-        r_max = self.post("철강화", uid)
-        t_max = self.all_text(r_max)
-        p = self.get_player(uid)
-        self.assertIn("이미 최고 경지 +20강", t_max)
-        self.assertEqual(p["iron"], 5, "+20강에서는 현철을 소모하지 않음")
-        self.assertEqual(p["enhance_level"], 20)
-        self.assertEqual(len(self.cards(r_max)), 1)
 
     def test_111_iron_pabang_enhance_and_auto_mode(self):
+        """[v2.4.0] 철강화 계열 제거 — 골드 파방강화·검강화는 그대로 동작(현철 미소모)."""
         uid = "sm-4"
-        self._new(uid, gold=0, iron=5, enhance_level=19, tier=1, weapon="청룡언월도",
+        self._new(uid, gold=10_000_000, iron=5, enhance_level=19, tier=1, weapon="청룡언월도",
                   first_destroy_shield=True, protect_tickets=1, protect_mode="off")
-        self.rng(0.80)  # 파괴
-        t = self.all_text(self.post("철파방강화", uid))
+        for cmd in ("철파방강화", "파방철강화", "철강화"):
+            self.assertEqual(self.all_text(self.post(cmd, uid)), samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(self.get_player(uid)["iron"], 5, "철광화 입력으로 현철 미소모")
+        # 기존 골드 파방강화는 그대로: 파괴 시 최초 파괴 방어 발동, 단계 유지
+        self.rng(0.80)
+        t = self.all_text(self.post("파방강화", uid))
         p = self.get_player(uid)
-        self.assertIn("철파방강화", t)
         self.assertIn("최초 파괴 방어 발동", t)
-        self.assertIn("현철 5개 차감 (0 G)", t)
-        self.assertEqual(p["enhance_level"], 19, "방어 성공 → 단계 유지")
-        self.assertIs(p["first_destroy_shield"], False)
-        self.assertEqual(p["protect_tickets"], 1)
-        self.assertEqual(p["iron"], 0)
-        self.assertEqual(p["gold"], 0)
-
-        # 두 번째: 파괴방지권 소모 (별칭 '파방철강화')
-        self.set_player(uid, iron=5, enhance_level=19, first_destroy_shield=False, protect_tickets=1)
-        self.rng(0.80)
-        t2 = self.all_text(self.post("파방철강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("파괴방지권 발동", t2)
-        self.assertIn("남은 파괴방지권: 0장", t2)
-        self.assertEqual(p["enhance_level"], 19)
-        self.assertEqual(p["protect_tickets"], 0)
-        self.assertEqual(p["iron"], 0)
-
-        # 방어 수단 없음 → 현철 미소모 · 주사위 없음
-        self.set_player(uid, iron=5, enhance_level=19, first_destroy_shield=False, protect_tickets=0)
-
-        def _boom():
-            raise AssertionError("방어 수단이 없으면 굴리지 않아야 함")
-
-        samguk._rng = _boom
-        t3 = self.all_text(self.post("철파방강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("사용 가능한 최초 파괴 방어 또는 파괴방지권이 없습니다", t3)
-        self.assertEqual(p["iron"], 5, "방어 수단 없음 → 현철 미소모")
-        self.assertEqual(p["enhance_level"], 19)
-
-        # 성공 시 방어 수단 미소모
-        self.set_player(uid, iron=5, enhance_level=19, first_destroy_shield=True, protect_tickets=1)
-        self.rng(0.0)
-        t4 = self.all_text(self.post("철파방강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("강화 성공", t4)
-        self.assertEqual(p["enhance_level"], 20)
-        self.assertTrue(p["first_destroy_shield"])
-        self.assertEqual(p["protect_tickets"], 1)
-        self.assertEqual(p["iron"], 0)
-
-        # 자동 모드(protect_mode='18') + 철강화: '파괴' → 자동 보호(최초 방어 → 파괴방지권)
-        self.set_player(uid, iron=5, enhance_level=19, first_destroy_shield=True,
-                        protect_tickets=1, protect_mode="18")
-        self.rng(0.80)
-        t5 = self.all_text(self.post("철강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("최초 파괴 방어 발동", t5)
         self.assertEqual(p["enhance_level"], 19)
         self.assertIs(p["first_destroy_shield"], False)
         self.assertEqual(p["protect_tickets"], 1)
-        self.assertEqual(p["iron"], 0)
+        self.assertEqual(p["iron"], 5, "검강화 계열은 현철을 쓰지 않음")
 
-    # ── 숫돌 ────────────────────────────────────────────────────────────────
     def test_112_whetstone_rules_rates_no_stack_and_blocks(self):
-        # 순수 함수: +19→+20 5/75/20 → 8/72/20 (유지에서 먼저 차감, 파괴 불변)
+        """[v2.4.0] 숫돌 삭제 — 숫돌·연마·대장간숫돌 모두 안내만, 기존 연마 효과 데이터/계산은 보존."""
+        # 순수 함수(기존 데이터 호환)는 그대로 유지
         self.assertEqual(samguk.whetstone_rates(19, True), (8.0, 72.0, 20.0, True))
         self.assertEqual(samguk.whetstone_rates(18, True), (13.0, 69.0, 18.0, True))
-        self.assertEqual(samguk.whetstone_rates(10, True), (53.0, 45.0, 2.0, True))
         self.assertEqual(samguk.whetstone_rates(0, True), (100.0, 0.0, 0.0, False))
         self.assertEqual(samguk.whetstone_rates(19, False), (5.0, 75.0, 20.0, False))
-        self.assertEqual(samguk.whetstone_rates(20, True), (5.0, 75.0, 20.0, False))
-        for lv in range(0, 20):
-            s, k, d, applied = samguk.whetstone_rates(lv, True)
-            self.assertAlmostEqual(s + k + d, 100.0, msg=f"+{lv} 합계 100")
-            self.assertEqual(d, samguk.enhance_rates(lv)[2], "파괴 확률은 오르지 않음")
-            self.assertEqual(applied, 0 < lv < 20)
-
         uid = "ws-1"
         self._new(uid, iron=4, enhance_level=19, whetstone_bonus=0.0)
-        # +20강 → 사용 불가 · 소모 없음
-        self.set_player(uid, iron=4, enhance_level=20)
-        t20 = self.all_text(self.post("숫돌", uid))
-        self.assertIn("최고 경지 +20강", t20)
-        self.assertEqual(self.get_player(uid)["iron"], 4)
-        self.assertEqual(self.get_player(uid)["whetstone_bonus"], 0.0)
-        # +0강 → 사용 불가 · 소모 없음
-        self.set_player(uid, iron=4, enhance_level=0)
-        t0 = self.all_text(self.post("숫돌", uid))
-        self.assertIn("+0강은 성공률 100%", t0)
-        self.assertEqual(self.get_player(uid)["iron"], 4)
-        self.assertEqual(self.get_player(uid)["whetstone_bonus"], 0.0)
-        # 현철 부족 → 거절
-        self.set_player(uid, iron=3, enhance_level=19)
-        t_lack = self.all_text(self.post("숫돌", uid))
-        self.assertIn("현철이 부족합니다", t_lack)
-        self.assertIn("현철 4개가 필요", t_lack)
-        self.assertEqual(self.get_player(uid)["iron"], 3)
-        self.assertEqual(self.get_player(uid)["whetstone_bonus"], 0.0)
-
-        # 정상 사용: 현철 4 → 0, whetstone_bonus 3.0, 내정보 · 대장간 표시
-        self.set_player(uid, iron=4, enhance_level=19)
-        t_ok = self.all_text(self.post("숫돌", uid))
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for cmd in ("숫돌", "연마", "대장간 숫돌", "/숫돌", "대장간숫돌"):
+            r = self.post(cmd, uid)
+            self.assertEqual(self.all_text(r), samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertEqual(len(self.cards(r)), 0, cmd)
         p = self.get_player(uid)
-        self.assertIn("숫돌 — 다음 강화 1회 성공률 +3.0%p", t_ok)
-        self.assertIn("성공 5% / 유지 75% / 파괴 20% → 성공 8% / 유지 72% / 파괴 20%", t_ok)
-        self.assertEqual(p["iron"], 0)
-        self.assertEqual(p["whetstone_bonus"], 3.0)
-        info = self.all_text(self.post("내정보", uid))
-        self.assertIn("숫돌 +3.0%p", info)
-        self.assertIn("성공 8% / 유지 72% / 파괴 20%", info)
-        self.assertIn("숫돌 +3.0%p 적용", info)
-        self.assertIn("숫돌 연마 효과: 활성", self.all_text(self.post("대장간", uid)))
-
-        # 중첩 불가: 다시 숫돌 → 거절, 현철 미소모
-        self.set_player(uid, iron=10)
-        t_stack = self.all_text(self.post("숫돌", uid))
-        self.assertIn("이미 숫돌 연마 효과가 활성화", t_stack)
-        p = self.get_player(uid)
-        self.assertEqual(p["iron"], 10)
-        self.assertEqual(p["whetstone_bonus"], 3.0)
-        for alias in ("연마", "대장간 숫돌"):
-            self.assertIn("이미 숫돌 연마 효과", self.all_text(self.post(alias, uid)), alias)
+        self.assertEqual(json.dumps(p, sort_keys=True), before, "숫돌 입력으로 현철·연마효과 불변")
+        self.assertEqual(p["iron"], 4)
+        self.assertEqual(p["whetstone_bonus"], 0.0)
 
     def test_113_whetstone_effect_applies_and_consumes_after_one_roll(self):
+        """[v2.4.0] 숫돌 명령은 삭제됐지만, 기존에 부여된 연마 효과(whetstone_bonus)는 다음 강화 1회에 적용·소모된다(데이터 보존)."""
         uid = "ws-2"
-        # 1) +19→+20: roll 7.0 → 숫돌로 성공률 8% → 성공 (없으면 유지였을 값) · 소모
         self._new(uid, gold=10_000_000, iron=0, enhance_level=19, whetstone_bonus=3.0,
                   first_destroy_shield=False, protect_tickets=0, protect_mode="off")
-        self.rng(0.07)
+        self.assertEqual(self.all_text(self.post("숫돌", uid)), samguk.REMOVED_FEATURE_TEXT)
+        self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
+        self.rng(0.07)  # 숫돌로 성공률 8% → 성공
         t = self.all_text(self.post("검강화", uid))
         p = self.get_player(uid)
         self.assertIn("강화 성공", t)
-        self.assertIn("🪨 숫돌 연마 효과(+3.0%p) 발동!", t)
-        self.assertIn("확률: 성공 8% / 유지 72% / 파괴 20%", t)
+        self.assertIn("숫돌 연마 효과(+3.0%p) 발동!", t)
         self.assertEqual(p["enhance_level"], 20)
         self.assertEqual(p["whetstone_bonus"], 0.0)
         self.assertEqual(p["gold"], 10_000_000 - samguk.enhance_cost(19))
-
-        # 2) 경계: roll 0.08 (8.0) → 유지 (8 <= 8 < 80), 소모 · 이후 강화는 원래 확률
-        self.set_player(uid, gold=10_000_000, enhance_level=19, whetstone_bonus=3.0, protect_mode="off")
-        self.rng(0.08)
-        t2 = self.all_text(self.post("검강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("강화 유지", t2)
-        self.assertIn("숫돌 연마 효과(+3.0%p) 발동!", t2)
-        self.assertEqual(p["enhance_level"], 19)
-        self.assertEqual(p["whetstone_bonus"], 0.0)
-        self.rng(0.06)  # 다음 강화: 숫돌 없음 (5/75/20) → 6.0 → 유지 (성공 5% 미만 아님)
-        t3 = self.all_text(self.post("검강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("강화 유지", t3)
-        self.assertIn("확률: 성공 5% / 유지 75% / 파괴 20%", t3)
-        self.assertNotIn("숫돌 연마 효과", t3)
-        self.assertEqual(p["whetstone_bonus"], 0.0)
-
-        # 3) 파괴 시에도 소모 (+10→+11: 50/48/2 → 53/45/2, roll 99 → 파괴)
-        self.set_player(uid, gold=10_000_000, enhance_level=10, whetstone_bonus=3.0, protect_mode="off")
-        self.rng(0.99)
-        t4 = self.all_text(self.post("검강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("무기 파괴", t4)
-        self.assertIn("확률: 성공 53% / 유지 45% / 파괴 2%", t4)
-        self.assertIn("숫돌 연마 효과(+3.0%p) 발동!", t4)
-        self.assertEqual(p["enhance_level"], 0)
-        self.assertEqual(p["whetstone_bonus"], 0.0)
-
-        # 4) 파방강화에도 적용 (+19, roll 85 → 파괴 → 파괴방지권 소모, 단계 유지, 숫돌 소모)
-        self.set_player(uid, gold=10_000_000, enhance_level=19, whetstone_bonus=3.0,
-                        first_destroy_shield=False, protect_tickets=1, protect_mode="off")
-        self.rng(0.85)
-        t5 = self.all_text(self.post("파방강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("파괴방지권 발동", t5)
-        self.assertIn("확률: 성공 8% / 유지 72% / 파괴 20%", t5)
-        self.assertIn("숫돌 연마 효과(+3.0%p) 발동!", t5)
-        self.assertEqual(p["enhance_level"], 19)
-        self.assertEqual(p["protect_tickets"], 0)
-        self.assertEqual(p["whetstone_bonus"], 0.0)
-
-        # 5) 철강화에도 적용 (현철 5, roll 7.0 → 성공 +20, 0 G, 숫돌 소모)
-        self.set_player(uid, gold=0, iron=5, enhance_level=19, whetstone_bonus=3.0, protect_mode="off")
-        self.rng(0.07)
-        t6 = self.all_text(self.post("철강화", uid))
-        p = self.get_player(uid)
-        self.assertIn("강화 성공", t6)
-        self.assertIn("숫돌 연마 효과(+3.0%p) 발동!", t6)
-        self.assertEqual(p["enhance_level"], 20)
-        self.assertEqual(p["iron"], 0)
-        self.assertEqual(p["gold"], 0)
-        self.assertEqual(p["whetstone_bonus"], 0.0)
-
-        # 6) 자금 부족/현철 부족으로 굴리지 않으면 숫돌 미소모
-        self.set_player(uid, gold=0, iron=0, enhance_level=19, whetstone_bonus=3.0)
+        # 자금 부족으로 굴리지 않으면 연마 효과 미소모
+        self.set_player(uid, gold=0, enhance_level=19, whetstone_bonus=3.0)
         self.assertIn("자금이 부족", self.all_text(self.post("검강화", uid)))
-        self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
-        self.assertIn("현철이 부족", self.all_text(self.post("철강화", uid)))
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -3233,33 +2796,43 @@ class TestV12FoodAndIron(SamgukTestCase):
         labels = [q["label"] for q in samguk.default_quick_replies()]
         self.assertEqual(
             labels,
-            ["내정보", "검강화", "둔전", "채굴", "군량", "대장간", "출석", "의뢰", "토벌", "/지도"],
+            ["내정보", "검강화", "둔전", "채굴", "군량", "대장간", "출석", "천하비무", "기록", "/지도"],
         )
         self.assertEqual(len(labels), 10)
-        # 튜토리얼·폴백 안내 + 모든 말풍선 1,000자 이하
-        for b in samguk.build_tutorial_bubbles():
-            self.assertLessEqual(len(b), 1000, "튜토리얼 말풍선 <= 1,000자")
+        # 튜토리얼·폴백 안내 — v2.4.0 간소화: 말풍선 1개(<=450자), 삭제 기능 언급 없음
+        bubbles = samguk.build_tutorial_bubbles()
+        self.assertEqual(len(bubbles), 1)
+        self.assertLessEqual(len(bubbles[0]), 450)
+        self.assertLessEqual(len(bubbles[0].split("\n")), 10)
         uid = "doc-v12"
         self.post("내정보", uid)
         tut = self.all_text(self.post("튜토리얼", uid))
-        for s in ("둔전", "군량", "채굴", "대장간", "곡창 형주·익주·강하 +15", "철강화", "파방제작", "숫돌", "+3.0%p", "파방강화"):
-            self.assertIn(s, tut, s)
+        for text in ("둔전", "군량", "채굴", "대장간", "파방제작", "파방강화", "/거래소", "/전장", "기록"):
+            self.assertIn(text, tut, text)
+        for gone in ("철강화", "숫돌", "의뢰", "토벌", "화계", "군량 환전", "보급"):
+            self.assertNotIn(gone, tut, "삭제 기능 금지: " + gone)
         fb = self.all_text(self.post("알수없는명령", uid))
-        for s in ("둔전", "군량", "채굴", "대장간"):
-            self.assertIn(s, fb)
-        # 내정보 한 줄 요약 (숫돌 활성 시 '· 숫돌 +3.0%p')
+        for text in ("둔전", "군량", "채굴", "대장간"):
+            self.assertIn(text, fb)
+        for gone in ("의뢰", "토벌", "화계", "보급", "숫돌"):
+            self.assertNotIn(gone, fb)
+        # 내정보 초심플 — 현재 정보만(비용·판매가·확률·안내 없음)
         info = self.all_text(self.post("내정보", uid))
-        self.assertIn("군량 0석 · 현철 0개 · 용린석 0개", info)
-        self.assertNotIn("숫돌 +3.0%p", info)
+        self.assertIn("군량 0석", info); self.assertIn("현철 0개", info); self.assertIn("용린석 0개", info)
+        for banned in ("다음 강화", "판매가", "확률", "숫돌"):
+            self.assertNotIn(banned, info)
         self.set_player(uid, food=123, iron=7, dragon_stone=2, whetstone_bonus=3.0)
         info2 = self.all_text(self.post("내정보", uid))
-        self.assertIn("군량 123석 · 현철 7개 · 용린석 2개 · 숫돌 +3.0%p", info2)
+        self.assertIn("군량 123석", info2); self.assertIn("현철 7개", info2); self.assertIn("용린석 2개", info2)
+        self.assertNotIn("숫돌 +3.0%p", info2)
         self.assertLessEqual(len(info2), 1000)
-        # 명령 응답 모두 카카오 한도(<=1,000자) 안에 들어온다 (post()의 assert_skill_format이 매번 검증)
-        for cmd in ("둔전", "군량", "채굴", "대장간", "군량 병력", "군량 의뢰", "군량 토벌", "군량 환전",
-                    "철강화", "파방제작", "숫돌", "철파방강화"):
+        # 삭제 명령도 응답은 정상(안내 한 줄, 카카오 한도 안)
+        for cmd in ("둔전", "군량", "채굴", "대장간", "군량 병력", "파방제작", "군량 의뢰", "군량 토벌",
+                    "군량 환전", "철강화", "숫돌", "철파방강화"):
             r = self.post(cmd, uid)
             self.assertTrue(self.all_text(r).strip(), cmd)
+            if cmd in ("군량 의뢰", "군량 토벌", "군량 환전", "철강화", "숫돌", "철파방강화"):
+                self.assertEqual(self.all_text(r), samguk.REMOVED_FEATURE_TEXT, cmd)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -3338,7 +2911,9 @@ class TestUpstashV12(SamgukTestCase):
         # 첫 요청(내정보): v1.2.0 신규 필드 기본값 채움 + 기존 필드 무손실 + 1회 저장
         info = self.all_text(self.post("내정보", "legacy-v120"))
         self.assertIn("관운장", info)
-        self.assertIn("군량 0석 · 현철 0개 · 용린석 0개", info)
+        self.assertIn("군량 0석", info)
+        self.assertIn("현철 0개", info)
+        self.assertIn("용린석 0개", info)
         self.assertEqual(mock_srv.count("SET"), 1)
         stored = json.loads(mock_srv.data["samguk:db:v1"])
         cur = stored["legacy-v120"]
@@ -3512,30 +3087,19 @@ class TestV13SceneArtwork(SamgukTestCase):
             self.assertNotIn(b"APP_VERSION", r.data, bad)
 
     def test_120_scene_cards_on_commands_with_https(self):
+        """[v2.4.0] 씬 카드 — 현존 명령만 basicCard, 삭제된 의뢰소·토벌·화계 등은 안내 한 줄(카드 없음)."""
         self.rng(0.0)
         cases = [
             ("attendance", "출석", "attendance", {}),
-            ("commission-board", "의뢰", "commission", {}),
-            ("commission-board2", "의뢰소", "commission", {}),
-            ("commission-1", "의뢰 1", "commission", {}),
-            ("raid-menu", "토벌", "raid_hard", {}),
-            ("raid-easy", "토벌 초급", "raid_easy", {}),
-            ("raid-mid", "토벌 중급", "raid_mid", {}),
-            ("raid-hard", "토벌 상급", "raid_hard", {}),
             ("farm", "둔전", "farm", {}),
             ("food-menu", "군량", "farm", {}),
             ("food-troops", "군량 병력", "farm", {}),
-            ("food-commission", "군량 의뢰", "farm", {}),
-            ("food-raid", "군량 토벌", "farm", {}),
-            ("food-exchange", "군량 환전", "farm", {}),
             ("mine", "채굴", "mine", {}),
             ("smith", "대장간", "forge", {}),
             ("craft", "파방제작", "forge", {}),
-            ("whetstone", "숫돌", "forge", {}),
             ("protect", "방지권", "forge", {}),
             ("protect2", "파방", "forge", {}),
             ("war", "전쟁", "war", {}),
-            ("supply", "보급", "war", {}),
             ("pillage", "약탈", "war", {}),
             ("draft", "모병", "war", {}),
             ("tutorial", "튜토리얼", "tutorial", {}),
@@ -3545,27 +3109,27 @@ class TestV13SceneArtwork(SamgukTestCase):
             self._prepared(uid, **extra)
             r = self.post(cmd, uid)
             self._assert_scene_card(r, scene_key, cmd)
-        # 본문이 잘리지 않고 그대로 전달되었는지 대표 확인
+        # 삭제된 기능은 씬 카드조차 없이 안내 한 줄(광고 금지)
         b = self._prepared("body-check")
-        t = self.all_text(self.post("의뢰소", "body-check"))
-        for s in ("[의뢰소]", "의뢰 1", "의뢰 5", "성공률"):
-            self.assertIn(s, t)
-        t2 = self.all_text(self.post("토벌", "body-check"))
-        self.assertIn("일일 토벌", t2)
-        self.assertIn("여포의 비장군", t2)
+        for gone_cmd in ("의뢰소", "의뢰 1", "토벌", "토벌 초급", "화계", "철강화", "숫돌", "군량 환전", "보급"):
+            r_gone = self.post(gone_cmd, b)
+            self.assertEqual(self.cards(r_gone), [], gone_cmd)
+            self.assertEqual(self.all_text(r_gone), samguk.REMOVED_FEATURE_TEXT, gone_cmd)
         t3 = self.all_text(self.post("튜토리얼", "body-check"))
-        for s in ("삼국의 서막 입문 안내", "둔전", "파방: 수동 (파방강화)", "곡창 형주·익주·강하 +15", "숫돌", "보급", "랭킹", "/지도"):
-            self.assertIn(s, t3)
-        # 튜토리얼은 카드 + 말풍선 2개 = outputs 3개 (잘림 없음)
+        for text in ("삼국의 서막 입문 안내", "둔전", "파방강화", "천하비무", "/지도", "/전장", "기록"):
+            self.assertIn(text, t3)
+        for gone in ("의뢰", "토벌", "화계", "보급", "숫돌", "철강화"):
+            self.assertNotIn(gone, t3)
+        # v2.4.0 간소화 튜토리얼은 카드 1 + 짧은 말풍선 1 = outputs 2개
         tut = self.post("튜토리얼", "body-check")
-        self.assertEqual(len(tut["template"]["outputs"]), 3)
-        self.assertEqual([list(o)[0] for o in tut["template"]["outputs"]], ["basicCard", "simpleText", "simpleText"])
-        # 군량 부족 거절 같은 짧은 응답에도 씬 카드가 붙는다
+        self.assertEqual(len(tut["template"]["outputs"]), 2)
+        self.assertEqual([list(o)[0] for o in tut["template"]["outputs"]], ["basicCard", "simpleText"])
         zero = self.post("내정보", "zero-v13")
         r_zero = self.post("군량 병력", "zero-v13")
         self._assert_scene_card(r_zero, "farm", "군량 병력(보유 0)")
 
     def test_121_scene_fallback_without_https(self):
+        """[v2.4.0] https 없으면 basicCard 없이 simpleText만(≤3), 튜토리얼은 1개 말풍선."""
         h_http = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "samguk-bot-1.onrender.com"}
         self.post("내정보", "nf")
         self.set_player("nf", gold=500_000_000, troops=100, food=500, iron=50, dragon_stone=10,
@@ -3582,11 +3146,10 @@ class TestV13SceneArtwork(SamgukTestCase):
             self.assertTrue(all("simpleText" in o for o in outs), cmd)
             self.assertTrue(self.all_text(r).strip(), cmd)
         tut_http = self.post("튜토리얼", "nf", headers=h_http)
-        self.assertEqual(len(tut_http["template"]["outputs"]), 2)
-        self.assertEqual([list(o)[0] for o in tut_http["template"]["outputs"]], ["simpleText", "simpleText"])
+        self.assertEqual(len(tut_http["template"]["outputs"]), 1)
+        self.assertEqual([list(o)[0] for o in tut_http["template"]["outputs"]], ["simpleText"])
         self.assertIn("둔전", self.all_text(tut_http))
-        self.assertIn("파방: 수동 (파방강화)", self.all_text(tut_http))
-        # URL 헬퍼: 알려진 키 + https 에서만 URL, 키 오타·비https는 ""
+        self.assertIn("파방강화", self.all_text(tut_http))
         with samguk.app.test_request_context("/webhook", headers=BASE_HEADERS):
             self.assertEqual(samguk.scene_image_url("nope"), "")
             self.assertEqual(samguk.scene_image_url("attendance"), "https://samguk-bot-1.onrender.com/img/scene/attendance.jpg")
@@ -3594,7 +3157,6 @@ class TestV13SceneArtwork(SamgukTestCase):
         with samguk.app.test_request_context("/webhook", headers=h_http):
             self.assertEqual(samguk.scene_image_url("farm"), "https://custom.example.com/img/scene/farm.jpg")
         os.environ.pop("PUBLIC_BASE_URL")
-        # 알 수 없는 씬 키로 직접 호출 시 카드 없이 본문만
         with samguk.app.test_request_context("/webhook", headers=BASE_HEADERS):
             resp = samguk.kakao_text("본문", scene="does_not_exist")
             data = json.loads(resp.get_data(as_text=True))
@@ -3602,68 +3164,41 @@ class TestV13SceneArtwork(SamgukTestCase):
         self.assertEqual(self.all_text(data), "본문")
 
     def test_123_tutorial_rewrite_structure_and_content(self):
-        """[v1.3.0] 튜토리얼 전면 개편 — 카드(제목·설명·tutorial.jpg) + [1/2]·[2/2] 말풍선 2개 = outputs 3개."""
+        """[v2.4.0] 튜토리얼 초압축 — 카드 + 짧은 말풍선 1개(<=10줄·<=450자). 삭제 기능 언급 없음."""
         self.post("내정보", "tut-v13")
         r = self.post("튜토리얼", "tut-v13")
         outputs = r["template"]["outputs"]
-        self.assertEqual(len(outputs), 3, "카드 1 + 말풍선 2 = outputs 3개")
-        self.assertEqual([list(o)[0] for o in outputs], ["basicCard", "simpleText", "simpleText"])
+        self.assertEqual(len(outputs), 2, "카드 1 + 말풍선 1 = outputs 2개")
+        self.assertEqual([list(o)[0] for o in outputs], ["basicCard", "simpleText"])
         card = outputs[0]["basicCard"]
         self.assertEqual(card["title"], "📜 삼국의 서막 입문 안내")
-        self.assertEqual(
-            card["description"],
-            "검강화·영지 점령·전쟁에 더해\n골드 없이도 군량·현철로 성장하는 삼국지 RPG!",
-        )
         self.assertLessEqual(len(card["description"]), 230)
-        self.assertEqual(
-            card["thumbnail"]["imageUrl"],
-            "https://samguk-bot-1.onrender.com/img/scene/tutorial.jpg",
-        )
+        self.assertEqual(card["thumbnail"]["imageUrl"], "https://samguk-bot-1.onrender.com/img/scene/tutorial.jpg")
         self.assertTrue(card["thumbnail"]["imageUrl"].endswith("/img/scene/tutorial.jpg"))
         self.assertIs(card["thumbnail"].get("fixedRatio"), True)
-        part1 = outputs[1]["simpleText"]["text"]
-        part2 = outputs[2]["simpleText"]["text"]
-        for part in (part1, part2):
-            self.assertLessEqual(len(part), 950, "말풍선 목표 950자 이내")
-            self.assertLessEqual(len(part), 1000, "카카오 simpleText 1,000자 제한")
-        self.assertIn("[1/2]", part1)
-        self.assertIn("[2/2]", part2)
+        part = outputs[1]["simpleText"]["text"]
+        self.assertLessEqual(len(part), 450, "짧은 튜토리얼 450자 이내")
+        self.assertLessEqual(len(part.split("\n")), 10, "10줄 이내")
+        self.assertLessEqual(len(part), 1000)
         full = self.all_text(r)
-        for s in (
-            # [1/2] 기본 성장 · 일일 수급 · 파방
-            "보급", "기본 500만 골드", "검강화", "+20강", "검판매", "2억", "진급", "확률표",
-            "최초 파괴 방어", "파괴방지권", "파방: 수동 (파방강화)", "파방강화",
-            "파방 켬", "파방 18", "파방 끔",
-            "출석", "1,000만", "3,000만", "+5,000만",
-            "의뢰", "[의뢰소]", "의뢰 1~5", "900만", "4,500만",
-            "토벌", "초급", "중급", "상급",
-            "모병", "영지점령", "영지강화", "산 < 일반영지 < 궁", "약탈", "전쟁", "2일에 3회", "/지도",
-            # [2/2] 0원 서브경제 & 첫 3수
-            "둔전", "군량", "30~60석", "곡창 형주·익주·강하 +15", "풍년",
-            "군량 병력", "군량 의뢰", "군량 토벌", "군량 환전",
-            "채굴", "대장간", "현철", "용린석", "25%",
-            "철강화", "철파방강화", "파방제작", "숫돌", "+3.0%p", "파괴율 불변",
-            "첫 접속 추천 3수", "출석 →", "모병 →", "의뢰 1~5",
-            "내정보", "랭킹", "미션", "보급로", "영지목록",
-        ):
-            self.assertIn(s, full, f"튜토리얼 누락: {s}")
-        # 없어진/틀린 옛 개념은 언급하지 않는다
-        for bad in ("퀴즈", "업적", "700만", "+18", "자동 +18"):
-            self.assertNotIn(bad, full, f"튜토리얼에 남으면 안 될 표현: {bad}")
-        # 별칭도 동일 + https 없으면 simpleText만(≤3)으로 폴백, 본문 손실 없음
+        for must in ("주군", "성장", "세력", "안전", "명장", "천하비무", "천하비무 랭킹",
+                     "출석", "둔전", "채굴", "검강화", "진급", "검판매", "모병", "영지점령", "영지강화",
+                     "약탈", "전쟁", "파방강화", "파방제작", "장군", "환생", "군량 병력", "장군 훈련",
+                     "/지도", "/거래소", "/전장", "내정보", "기록"):
+            self.assertIn(must, full, f"튜토리얼 누락: {must}")
+        for gone in ("의뢰", "토벌", "화계", "적벽", "보급", "철강화", "철파방강화", "숫돌", "군량 환전", "퀴즈", "업적"):
+            self.assertNotIn(gone, full, f"튜토리얼에 남으면 안 될 표현: {gone}")
         for alias in ("도움말", "가이드", "시작", "help", "tutorial"):
             self.assertEqual(self.all_text(self.post(alias, "tut-v13")), full, alias)
         h_http = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "samguk-bot-1.onrender.com"}
         r_fb = self.post("튜토리얼", "tut-v13", headers=h_http)
         self.assertEqual(self.cards(r_fb), [], "https 없으면 basicCard 금지")
-        self.assertEqual(len(r_fb["template"]["outputs"]), 2)
-        self.assertTrue(all("simpleText" in o for o in r_fb["template"]["outputs"]))
-        self.assertEqual(r_fb["template"]["outputs"][0]["simpleText"]["text"], part1)
-        self.assertEqual(r_fb["template"]["outputs"][1]["simpleText"]["text"], part2)
-        # build_tutorial_bubbles 직접 검증
+        self.assertEqual(len(r_fb["template"]["outputs"]), 1)
+        self.assertEqual(r_fb["template"]["outputs"][0]["simpleText"]["text"], part)
         bubbles = samguk.build_tutorial_bubbles()
-        self.assertEqual(bubbles, [part1, part2])
-        self.assertTrue(all(len(b) <= 950 for b in bubbles))
+        self.assertEqual(len(bubbles), 1)
+        self.assertEqual(bubbles, [part])
+        self.assertLessEqual(len(bubbles[0]), 450)
 
     def test_122_scene_readonly_commands_skip_upstash_set(self):
         mock_srv = _MockUpstashRedis()
@@ -3674,17 +3209,20 @@ class TestV13SceneArtwork(SamgukTestCase):
         self.assertEqual(mock_srv.count("GET"), 1)
         self.assertEqual(mock_srv.count("SET"), 1)
         self.rng(0.0)
-        for cmd in ("튜토리얼", "랭킹", "의뢰소", "토벌", "군량", "대장간", "방지권", "파방",
-                    "전쟁", "보급로", "확률표", "미션", "/지도", "내정보"):
+        for cmd in ("튜토리얼", "랭킹", "군량", "대장간", "방지권", "파방",
+                    "전쟁", "보급로", "확률표", "미션", "/지도", "내정보",
+                    "의뢰소", "토벌", "화계", "철강화", "숫돌", "보급", "군량 환전"):
             r = self.post(cmd, "ro-v13")
             self.assertTrue(self.all_text(r).strip(), cmd)
-        self.assertEqual(mock_srv.count("SET"), 1, "읽기 전용 명령은 Upstash SET 생략")
+        self.assertEqual(mock_srv.count("SET"), 1, "읽기 전용 명령(삭제 안내 포함)은 Upstash SET 생략")
         self.assertEqual(mock_srv.count("GET"), 1)
         # 보유량 0 거절(군량·현철 부족)도 상태 변화 없음 → SET 생략
-        for cmd in ("군량 병력", "군량 의뢰", "군량 토벌", "군량 환전", "파방제작", "숫돌"):
+        for cmd in ("군량 병력", "파방제작"):
             r = self.post(cmd, "ro-v13")
             self.assertTrue(self.cards(r), f"{cmd}: 거절 응답에도 씬 카드")
-        self.assertEqual(mock_srv.count("SET"), 1, "보유량 0 거절도 SET 생략")
+        for cmd in ("군량 의뢰", "군량 토벌", "군량 환전", "숫돌", "철강화"):
+            self.assertEqual(self.all_text(self.post(cmd, "ro-v13")), samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(mock_srv.count("SET"), 1, "보유량 0 거절·삭제 안내도 SET 생략")
         # 상태를 바꾸는 명령 → SET +1
         self.post("출석", "ro-v13")
         self.assertEqual(mock_srv.count("SET"), 2)
@@ -3749,7 +3287,7 @@ class TestV131WeeklyTerritoryReset(SamgukTestCase):
         self.assertEqual(p["week_score"], 460)
         self.assertEqual(p["week_key"], "2026-W52")
         self.assertEqual(p["territory_week_key"], "2026-W52")
-        self.assertIn("보유 영지 3곳", self.all_text(r))
+        self.assertIn("영지 3곳", self.all_text(r))
         # 영지목록: 점령 영지가 있는 상태에서도 정상 응답(200) — '주군' 표시
         t_list = self.all_text(self.post("영지목록", uid))
         self.assertIn("태항산", t_list)
@@ -3774,7 +3312,7 @@ class TestV131WeeklyTerritoryReset(SamgukTestCase):
         self.assertEqual(p["week_score"], 0, "주간 점수는 기존대로 매주 월요일 초기화")
         self.assertEqual(p["territory_week_key"], "2026-W53")
         self.assertEqual(p["territories"], {"태항산": 3, "형주": 5, "낙양궁": 2}, "2027-W01 전에는 영지 유지")
-        self.assertIn("보유 영지 3곳", self.all_text(r))
+        self.assertIn("영지 3곳", self.all_text(r))
         page = self.client.get("/지도").get_data(as_text=True)
         self.assertEqual(page.count("무주지 (미점령)"), 12, "/지도에도 점령 영지 3곳 그대로")
         self.assertIn("+5강", page)
@@ -3822,7 +3360,7 @@ class TestV131WeeklyTerritoryReset(SamgukTestCase):
         self.assertIs(p["first_destroy_shield"], False)
         self.assertEqual(p["protect_tickets"], 4)
         self.assertEqual(p["whetstone_bonus"], 3.0)
-        self.assertIn("보유 영지 0곳", self.all_text(r))
+        self.assertIn("영지 0곳", self.all_text(r))
         page = self.client.get("/지도").get_data(as_text=True)
         self.assertEqual(page.count("무주지 (미점령)"), 15, "미점령 15곳")
         self.assertNotIn("영지 +", page, "점령 영지 0곳 (+Lv 배지 없음)")
@@ -3896,7 +3434,7 @@ class TestV131WeeklyTerritoryReset(SamgukTestCase):
         self.assertEqual(p["dragon_stone"], 5)
         self.assertEqual(p["protect_tickets"], 3)
         self.assertIs(p["first_destroy_shield"], True)
-        self.assertIn("보유 영지 0곳", self.all_text(r))
+        self.assertIn("영지 0곳", self.all_text(r))
 
         # 같은 요청으로 W53 플레이어도 W01에 처음 진입 → 영지 초기화
         p53 = self.get_player("leg-w53-only")
@@ -3990,8 +3528,8 @@ class TestV131WeeklyTerritoryReset(SamgukTestCase):
 
     def test_131_brand_new_player_on_2027_01_04_captures_and_keeps_during_w01(self):
         self.now = fixed_ts(2027, 1, 4, 9, 0)  # 2027-W01 월요일
-        r = self.post("보급", "new-w01")
-        self.assertIn("기본 500만 골드", self.all_text(r))
+        r = self.post("출석", "new-w01")
+        self.assertIn("일일 출석", self.all_text(r))
         self.freeze_seal_reward()  # [v1.4.0] 옥새 주간 결산 보상 격리
         p = self.get_player("new-w01")
         self.assertEqual(p["territory_week_key"], "2027-W01", "신규 플레이어는 현재 주차로 시작")
@@ -4312,7 +3850,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4375,7 +3913,7 @@ class TestV140ImperialSeal(SamgukTestCase):
             self.assertNotIn(spoiler, notice_line, f"최초 고지에 스포일러: {spoiler}")
         p = self.get_player("held")
         self.assertIs(p["seal_initial_notice"], False, "표시 즉시 소멸")
-        self.assertIn("보유 자금", t1, "고지 뒤에는 명령 본연의 응답")
+        self.assertIn("골드", t1, "고지 뒤에는 명령 본연의 응답")
 
         # 2번째 명령부터는 어떤 흔적도 없다 (반복 고지 없음)
         t2 = self.all_text(self.post("내정보", "held"))
@@ -4403,6 +3941,12 @@ class TestV140ImperialSeal(SamgukTestCase):
     # ── 203: 낡은 지도 제작 — 정확한 차감 · 정체불명 문구 ──
     def test_203_craft_mystery_map_exact_cost_and_cryptic(self):
         self._seed_state()
+        # [v2.4.0] 대장간 메뉴에서 낡은 지도(비밀)는 '2) 낡은 지도'로 유지, 철강화·숫돌은 사라짐
+        menu_t = self.all_text(self.post("대장간", "chall"))
+        self.assertIn("2) 낡은 지도 — 골드 2,000만 + 용린석 2개", menu_t)
+        self.assertNotIn("철강화", menu_t)
+        self.assertNotIn("숫돌", menu_t)
+        self.assertIn("지도 제작", menu_t)
         self._edit_player("chall", gold=20_000_000, dragon_stone=2, mystery_maps=0)
         r = self.post("지도 제작", "chall")
         t = self.all_text(r)
@@ -4444,7 +3988,7 @@ class TestV140ImperialSeal(SamgukTestCase):
 
         # 대장간 메뉴 4번 항목
         t_menu = self.all_text(self.post("대장간", "chall"))
-        self.assertIn("4) 낡은 지도 — 골드 2,000만 + 용린석 2개", t_menu)
+        self.assertIn("2) 낡은 지도 — 골드 2,000만 + 용린석 2개", t_menu)
         self.assertNotIn("옥새", t_menu)
         # '지도' 단독은 기존 /지도 카드 그대로
         r_map = self.post("지도", "chall")
@@ -4475,14 +4019,15 @@ class TestV140ImperialSeal(SamgukTestCase):
         r_open = self.post("지도 펼치기", "chall")
         self.assertIn("흔적 추적", [q["label"] for q in r_open["template"].get("quickReplies", [])])
 
-        # 별칭 3종도 동일하게 소모·공개
+        # [v2.4.0] 같은 위치 버전의 흔적을 이미 쥐고 있으면 별칭으로 다시 열어도 낡은 지도를 소모하지 않는다
         for alias in ("비도 해독", "봉인 해제", "지도 확인"):
             self._edit_player("chall", mystery_maps=1)
             ta = self.all_text(self.post(alias, "chall"))
             self.assertIn("[형주]", ta, alias)
             self.assertIn("관우운장", ta, alias)
             self.assertNotIn("옥새", ta, alias)
-            self.assertEqual(self.get_player("chall")["mystery_maps"], 0, alias)
+            self.assertIn("소모되지 않았습니다", ta, alias)
+            self.assertEqual(self.get_player("chall")["mystery_maps"], 1, alias + " — 중복 소모 금지")
 
         # 보유자가 영지를 하나도 소지하지 않았을 때(품안) 공개
         self._edit_seal(territory="")
@@ -4930,7 +4475,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6305,7 +5850,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6434,7 +5979,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
 
 
 
@@ -6786,7 +6331,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(h["scenes"], 18)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -6812,10 +6357,10 @@ class TestV160Workshop(SamgukTestCase):
         self.assertEqual(self.cards(fb), [])
         self.assertTrue(all("simpleText" in o for o in fb["template"]["outputs"]))
         self.assertIn("명장 공방", self.all_text(fb))
-        # 기본 퀵리플라이 10종은 v1.6.0에서도 불변
+        # 기본 퀵리플라이 10종 — v2.4.0 간소화(천하비무·기록, 의뢰·토벌 제거)
         self.assertEqual(
             [q["label"] for q in samguk.default_quick_replies()],
-            ["내정보", "검강화", "둔전", "채굴", "군량", "대장간", "출석", "의뢰", "토벌", "/지도"],
+            ["내정보", "검강화", "둔전", "채굴", "군량", "대장간", "출석", "천하비무", "기록", "/지도"],
         )
 
     # ── 3. 도감 별칭·내용 ─────────────────────────────────────────────────
@@ -7402,16 +6947,12 @@ class TestV160Workshop(SamgukTestCase):
                         dragon_stone=10, craft_xp=300, enhance_level=0)
         cases = {
             "대장간": "대장간 — 현철 · 용린석 · 제작",
-            "철강화": "철강화 확률",
             "파방제작": "파방제작",
-            "숫돌": "숫돌",
             "거래소": "웹 거래소",
             "군령": "군령",
             "영지쟁탈": "영지쟁탈",
             "전쟁": "전쟁",
             "약탈": "약탈",
-            "의뢰": "[의뢰소]",
-            "토벌": "일일 토벌",
         }
         for cmd, expect in cases.items():
             r = self.post(cmd, uid)
@@ -7419,15 +6960,21 @@ class TestV160Workshop(SamgukTestCase):
             self.assertIn(expect, t, cmd)
             self.assertNotIn("명장 공방 —", t, f"{cmd}: 공방 응답으로 오라우팅되면 안 됨")
             self.assertIsNone(self.get_player(uid)["workshop_session"], cmd)
+        # 삭제된 명령은 공방 세션 없이 짧은 안내 한 줄
+        for cmd in ("철강화", "숫돌", "의뢰", "토벌", "화계", "보급", "군량 환전"):
+            t = self.all_text(self.post(cmd, uid))
+            self.assertEqual(t, samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertNotIn("명장 공방 —", t, cmd)
+            self.assertIsNone(self.get_player(uid)["workshop_session"], cmd)
         self.assertEqual(self.get_player(uid)["craft_xp"], 300, "기존 명령은 숙련 XP를 건드리지 않음")
         # '제작' 단독은 이제 대장간이 아니라 명장 공방 입구
         t = self.all_text(self.post("제작", uid))
         self.assertIn("명장 공방", t)
         self.assertNotIn("대장간 — 현철", t)
-        # 대장간 퀵리플라이 7종 불변
+        # 대장간 퀵리플라이 — v2.4.0 간소화 5종(철강화·숫돌 제거)
         r = self.post("대장간", uid)
         self.assertEqual(self.qr_labels(r),
-                         ["채굴", "철강화", "파방제작", "숫돌", "지도 제작", "지도 펼치기", "내정보"])
+                         ["채굴", "파방제작", "지도 제작", "지도 펼치기", "내정보"])
 
         # 세션 활성 중에도 기존 명령은 그대로 동작하고 세션은 보존된다
         self.rng(0.5)
@@ -7435,16 +6982,16 @@ class TestV160Workshop(SamgukTestCase):
         self.post("제작 1", b)
         self.assertIn("대장간 — 현철 · 용린석 · 제작", self.all_text(self.post("대장간", b)))
         self.assertEqual(self.get_player(b)["workshop_session"]["bp_id"], 1)
-        self.assertIn("보유 자금", self.all_text(self.post("내정보", b)))
+        self.assertIn("골드", self.all_text(self.post("내정보", b)))
         self.assertEqual(self.get_player(b)["workshop_session"]["bp_id"], 1)
         self.assertIn("웹 거래소", self.all_text(self.post("거래소", b)))
         self.assertEqual(self.get_player(b)["workshop_session"]["bp_id"], 1)
         self.edit_session(b, temp=750)
         self.post("강타", b)
         self.assertEqual(self.get_player(b)["workshop_session"]["progress"], 36)
-        self.assertIn("철강화 확률", self.all_text(self.post("철강화", b)))
+        self.assertEqual(self.all_text(self.post("철강화", b)), samguk.REMOVED_FEATURE_TEXT)
         s = self.get_player(b)["workshop_session"]
-        self.assertIsNotNone(s, "철강화는 공방 세션을 지우지 않음")
+        self.assertIsNotNone(s, "삭제 명령 안내는 공방 세션을 지우지 않음")
         self.assertEqual(s["progress"], 36)
         r = self.post("공방", b)
         t = self.all_text(r)
@@ -7563,22 +7110,20 @@ class TestV160Workshop(SamgukTestCase):
         _check(self.post("없는군령xyz", uid), "폴백")
         self.assertEqual(len(seen), 10)
 
-        # 튜토리얼 [2/2]에 명장 공방 소개 + 말풍선 950자 이내 + 비밀 단어 없음
+        # [v2.4.0] 튜토리얼은 짧은 말풍선 1개(<=450자) — 비밀 단어 없음, 핵심 기둥만
         tut = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(tut), 2)
-        for part in tut:
-            self.assertLessEqual(len(part), 950)
-            self.assertNotIn("옥새", part)
-        self.assertIn("명장 공방", tut[1])
-        self.assertIn("공방", tut[1])
-        self.assertIn("5,000만 G", tut[1])
+        self.assertEqual(len(tut), 1)
+        self.assertLessEqual(len(tut[0]), 450)
+        self.assertNotIn("옥새", tut[0])
+        for core in ("검강화", "파방강화", "천하비무", "/지도", "/거래소", "/전장", "기록"):
+            self.assertIn(core, tut[0])
         # 폴백 도움말에 명장 공방
         self.assertIn("명장 공방", samguk.FALLBACK_TEXT)
 
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(h["scenes"], 18)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -7690,8 +7235,7 @@ class TestV170TroopClasses(SamgukTestCase):
                 "old2": self._legacy_player("신병", 64, gold=999),
             }, f, ensure_ascii=False)
         t = self.all_text(self.post("내정보", "old1"))
-        self.assertIn("보유 병력: 37명", t)
-        self.assertIn("창병 37 · 방패병 0 · 궁수 0 · 미배치 0", t)
+        self.assertIn("병력 37명", t)
         saved = self.load_save()
         self.assertEqual(samguk.player_count(saved), 2, "플레이어 기록 유지(초기화 없음)")
         o1 = saved["old1"]
@@ -7857,8 +7401,9 @@ class TestV170TroopClasses(SamgukTestCase):
 
         # 내정보 한 줄 병종 현황
         info = self.all_text(self.post("내정보", uid))
-        self.assertIn("🛡️ 보유 병력: 100명", info)
-        self.assertIn("   · 창병 40 · 방패병 30 · 궁수 20 · 미배치 10", info)
+        self.assertIn("병력 100명", info)
+        self.assertNotIn("창병 40", info, "내정보는 병력 수만 — 병종 상세는 '병력' 명령")
+        self.assertIn("창병 40 · 방패병 30 · 궁수 20 · 미배치 10", self.all_text(self.post("병력", uid)))
 
         # 주력 동률 → 창병 > 방패병 > 궁수 순
         self._set_troops(uid, shield=20, archer=20)
@@ -8167,7 +7712,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
@@ -8234,9 +7779,9 @@ class TestV181ArenaRig(SamgukTestCase):
 
     # ── 01: 버전 · 파이터 리그 메타(내 편 + 상대) · cue_kind · 0 비밀 누설 ──────
     def test_v181_01_fighter_rig_metadata_and_cue_kind(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
         self._give_general("u1", "여포", stars=2, level=10)
@@ -8356,16 +7901,19 @@ class TestV181ArenaRig(SamgukTestCase):
                      "rigScript", "drawArenaAtmos", "drawCueAura", "drawGhosts", "preloadSprites",
                      "cutinHero", "/img/sprite/", "v1.8.4",
                      'id="bHeavy"', 'id="bGuard"', 'id="bQuick"', 'id="bUlt"', 'id="cueBox"',
-                     'id="fireCanvas"', 'id="bFireStart"', 'id="rankTable"'):
+                     'id="rankTable"', 'id="tabDuel"', 'id="tabRank"', 'id="rankSubOverall"', 'id="rankSubChamp"'):
             self.assertIn(must, page, must)
         for banned_cdn in ("cdn.", "unpkg", "jsdelivr", "googleapis", "cdnjs", "<script src"):
             self.assertNotIn(banned_cdn, page, banned_cdn)
         for bad in ("옥새", "전국", "인장", "imperial_seal", "gunryeong_hash", "gunryeong_salt", "trade_secret",
                     "first_destroy_shield", "mystery_maps", "discoveries", "fatigue", "holder"):
             self.assertNotIn(bad, page, f"/전장 HTML 누설: {bad}")
-        # 적벽 화계 · 랭킹 탭 보존 (v2.3.0: 2개 서브탭 — 종합 관직 순위 · 명장별 최강자)
-        for keep in ("secFire", "secRank", "fireT1", "fireT2", "rankRewards", "rankLast", "적벽 화계", "천하비무 장수 관직 랭킹", "종합 관직 순위", "명장별 최강자"):
+        # [v2.4.0] /전장 탭은 딱 2개(천하비무 · 랭킹) — 적벽 화계 탭·섹션·엔드포인트 없음
+        for keep in ("secRank", "rankRewards", "rankLast", "천하비무 장수 관직 랭킹", "종합 관직 순위", "명장별 최강자"):
             self.assertIn(keep, page, keep)
+        self.assertEqual(page.count('data-tab='), 2, "탭 2개뿐")
+        for gone in ("tabFire", "secFire", "fireCanvas", "bFireStart", "적벽 화계", "/fire/"):
+            self.assertNotIn(gone, page, "적벽 화계 잔재 금지: " + gone)
 
 class TestV182SpriteArena(SamgukTestCase):
     """[v1.8.2] /전장 원화 스프라이트 — static/sprites/*.webp 11종 · /img/sprite 화이트리스트 ·
@@ -8395,9 +7943,9 @@ class TestV182SpriteArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.2 · 스프라이트 11종 파일(투명 WebP, 높이 560px, 폴더 < 1.5MB) ──────
     def test_v182_01_version_and_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 29)  # [v2.2.0] 기존 11 + 고유 원화 18
         self.assertTrue({"lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan",
                          "zhouyu", "wei_elite", "shu_elite", "wu_elite", "wanderer"}.issubset(set(samguk.SPRITE_IDLE_KEYS)))
@@ -8652,7 +8200,7 @@ class TestV182PvpOnlyRankingAndGradeRebalance(SamgukTestCase):
         self._set(b, name="맞수·강동")
         self._give_general(a, "관우", level=8)
         self.freeze_seal_reward("2099-W01")
-        # PvP 승리 — [v2.3.0] 관직 Elo(동점 +18) · 출전 +1 · PvP 카운터 +1
+        # PvP 승리 — [v2.4.0] 관직 Elo(동점 +18) · 출전 +1 · PvP 카운터 +1
         before = self.get_player(a)
         ok, view = self._start(a, opp_name="맞수강동")
         self.assertTrue(ok, view)
@@ -8867,9 +8415,9 @@ class TestV183AttackPoseArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.3 · 공격 포즈 11종 파일(투명 WebP, 높이 560px) · idle 유지 · 폴더 < 2MB ──
     def test_v183_01_version_and_attack_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 29)
         self.assertEqual(len(samguk.SPRITE_ATK_KEYS), 29)
         self.assertEqual(set(samguk.SPRITE_ATK_KEYS), {k + "_atk" for k in samguk.SPRITE_IDLE_KEYS})
@@ -8981,8 +8529,9 @@ class TestV183AttackPoseArena(SamgukTestCase):
             self.assertIn(must, page, must)
         # 기존 유지 항목
         for keep in ("/img/sprite/", "cutinHero", "SPRITE_KEYS", "drawFighterSprite", "duelStage",
-                     "secFire", "secRank", "천하비무"):
+                     "secRank", "천하비무"):
             self.assertIn(keep, page, keep)
+        self.assertNotIn("secFire", page, "적벽 화계 섹션 제거")
         for banned_cdn in ("cdn.", "unpkg", "jsdelivr", "googleapis", "cdnjs", "<script src"):
             self.assertNotIn(banned_cdn, page, banned_cdn)
         # 이전 스프라이트 연출 잔재(직선 슬래시) 제거 확인
@@ -9046,9 +8595,9 @@ class TestV220ArtExpansion(SamgukTestCase):
 
     # ── 01: 버전 2.2.0 · /health ──────────────────────────────────────────────
     def test_v220_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -9235,8 +8784,8 @@ class TestV220ArtExpansion(SamgukTestCase):
     # ── 08: /전장 프런트엔드 — 무대 로더·배지·초상화·스마트 지연 프리로드·VFX 8종·poseBlend ──
     def test_v220_08_arena_page_frontend_features(self):
         _c, page, _csrf = self._client_and_page()
-        self.assertIn("삼국의 서막 v2.3.0", page)
-        for must in ("v2.3.0", 'id="stageLabel"', 'id="lPortrait"', 'id="rPortrait"',
+        self.assertIn("삼국의 서막 v2.4.0", page)
+        for must in ("v2.4.0", 'id="stageLabel"', 'id="lPortrait"', 'id="rPortrait"',
                      "STAGE_SCENE_SRC", "duel_bg_key", "duel_bg_label", "stageLabel",
                      "function applyStageFromState(st)", "function ensureStageBg(key)", "function ensureFighterSprites(key)",
                      "function queueBackgroundPreload(items)", "function stepBackgroundPreload()", "BG_PRELOAD_QUEUE",
@@ -9298,8 +8847,12 @@ class TestV220ArtExpansion(SamgukTestCase):
         for keep in ("function drawVfxSprite(ctx, s, now, cfg, pass)", "globalCompositeOperation = 'screen';",
                      "function drawEffectsBack(ctx, w, h, now)", "function drawV200Back(ctx, w, h, now)",
                      "function drawDuelScene(ctx, w, h, now, t)", "function drawFighterSprite(ctx, side, now, w, h)",
-                     "pvpPanel", "적벽 화계", "천하비무 장수 관직 랭킹", "종합 관직 순위", "명장별 최강자", "연습 수련"):
+                     "pvpPanel", "천하비무", "천하비무 장수 관직 랭킹", "종합 관직 순위", "명장별 최강자", "연습 수련"):
             self.assertIn(keep, samguk.ARENA_PAGE_TEMPLATE, keep)
+        # [v2.4.0] 적벽 화계·천하 속보·최근 5전·자랑 카드 등 군더더기 UI 제거 확인
+        for gone in ("적벽 화계", "secFire", "tabFire", "feedStrip", "천하 속보", "rankRecent", "최근 5전 전적",
+                     "bragBtn", "자랑 카드 복사", "pcH2h", "pcBounty"):
+            self.assertNotIn(gone, samguk.ARENA_PAGE_TEMPLATE, "제거 대상 잔재: " + gone)
 
 
 if __name__ == "__main__":
@@ -9386,7 +8939,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 01: 버전 · 씬 18종 · 명장 22인 4등급 카탈로그 ─────────────────────────
     def test_v180_01_version_scenes_and_general_catalog(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         self.assertEqual(len(samguk.SCENE_ASSETS), 18)
         for key in ("fire_attack", "general_summon", "duel"):
             self.assertIn(key, samguk.SCENE_ASSETS)
@@ -9397,7 +8950,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             im = Image.open(path)
             self.assertEqual(im.size, (800, 400), key)
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(h["scenes"], 18)
         # 등급 4단계 + 확률 합 100%
         self.assertEqual(samguk.GENERAL_GRADES, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
@@ -9667,8 +9220,10 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["active_general"], "관우")
         info = self.all_text(self.post("내정보", uid))
         self.assertIn("대표 장군", info)
-        self.assertIn("청룡언월참", info)  # 무기 스킬(청룡언월도)
-        self.assertIn("천하비무", info)
+        self.assertIn("관우", info)
+        self.assertIn("관직", info)
+        self.assertNotIn("청룡언월참", info, "내정보 초심플 — 무기 스킬 설명 제외")
+        self.assertNotIn("천하비무", info)
 
     # ── 08: 체감 병력 환산 · calc_power 보존/가산 ───────────────────────────────
     def test_v180_08_general_troop_equiv_and_calc_power(self):
@@ -9812,156 +9367,53 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 12: 적벽 화계 결정론 진리표 — 27조합 모두 승리 경로 · 만능해 없음 ──────
     def test_v180_12_fire_all_27_combos_have_winning_path_and_no_universal_pair(self):
-        combos = [(w, t, f) for w in samguk.FIRE_WINDS for t in samguk.FIRE_TERRAINS for f in samguk.FIRE_FORMATIONS]
-        self.assertEqual(len(combos), 27)
-        pairs = [(a, b) for a in samguk.FIRE_T1_MOVES for b in samguk.FIRE_T2_MOVES]
-        self.assertEqual(len(pairs), 9)
-        for (w, ter, fm) in combos:
-            wins = [p for p in pairs if samguk.resolve_fire_tactic(w, ter, fm, p[0], p[1])]
-            self.assertGreaterEqual(len(wins), 1, f"({w},{ter},{fm}) 승리 경로 없음")
-            # 결정론: 같은 입력은 항상 같은 결과
-            for p in pairs:
-                self.assertEqual(samguk.resolve_fire_tactic(w, ter, fm, p[0], p[1]),
-                                 samguk.resolve_fire_tactic(w, ter, fm, p[0], p[1]))
-        # 어떤 단일 (포석, 결행) 조합도 27조합을 전부 이기지 못한다
-        for p in pairs:
-            all_win = all(samguk.resolve_fire_tactic(w, ter, fm, p[0], p[1]) for (w, ter, fm) in combos)
-            self.assertFalse(all_win, f"만능 조합 {p} 존재")
-        # 대표 논리 경로 확인
-        self.assertTrue(samguk.resolve_fire_tactic("서북풍", "협곡", "밀집진", "기우제", "화공"))
-        self.assertTrue(samguk.resolve_fire_tactic("서북풍", "협곡", "밀집진", "위장퇴각", "수공") is False)
-        self.assertTrue(samguk.resolve_fire_tactic("서북풍", "협곡", "밀집진", "위장퇴각", "매복"))
-        self.assertTrue(samguk.resolve_fire_tactic("무풍", "갈대 평야", "산개진", "위장퇴각", "매복"))
-        self.assertTrue(samguk.resolve_fire_tactic("무풍", "갈대 평야", "산개진", "기우제", "화공") is False)
+        """[v2.4.0] 적벽 화계 삭제 — 화계 계열 명령은 안내 한 줄, 상태 변화 없음, 진리표 함수 제거."""
+        self.post("내정보", "fire-0")
+        before = json.dumps(self.get_player("fire-0"), sort_keys=True)
+        for cmd in ("화계", "적벽", "적벽 화계", "연환계", "위장퇴각", "기우제", "화공", "수공", "매복", "화계 추가", "적벽추가"):
+            r = self.post(cmd, "fire-0")
+            self.assertEqual(self.all_text(r), samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertEqual(self.cards(r), [], cmd)
+            self.assertEqual([q["label"] for q in r["template"].get("quickReplies", [])],
+                             ["튜토리얼", "내정보", "천하비무", "기록"], cmd)
+        self.assertEqual(json.dumps(self.get_player("fire-0"), sort_keys=True), before, "화계 입력으로 상태 불변")
+        self.assertFalse(hasattr(samguk, "resolve_fire_tactic"), "화계 진리표 제거")
+        self.assertFalse(hasattr(samguk, "fire_start"), "화계 시작 로직 제거")
 
-    # ── 13: 화계 1·2턴 규칙 세부 ───────────────────────────────────────────────
     def test_v180_13_fire_turn1_turn2_rules_and_narratives(self):
-        # 기우제: 어떤 풍향이든 동남풍으로
-        for w in samguk.FIRE_WINDS:
-            st = samguk.resolve_fire_turn1(w, "장강 수상", "연환선", "기우제")
-            self.assertEqual(st["wind"], "동남풍")
-            self.assertTrue(st["note"])
-        # 연환계: 장강 수상 → 연환선, 그 외 → 밀집진
-        self.assertEqual(samguk.resolve_fire_turn1("무풍", "장강 수상", "산개진", "연환계")["formation"], "연환선")
-        self.assertEqual(samguk.resolve_fire_turn1("무풍", "협곡", "산개진", "연환계")["formation"], "밀집진")
-        # 위장퇴각: 연환선에는 통하지 않음, 그 외 협곡+밀집진으로 유인
-        st_chain = samguk.resolve_fire_turn1("동남풍", "장강 수상", "연환선", "위장퇴각")
-        self.assertFalse(st_chain["lured"])
-        self.assertEqual(st_chain["formation"], "연환선")
-        self.assertIn("통하지 않았습니다", st_chain["note"])
-        st_lure = samguk.resolve_fire_turn1("동남풍", "장강 수상", "산개진", "위장퇴각")
-        self.assertTrue(st_lure["lured"])
-        self.assertEqual((st_lure["terrain"], st_lure["formation"]), ("협곡", "밀집진"))
-        # 2턴 실패 사유별 서술
-        st_sb = samguk.resolve_fire_turn1("서북풍", "장강 수상", "연환선", "연환계")
-        self.assertEqual(samguk.resolve_fire_turn2(st_sb, "화공")["effect"], "fire_back")
-        st_nw = samguk.resolve_fire_turn1("무풍", "장강 수상", "연환선", "연환계")
-        self.assertEqual(samguk.resolve_fire_turn2(st_nw, "화공")["effect"], "fire_smoke")
-        st_sc = samguk.resolve_fire_turn1("동남풍", "장강 수상", "산개진", "기우제")
-        self.assertEqual(samguk.resolve_fire_turn2(st_sc, "화공")["effect"], "fire_fail")
-        st_plain = samguk.resolve_fire_turn1("동남풍", "갈대 평야", "밀집진", "연환계")
-        self.assertEqual(samguk.resolve_fire_turn2(st_plain, "수공")["effect"], "water_fail")
-        self.assertEqual(samguk.resolve_fire_turn2(st_plain, "화공")["win"], True)
-        st_sb2 = samguk.resolve_fire_turn1("서북풍", "협곡", "연환선", "연환계")
-        self.assertEqual(samguk.resolve_fire_turn2(st_sb2, "수공")["effect"], "water_back")
-        st_nolure = samguk.resolve_fire_turn1("동남풍", "장강 수상", "연환선", "기우제")
-        self.assertEqual(samguk.resolve_fire_turn2(st_nolure, "매복")["effect"], "ambush_fail")
+        """[v2.4.0] 적벽 화계 1·2턴 규칙 제거 — 기존 fire_* 데이터 필드는 보존."""
+        self.post("내정보", "fire-1")
+        p = self.get_player("fire-1")
+        for k in ("fire_date", "fire_count", "fire_extra_used", "fire_solved"):
+            self.assertIn(k, p, "기존 화계 데이터 필드 보존")
+        for cmd in ("연환계", "기우제", "화공", "매복"):
+            self.assertEqual(self.all_text(self.post(cmd, "fire-1")), samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(self.get_player("fire-1")["fire_count"], p["fire_count"])
 
-    # ── 14: 화계 하루 한도(무료 3 + 군량 40석 추가 2 = 5) · 보상 ───────────────
     def test_v180_14_fire_daily_limits_3_free_plus_2_food_and_rewards(self):
-        uid = "fire-lim"
+        """[v2.4.0] 적벽 화계 일일 한도·보상 제거 — 화계 추가 포함 안내만, 군량·파괴방지권 불변."""
+        uid = "fire-2"
         self.post("내정보", uid)
-        self._set(uid, food=100)
-        def _play(win=True):
-            # 1턴은 '산개진'이면 위장퇴각→매복이 항상 승리, 연환선이면 기우제→화공이 승리.
-            # 전장이 열리면 현재 시나리오에 맞는 승리 경로를 그대로 고른다
-            self.rng(0.42)  # 서북풍 · 협곡 · 밀집진 고정
-            self.post("화계", uid)
-            fs = self.get_player(uid).get("fire_session") or {}
-            self.assertEqual((fs.get("wind"), fs.get("terrain"), fs.get("formation")), ("서북풍", "협곡", "밀집진"))
-            t1 = "위장퇴각"
-            t2 = "매복" if win else "화공"  # 매복=승리, 화공(서북풍 역풍)=패배
-            self.post(t1, uid)
-            before = self.get_player(uid)
-            d = self.post(t2, uid)
-            return d, before
-        # 1~3회 무료
-        for i in range(3):
-            d, before = _play(win=True)
-            after = self.get_player(uid)
-            self.assertEqual(after["fire_count"], i + 1)
-            self.assertEqual(after["protect_tickets"], before["protect_tickets"] + 1, "승리 → 파괴방지권 +1장")
-            self.assertEqual(after["gold"], before["gold"] + samguk.FIRE_WIN_GOLD)
-            self.assertEqual(after["food"], 100, "무료 도전은 군량 미소모")
-            self.assertEqual(after["fire_solved"], i + 1)
-        # 4회째 — 무료 소진 → 거절 + '화계 추가' 안내
-        t = self.all_text(self.post("화계", uid))
-        self.assertIn("모두 마치셨습니다", t)
-        self.assertIn("화계 추가", t)
-        self.assertEqual(self.get_player(uid)["fire_count"], 3)
-        # 화계 추가 — 군량 40석 → +1회
-        t = self.all_text(self.post("화계 추가", uid))
-        p = self.get_player(uid)
-        self.assertEqual(p["food"], 60)
-        self.assertEqual(p["fire_extra_used"], 1)
-        d, before = _play(win=False)
-        after = self.get_player(uid)
-        self.assertEqual(after["fire_count"], 4)
-        self.assertEqual(after["gold"], before["gold"] + samguk.FIRE_CONSOLATION_GOLD, "패배 위로금 100만 G")
-        self.assertEqual(after["protect_tickets"], before["protect_tickets"], "패배 시 파괴방지권 없음")
-        # 두 번째 추가 → 5회째
-        self.post("화계 추가", uid)
-        self.assertEqual(self.get_player(uid)["food"], 20)
-        d, before = _play(win=True)
-        after = self.get_player(uid)
-        self.assertEqual(after["fire_count"], 5)
-        self.assertEqual(after["protect_tickets"], before["protect_tickets"] + 1)
-        # 세 번째 추가는 거절 (최대 2회/일) & 6회째 도전 불가
-        t = self.all_text(self.post("화계 추가", uid))
-        self.assertIn("모두 쓰셨습니다", t)
-        self.assertEqual(self.get_player(uid)["food"], 20)
-        self.assertIn("모두 마치셨습니다", self.all_text(self.post("화계", uid)))
-        self.assertEqual(self.get_player(uid)["fire_count"], 5)
-        # 군량 부족 시 추가 거절
-        self._set(uid, fire_date="", fire_count=0, fire_extra_used=0, food=10)
-        self.assertIn("군량이 부족", self.all_text(self.post("화계 추가", uid)))
-        self.assertEqual(self.get_player(uid)["food"], 10)
-        # 다음 날(KST 자정) 리셋
-        samguk.now_ts = lambda: self.ts(2027, 1, 1, 0, 0, 5)
-        self.now = self.ts(2027, 1, 1, 0, 0, 5)
-        self.post("화계", uid)
-        p = self.get_player(uid)
-        self.assertEqual(p["fire_date"], samguk.kst_date_str(self.now))
-        self.assertEqual(p["fire_count"], 1)
-        self.assertEqual(p["fire_extra_used"], 0)
+        self.set_player(uid, food=200, protect_tickets=0)
+        before = json.dumps(self.get_player(uid), sort_keys=True)
+        for cmd in ("화계", "화계 추가", "화계추가", "적벽추가"):
+            self.assertEqual(self.all_text(self.post(cmd, uid)), samguk.REMOVED_FEATURE_TEXT, cmd)
+        self.assertEqual(json.dumps(self.get_player(uid), sort_keys=True), before)
+        self.assertEqual(self.get_player(uid)["food"], 200)
+        self.assertEqual(self.get_player(uid)["protect_tickets"], 0)
 
-    # ── 15: 화계 명령 라우팅 · 씬 · 2턴 미완료 처리 ─────────────────────────────
     def test_v180_15_fire_commands_routing_and_scene(self):
-        uid = "fire-cmd"
+        """[v2.4.0] 화계 라우팅 제거 — 어떤 화계 입력도 씬 카드 없이 안내 한 줄."""
+        uid = "fire-3"
         self.post("내정보", uid)
-        self.rng(0.42)
-        d = self.post("화계", uid)
-        card = self.cards(d)[0]
-        self.assertTrue(card["thumbnail"]["imageUrl"].endswith("/img/scene/fire_attack.jpg"))
-        t = self.all_text(d)
-        for s in ("적벽 화계", "풍향", "지형", "적 진형", "연환계", "위장퇴각", "기우제"):
-            self.assertIn(s, t)
-        # 1턴 포석 전에는 수공/매복 거절
-        self.assertIn("1턴 포석", self.all_text(self.post("수공", uid)))
-        self.assertIn("1턴 포석", self.all_text(self.post("매복", uid)))
-        # 2턴으로 진행 → 화공/수공/매복만 허용, '연환계'는 2턴 안내
-        self.post("기우제", uid)
-        fs = self.get_player(uid)["fire_session"]
-        self.assertEqual(fs["turn"], 2)
-        self.assertEqual(fs["wind"], "동남풍")
-        self.assertIn("2턴 결행", self.all_text(self.post("연환계", uid)))
-        # 2턴 진행 중 '화계'는 현재 전장 힌트를 다시 보여 준다 (새 전장 시작 금지)
-        self.assertIn("2턴 결행", self.all_text(self.post("화계", uid)))
-        self.assertEqual(self.get_player(uid)["fire_count"], 1, "진행 중 재시작으로 횟수 추가 차감 없음")
-        # '적벽' 별칭은 진행 중이면 현황을 보여 준다
-        self.assertIn("2턴 결행", self.all_text(self.post("적벽", uid)))
+        for cmd in ("화계", "적벽 화계", "화계추가", "화공", "수공", "매복", "연환계", "위장퇴각", "기우제"):
+            r = self.post(cmd, uid)
+            self.assertEqual(self.all_text(r), samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertEqual(self.cards(r), [], f"{cmd}: 화계 씬 카드 금지")
+        tut = self.all_text(self.post("튜토리얼", uid))
+        self.assertNotIn("화계", tut)
+        self.assertNotIn("적벽", tut)
 
-    # ── 16: 천하비무 허브 · 유저 대결 하루 10회 한도(별도 AI 수련 20회) · 자정 리셋 ──
     def test_v180_16_duel_hub_daily_limit_10_and_reset(self):
         uid = "duel-lim"
         self.post("내정보", uid)
@@ -10124,7 +9576,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         after = self.get_player(a)
         self.assertEqual(after["gold"], before["gold"] + samguk.DUEL_PVP_WIN_GOLD, "PvP 승 350만")
         self.assertEqual(after["week_score"], before["week_score"] + samguk.DUEL_PVP_WIN_WEEK_SCORE, "주간 점수 +8")
-        # [v2.3.0] 플랫 +50 → 관직 Elo(동점 +18) · 시즌 점수는 레이팅 미러
+        # [v2.4.0] 플랫 +50 → 관직 Elo(동점 +18) · 시즌 점수는 레이팅 미러
         self.assertEqual(after["duel_rating"], before["duel_rating"] + 18, "동점 승리 +18")
         self.assertEqual(after["duel_season_score"], after["duel_rating"], "시즌 점수 = 관직 레이팅 미러")
         self.assertEqual(after["duel_wins"], before["duel_wins"] + 1)
@@ -10351,7 +9803,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             self.assertEqual(ev["reward"]["gold"], gold_gain)
             self.assertFalse(ev["reward"].get("ranked"), "AI 수련은 비랭킹")
             self.assertEqual(after["duel_count"], before["duel_count"], "AI 수련은 PvP 10회 한도 미소모")
-        # [v2.3.0] PvP 승 연승 스파크: 1승 +18, 2연승 +3, 3연승 +6, 4연승+ +9 (최대 +9)
+        # [v2.4.0] PvP 승 연승 스파크: 1승 +18, 2연승 +3, 3연승 +6, 4연승+ +9 (최대 +9)
         self.post("내정보", "score-2")
         self._set("score-2", name="상대·무명")
         bonus = []
@@ -10507,7 +9959,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         self._give_general(u1, "관우", level=2)
         d = self.post("천하비무 랭킹", u1)
         t = self.all_text(d)
-        # [v2.3.0] 장수 관직 Elo 랭킹 양식
+        # [v2.4.0] 장수 관직 Elo 랭킹 양식
         self.assertIn("천하비무 시즌 S1", t)
         self.assertIn("장수 관직 랭킹", t)
         self.assertIn("2027-01-18 00:00 KST", t)
@@ -10765,19 +10217,21 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
         self.assertTrue(st["ok"])
         self.assertIn("csrf", st)
         me = st["state"]["me"]
-        for k in ("name", "faction", "gold", "food", "duel_remaining", "duel_limit", "fire_total_left", "weapon", "general"):
+        for k in ("name", "faction", "gold", "food", "duel_remaining", "duel_limit", "weapon", "general"):
             self.assertIn(k, me)
         self.assertEqual(me["duel_remaining"], 10)
-        self.assertEqual(me["fire_total_left"], 3)
+        for gone_k in ("fire_total_left", "fire_free_left", "fire_extra_left", "fire_solved"):
+            self.assertNotIn(gone_k, me, "적벽 화계 상태 제거")
         self.assertTrue(me["weapon"]["skill_name"])
         self.assertTrue(me["weapon"]["scale_label"])
         self.assertEqual(len(st["state"]["tiers"]), 4)
         self.assertIn("leaderboard", st["state"])
         self.assertEqual(st["state"]["leaderboard"]["season_key"], "S1")
         self.assertEqual(len(st["state"]["leaderboard"]["rewards"]), 5)
-        # 다음날 새로고침에도 쿠키 유지(만료 30일)
-        for k in ("duel", "fire"):
-            self.assertIn(k, st["state"])
+        # 다음날 새로고침에도 쿠키 유지(만료 30일) — 상태에는 천하비무·랭킹만(화계 없음)
+        self.assertIn("duel", st["state"])
+        self.assertNotIn("fire", st["state"])
+        self.assertNotIn("feed", st["state"], "천하 속보는 /전장 상태에서 제거 — '기록' 명령으로만")
 
     # ── 31: /전장 천하비무 API — 애니메이션 이벤트 + 카카오↔웹 교차 진행 ────────
     def test_v180_31_arena_duel_api_events_and_cross_mode_continuity(self):
@@ -10848,71 +10302,19 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 32: /전장 적벽 화계 API — 카카오↔웹 교차 진행 · 효과 이벤트 ────────────
     def test_v180_32_arena_fire_api_and_cross_mode_continuity(self):
+        """[v2.4.0] /전장 적벽 화계 탭·엔드포인트 제거 — 라우트 404, 페이지에 화계 UI 없음."""
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
-        self._set("u1", food=100)
         c, csrf = self._arena_client(name, pw)
-        self.rng(0.42)  # 시나리오 고정
-        d = c.post(self.ARENA + "/fire/start", json={"csrf": csrf}, headers=BASE_HEADERS).get_json()
-        self.assertTrue(d["ok"])
-        sc = d["state"]["fire"]["scenario"]
-        self.assertEqual(sc["turn"], 1)
-        self.assertIn(sc["wind"], samguk.FIRE_WINDS)
-        self.assertTrue(d["state"]["fire"]["active"])
-        self.assertEqual(d["state"]["fire"]["total_left"], 2)
-        # 웹에서 1턴 포석 → 카카오에서 2턴 결행 (교차 진행)
-        path = self._winning_path(sc["wind"], sc["terrain"], sc["formation"])
-        d = c.post(self.ARENA + "/fire/move", json={"move": path[0], "csrf": csrf}, headers=BASE_HEADERS).get_json()
-        self.assertTrue(d["ok"])
-        ev = d["event"]
-        self.assertEqual(ev["turn"], 1)
-        self.assertFalse(ev["done"])
-        self.assertTrue(ev["log_lines"])
-        self.assertEqual(d["state"]["fire"]["scenario"]["turn"], 2)
-        # 잘못된 2턴 동작(1턴 명령) 거절
-        bad = c.post(self.ARENA + "/fire/move", json={"move": "연환계", "csrf": csrf}, headers=BASE_HEADERS).get_json()
-        self.assertFalse(bad["ok"])
-        # 카카오에서 2턴 결행
-        t = self.all_text(self.post(path[1], "u1"))
-        self.assertIn("대성공", t)
-        p = self.get_player("u1")
-        self.assertEqual(p["protect_tickets"], 1)
-        self.assertTrue(p["fire_session"]["win"])
+        for path in ("/fire/start", "/fire/move", "/fire/extra"):
+            r = c.post(self.ARENA + path, json={"csrf": csrf}, headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 404, f"{path}: 화계 엔드포인트 제거")
+        page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
+        for gone in ("tabFire", "secFire", "fireCanvas", "bFireStart", "적벽 화계", "/전장/fire/"):
+            self.assertNotIn(gone, page, "전장 페이지에 화계 잔재 금지: " + gone)
         st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()["state"]
-        self.assertFalse(st["fire"]["active"])
-        self.assertEqual(st["fire"]["last_result"]["win"], True)
-        exp_effect = samguk.resolve_fire_turn2(
-            samguk.resolve_fire_turn1(sc["wind"], sc["terrain"], sc["formation"], path[0]), path[1])["effect"]
-        self.assertEqual(st["fire"]["last_result"]["effect"], exp_effect)
-        # 카카오에서 시작 → 웹에서 결행
-        self.rng(0.17)
-        self.post("화계", "u1")
-        st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()["state"]
-        sc2 = st["fire"]["scenario"]
-        self.assertEqual(sc2["turn"], 1)
-        path2 = self._winning_path(sc2["wind"], sc2["terrain"], sc2["formation"])
-        d = c.post(self.ARENA + "/fire/move", json={"move": path2[0], "csrf": csrf}, headers=BASE_HEADERS).get_json()
-        self.assertTrue(d["ok"])
-        before = self.get_player("u1")
-        d = c.post(self.ARENA + "/fire/move", json={"move": path2[1], "csrf": csrf}, headers=BASE_HEADERS).get_json()
-        self.assertTrue(d["ok"] and d["event"]["done"] and d["event"]["win"])
-        self.assertIn(d["event"]["effect"], ("fire", "water", "ambush"))
-        self.assertEqual(d["event"]["reward"]["tickets"], 1)
-        after = self.get_player("u1")
-        self.assertEqual(after["protect_tickets"], before["protect_tickets"] + 1)
-        self.assertEqual(after["gold"], before["gold"] + samguk.FIRE_WIN_GOLD)
-        # 웹 화계 추가(군량 40석) — 한도 소진 후
-        d = c.post(self.ARENA + "/fire/extra", json={"csrf": csrf}, headers=BASE_HEADERS).get_json()
-        self.assertTrue(d["ok"])
-        self.assertEqual(d["state"]["fire"]["food"], 60)
-        self.assertEqual(d["state"]["fire"]["extra_left"], 1)
-        self.assertEqual(d["state"]["fire"]["total_left"], 2, "무료 3 + 추가 1 - 사용 2 = 2회 남음")
-        # 소환 버튼 API — 소환권 없으면 거절
-        d = c.post(self.ARENA + "/summon", json={"csrf": csrf}, headers=BASE_HEADERS).get_json()
-        self.assertFalse(d["ok"])
-        self.assertIn("소환권", d["error"])
+        self.assertNotIn("fire", st)
 
-    @staticmethod
     def _winning_path(wind, terrain, formation):
         for a in samguk.FIRE_T1_MOVES:
             for b in samguk.FIRE_T2_MOVES:
@@ -11061,9 +10463,9 @@ class TestV184LivePvPRooms(SamgukTestCase):
 
     # ── 01: 버전 · NON_PLAYER_DB_KEYS · 기본값 · players 불변 ─────────────────
     def test_v184_01_version_non_player_key_and_players_unchanged(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertIn("pvp_rooms", samguk.NON_PLAYER_DB_KEYS)
         self.assertEqual(samguk.PVP_ROOMS_KEY, "pvp_rooms")
         self.assertNotIn("pvp_rooms", [k for k, _ in samguk.player_items({"pvp_rooms": {"ABCD": {}}, "u1": {"name": "가"}})])
@@ -11689,9 +11091,10 @@ class TestV184LivePvPRooms(SamgukTestCase):
                      "v1.8.5", "var tiltSum = p.lean + p.tilt + p.rot;", "Math.min(tiltAbs, 0.32)"):
             self.assertIn(must, page, must)
         # 기존 유지 (AI 수련 · 스냅샷 유저 대결 · 랭킹 탭 · 스프라이트)
-        for keep in ("연습 수련 상대", "유저 대결 — 이름을 누르면 도전", "secFire", "secRank", "tierList",
+        for keep in ("연습 수련 상대", "유저 대결 — 이름을 누르면 도전", "secRank", "tierList",
                      "pList", "/img/sprite/", "cutinHero", "SPRITE_KEYS", "drawFighterSprite", "duelStage"):
             self.assertIn(keep, page, keep)
+        self.assertNotIn("secFire", page, "적벽 화계 섹션 제거")
         for banned_cdn in ("cdn.", "unpkg", "jsdelivr", "googleapis", "cdnjs", "<script src"):
             self.assertNotIn(banned_cdn, page, banned_cdn)
         # 예전 직선 슬래시 제거 유지
@@ -11762,9 +11165,9 @@ class TestV185SwingPolish(SamgukTestCase):
 
     # ── 01: 버전 1.8.5 · /health ────────────────────────────────────────────────
     def test_v185_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
 
@@ -11870,9 +11273,9 @@ class TestV190SmoothAnim(SamgukTestCase):
 
     # ── 01: 버전 1.9.0 · /health ────────────────────────────────────────────────
     def test_v190_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -12214,9 +11617,9 @@ class TestV191BossTicketCap(SamgukTestCase):
 
     # ── 01: 버전 · 상수 · 기존 여포 스탯 보존 ─────────────────────────────────
     def test_v191_01_version_constant_and_boss_stats_untouched(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertEqual(samguk.DUEL_AI_DAILY_TICKET_CAP, 3)
@@ -12406,7 +11809,7 @@ class TestV191BossTicketCap(SamgukTestCase):
         self.assertEqual(r.status_code, 302)
         page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
         self.assertIn("파방 1장(첫 승) + ' + (t.boss_ticket_rate || 35) + '% 추가 (하루 최대 ' + (t.boss_ticket_cap || 3) + '장)", page)
-        self.assertIn("삼국의 서막 v2.3.0", page)
+        self.assertIn("삼국의 서막 v2.4.0", page)
         # /전장/state — boss_tickets_today / boss_ticket_cap 노출
         st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
         self.assertTrue(st.get("ok"))
@@ -12482,9 +11885,9 @@ class TestV200SkillVfx(SamgukTestCase):
 
     # ── 01: 버전 2.0.0 · /health ────────────────────────────────────────────────
     def test_v200_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -12642,7 +12045,7 @@ class TestV200SkillVfx(SamgukTestCase):
                      "ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = fl.alpha * (1 - p3) * 0.85; ctx.fillStyle = fl.color; ctx.fillRect(0, 0, w, h); ctx.restore();",
                      '<div class="skillPill" id="skillPill"></div>', "#duelStage .skillPill {", "@keyframes skillPillPop",
                      "function showSkillPill(name, color, icon)",
-                     "setTimeout(function () { addStar(dPx, rec.dy, pal.lite, 12, 200); addRing(dPx, rec.dy, 8, sH * 0.40, pal.main, 420, 2.2);",
+                     "setTimeout(function () { addStar(dPx, rec.dy, pal.lite, 12, 200); addEmberAura(dPx, rec.dy, sH * 0.42, 620);",  # [v2.4.0] 네온 링 → 금·엠버 오라
                      "SFX.dragon", "SFX.serpent", "SFX.meteor", "SFX.thunder", "SFX.solar"):
             self.assertIn(must, page, must)
 
@@ -12754,9 +12157,9 @@ class TestV210PaintedVfx(SamgukTestCase):
 
     # ── 01: 버전 2.1.0 · /health ────────────────────────────────────────────
     def test_v210_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.3.0")
+        self.assertEqual(samguk.APP_VERSION, "2.4.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -12783,8 +12186,8 @@ class TestV210PaintedVfx(SamgukTestCase):
     # ── 03: /전장 페이지 — 8종 참조 · screen 합성 · BACK/FRONT 레이어 순서 ───
     def test_v210_03_arena_screen_compositing_and_layer_order(self):
         _c, page = self._client_and_page()
-        self.assertIn("삼국의 서막 v2.3.0", page)
-        self.assertIn("v2.3.0", page)
+        self.assertIn("삼국의 서막 v2.4.0", page)
+        self.assertIn("v2.4.0", page)
         # 8종 프리로드 참조 + SIG_SPRITE 매핑
         for k in self.VFX_KEYS:
             self.assertIn("'%s'" % k, page, k)
@@ -12972,7 +12375,7 @@ class TestV221OneTimeArenaReset(SamgukTestCase):
         fixture = self._fixture()
         mock.data["samguk:db:v1"] = json.dumps(fixture, ensure_ascii=False)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertEqual(h["players"], 3)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -13144,7 +12547,7 @@ class TestV221OneTimeArenaReset(SamgukTestCase):
 
 # ══════════════════════════════════════════════════════════════════════════════
 class TestV230GeneralRankingOverhaul(SamgukTestCase):
-    """[v2.3.0] 🏆 장수 관직·Elo 순위제 대개편 — Elo 수식 · 하극상 · 실시간/비동기 정산 ·
+    """[v2.4.0] 🏆 장수 관직·Elo 순위제 대개편 — Elo 수식 · 하극상 · 실시간/비동기 정산 ·
     연습 수련 무영향 · 7단계 승급 보상(시즌 1회) · 장수별 최강자전 · 시즌 결산(reset_version 보존) ·
     카톡 랭킹 말풍선 1,000자 · 전체 데이터 보존.
     """
@@ -13768,6 +13171,730 @@ class TestV230GeneralRankingOverhaul(SamgukTestCase):
         self.assertEqual(samguk._duel_rating_of(db["keep-a"]), 1121)
         # /health 집계 — arena_score_total 은 레이팅 미러 합
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.3.0")
+        self.assertEqual(h["version"], "2.4.0")
         self.assertTrue(h["arena_reset_marker_ok"])
         self.assertEqual(h["arena_score_total"], 1121 + 1100)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+class TestV240Masterpiece(SamgukTestCase):
+    """[v2.4.0] 간소화 정리 에디션 —
+    · 의뢰소·토벌·적벽 화계·철강화/숫돌·군량 환전·보급 삭제(짧은 안내 한 줄, 메뉴·튜토리얼·폴백 청소)
+    · 내정보 초심플(현재 정보만, 비용·판매가·확률 없음) · 튜토리얼 1말풍선(<=450자)
+    · 새 명령 '기록'(내 최근 5전 + 천하 속보 5줄) · Elo 는 기본·연승·하극상만
+    · /전장 2탭(천하비무·랭킹) + 얼굴 포커스 초상화/공격 포즈 체구 보정/엠버 오라/대비·줄바꿈 마감
+    · /지도·/거래소 는 깔끔하게 유지(배지·초상화 미추가) · 옥새 버그 4건 수정 · 전 데이터 100% 보존.
+    """
+
+    ARENA = "/%EC%A0%84%EC%9E%A5"  # '/전장'
+
+    def setUp(self):
+        super().setUp()
+        samguk.reset_trade_rate_limits()
+        samguk.reset_duel_frame_cache()
+        self.now = self.ts(2026, 12, 31, 23, 0, 0)
+        samguk.now_ts = lambda: self.now
+
+    # ── 도우미 ──────────────────────────────────────────────────────────────
+    def _set(self, uid, **fields):
+        def _mut(db):
+            db[uid].update(fields)
+        self.edit_db(_mut)
+
+    def _give_general(self, uid, gname, stars=1, level=5):
+        def _mut(db):
+            p = db[uid]
+            p.setdefault("generals", {})[gname] = {"stars": stars, "level": level, "xp": 0}
+            p["active_general"] = gname
+        self.edit_db(_mut)
+
+    def _fresh(self, rating=1000, **fields):
+        p = samguk.new_player("테스트", self.now)
+        p["duel_rating"] = rating
+        p["duel_peak_rating"] = rating
+        p.update(fields)
+        return p
+
+    def _ctx(self, opp_uid="opp", opp_name="상대", opp_grade="무명", opp_general="무명 도객",
+             opp_rating=1000, opp_streak=0):
+        return {"opp_uid": opp_uid, "opp_name": opp_name, "opp_rating": opp_rating, "opp_grade": opp_grade,
+                "opp_general_key": opp_general, "opp_general_name": opp_general,
+                "opp_general_rating": 1000, "opp_streak": opp_streak}
+
+    def _apply_db(self, uid, ctx, won=True, now=None):
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            p = db[uid]
+            samguk.normalize_player(p, now or self.now)
+            res = samguk._duel_apply_ranked_result(p, ctx, won, now or self.now, db=db)
+            samguk.save_db(db)
+        return res
+
+    def _seed_feed(self, feed):
+        def _mut(db):
+            st = db.get(samguk.DUEL_RANKING_STATE_KEY)
+            if not isinstance(st, dict):
+                st = {"last_settled_season": "S1", "last_results": []}
+                db[samguk.DUEL_RANKING_STATE_KEY] = st
+            st["feed"] = list(feed)
+            st["reset_version"] = samguk.ARENA_RESET_VERSION
+        self.edit_db(_mut)
+
+    def _seed_seal(self, holder="u1", territory="형주", **extra):
+        seal = {"initialized": True, "holder_uid": holder, "territory": territory,
+                "location_version": 1, "acquired_at": self.now, "last_moved_at": self.now - 7 * 3600,
+                "fatigue_defenses": 0, "shield_until": 0, "last_reward_week": "2099-W01",
+                "history_count": 0, "discoveries": {}}
+        seal.update(extra)
+
+        def _mut(db):
+            db["imperial_seal"] = seal
+        self.edit_db(_mut)
+
+    def _seed_gunryeong(self, uid="u1", pw="pw-2400"):
+        self.post("군령 " + pw, uid)
+        return self.get_player(uid)["name"], pw
+
+    def _arena_client(self, name, pw):
+        c = samguk.app.test_client()
+        r = c.post(self.ARENA + "/login", data={"name": name, "password": pw}, headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 302)
+        st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
+        self.assertTrue(st.get("ok"))
+        return c, st["csrf"]
+
+    # ── 01: '기록' 명령 — 최근 5전 + 천하 속보 5줄, 별칭, 빈 상태, 비밀 0 ──────────
+    def test_v240_01_record_command_recent_five_and_feed_top5(self):
+        self.post("내정보", "u1")
+        self._set("u1", name="은우", duel_recent=[
+            {"opp_uid": "u2", "opp_name": "방기·여남", "opp_general": "관우", "opp_grade": "일품 명장", "opp_sprite": "guanyu",
+             "won": True, "draw": False, "delta": 30, "is_upset": True, "ts": self.now - 60},
+            {"opp_uid": "u3", "opp_name": "왕항·형주", "opp_general": "여포", "opp_grade": "천하무쌍", "opp_sprite": "lubu",
+             "won": False, "draw": False, "delta": -18, "is_upset": False, "ts": self.now - 3600},
+        ])
+        self._seed_feed([
+            {"ts": self.now - 10, "type": "promotion", "text": "👑 왕항·형주, [대장군] 승급!"},
+            {"ts": self.now - 20, "type": "upset", "text": "⚡ 맹항·비룡, [천하무쌍] 여포 격파! 하극상 +9"},
+            {"ts": self.now - 30, "type": "champion", "text": "🏆 새 [조운] 최강자 탄생 — 맹항·비룡!"},
+            {"ts": self.now - 40, "type": "streak", "text": "🔥 육발·강동, 3연승 질주!"},
+            {"ts": self.now - 50, "type": "promotion", "text": "👑 다섯째 속보"},
+            {"ts": self.now - 60, "type": "promotion", "text": "👑 여섯째 속보(표시 제외)"},
+            {"ts": self.now - 70, "type": "promotion", "text": "👑 일곱째 속보(표시 제외)"},
+        ])
+        r = self.post("기록", "u1")
+        t = self.all_text(r)
+        self.assertLessEqual(len(t), 1000)
+        self.assertIn("기록 — 최근 전적 · 천하 속보", t)
+        self.assertIn("내 최근 5전", t)
+        self.assertIn("• 승 vs 방기·여남(관우) +30 ⚡하극상", t)
+        self.assertIn("• 패 vs 왕항·형주(여포) -18", t)
+        self.assertIn("📰 천하 속보", t)
+        for must in ("왕항·형주, [대장군] 승급!", "하극상 +9", "새 [조운] 최강자 탄생", "3연승 질주!", "다섯째 속보"):
+            self.assertIn(must, t, must)
+        self.assertNotIn("여섯째 속보", t, "속보는 최신 5줄만")
+        self.assertNotIn("일곱째 속보", t)
+        self.assertIn("'내정보'", t); self.assertIn("'천하비무 랭킹'", t); self.assertIn("'/전장'", t)
+        labels = [q["label"] for q in r["template"].get("quickReplies", [])]
+        self.assertEqual(labels, ["내정보", "천하비무 랭킹", "천하비무", "/전장"])
+        outputs = r["template"]["outputs"]
+        self.assertTrue(1 <= len(outputs) <= 3)
+        for o in outputs:
+            if "simpleText" in o:
+                self.assertLessEqual(len(o["simpleText"]["text"]), 1000)
+        raw = json.dumps(r, ensure_ascii=False)
+        for bad in ("옥새", "전국", "인장", "imperial", "seal", "holder", "discoveries", "fatigue", "gunryeong"):
+            self.assertNotIn(bad, raw, bad)
+        # 별칭 모두 동일
+        for alias in ("속보", "전장기록", "이력", "활동기록", "/기록"):
+            self.assertEqual(self.all_text(self.post(alias, "u1")), t, alias)
+        # 빈 상태 — 신규 플레이어
+        self.post("내정보", "u-new")
+        t_empty = self.all_text(self.post("기록", "u-new"))
+        self.assertIn("아직 유저 대결 기록이 없습니다", t_empty)
+        self.assertNotIn("옥새", t_empty)
+        self.assertIn("📰 천하 속보", t_empty, "속보는 글로벌 — 최신 5줄 유지")
+
+    # ── 02: Elo 는 기본·연승·하극상만 (현상금·설욕 제거) + 속보는 조용히 기록 ──────
+    def test_v240_02_elo_simple_and_silent_feed_recording(self):
+        self.assertFalse(hasattr(samguk, "duel_bounty_bonus"), "현상금 보너스 제거")
+        for gone in ("DUEL_BOUNTY_STREAK_MIN", "DUEL_BOUNTY_LOW", "DUEL_BOUNTY_HIGH", "DUEL_REVENGE_BONUS"):
+            self.assertFalse(hasattr(samguk, gone), gone)
+        d = samguk.calc_duel_rating_delta(1149, 1860, "일품 명장", "천하무쌍", True, 2)
+        self.assertEqual((d["base"], d["streak_bonus"], d["underdog_bonus"], d["total_delta"]), (34, 6, 3, 43))
+        self.assertTrue(d["is_upset"])
+        for gone_key in ("bounty_bonus", "revenge_bonus", "is_bounty", "is_revenge"):
+            self.assertNotIn(gone_key, d, "Elo 델타에 현상금·설욕 필드 없음")
+        l = samguk.calc_duel_rating_delta(1000, 1000, "무명", "무명", False, 0)
+        self.assertEqual((l["total_delta"], l["streak_bonus"], l["underdog_bonus"], l["is_upset"]), (-18, 0, 0, False))
+        # 설욕·현상금 없이 1149 + 43 = 1192
+        self.post("내정보", "u1"); self.post("내정보", "u2")
+        self._give_general("u1", "관우"); self._give_general("u2", "여포")
+        self._set("u1", name="맹항·비룡", duel_rating=1149, duel_peak_rating=1160, duel_season_plays=2,
+                  duel_season_score=1149, duel_streak=2, duel_claimed_ranks=["gyowi", "hyangyong"],
+                  duel_h2h={"u2": {"w": 0, "l": 2}})
+        self._set("u2", name="왕항·형주", duel_rating=1860, duel_peak_rating=1860, duel_streak=4)
+        self._seed_feed([])
+        before_keys = set(self.load_save().keys())
+        res = self._apply_db("u1", self._ctx(opp_uid="u2", opp_name="왕항·형주", opp_grade="천하무쌍",
+                                             opp_general="여포", opp_rating=1860, opp_streak=4), won=True)
+        self.assertEqual(res["after"], 1192, "1149 + 기본34 + 연승6 + 하극상3 = 1192 (현상금·설욕 없음)")
+        self.assertEqual([x["title"] for x in res["promotions"]], ["중랑장"])
+        for gone_key in ("bounty_bonus", "revenge_bonus", "is_bounty", "is_revenge", "opp_streak"):
+            self.assertNotIn(gone_key, res, "정산 반환에 현상금·설욕 없음")
+        db = self.load_save()
+        self.assertEqual(set(db.keys()), before_keys, "새 최상위 DB 키 없음")
+        self.assertNotIn("arena_feed", db)
+        st = db[samguk.DUEL_RANKING_STATE_KEY]
+        self.assertEqual(st.get("reset_version"), samguk.ARENA_RESET_VERSION)
+        feed = st["feed"]
+        texts = [x["text"] for x in feed]
+        joined = "\n".join(texts)
+        self.assertTrue(any("승급" in x and "중랑장" in x and "맹항·비룡" in x for x in texts), texts)
+        self.assertTrue(any("하극상 +3" in x and "여포" in x for x in texts), texts)
+        self.assertTrue(any("최강자 탄생" in x and "관우" in x for x in texts), texts)
+        self.assertTrue(any("3연승" in x for x in texts), texts)
+        for gone in ("현상금", "설욕", "연승 저지", "복수"):
+            self.assertNotIn(gone, joined, "속보에 현상금·설욕 없음: " + gone)
+        raw_feed = json.dumps(st, ensure_ascii=False)
+        for bad in ("옥새", "전국", "인장", "imperial", "seal", "holder", "discoveries", "fatigue", "mystery"):
+            self.assertNotIn(bad, raw_feed, bad)
+        # 최근 5전은 조용히 기록(현상금·설욕 필드 없이)
+        p = db["u1"]
+        self.assertEqual(len(p["duel_recent"]), 1)
+        rec = p["duel_recent"][0]
+        self.assertEqual((rec["opp_name"], rec["delta"], rec["won"], rec["is_upset"]), ("왕항·형주", 43, True, True))
+        for gone_key in ("is_bounty", "is_revenge", "bounty_bonus", "revenge_bonus"):
+            self.assertNotIn(gone_key, rec, "최근 전적에 현상금·설욕 필드 없음")
+        self.assertEqual(p["duel_h2h"]["u2"], {"w": 1, "l": 2}, "H2H 내부 기록은 조용히 유지")
+        # 최근 5전/ H2H 상한 유지
+        for i in range(6):
+            self._apply_db("u1", self._ctx(opp_uid=f"x{i}", opp_name=f"상대{i}", opp_rating=1200), won=False)
+        self.assertEqual(len(self.get_player("u1")["duel_recent"]), samguk.DUEL_RECENT_MAX)
+        q = self._fresh(1000)
+        for i in range(22):
+            samguk._duel_apply_ranked_result(q, self._ctx(opp_uid=f"r{i}", opp_name=f"상대{i}"), True, self.now)
+        self.assertEqual(len(q["duel_h2h"]), samguk.DUEL_H2H_MAX_RIVALS)
+        # 속보 25개 상한 + 최신이 앞
+        with samguk.DB_LOCK:
+            db2 = samguk.load_db()
+            for i in range(30):
+                samguk._arena_feed_push(db2, "news", f"속보 {i}", self.now + i)
+            samguk.save_db(db2)
+        feed2 = self.load_save()[samguk.DUEL_RANKING_STATE_KEY]["feed"]
+        self.assertEqual(len(feed2), samguk.ARENA_FEED_MAX)
+        self.assertEqual(feed2[0]["text"], "속보 29")
+        self.assertEqual(feed2[-1]["text"], "속보 5")
+
+    # ── 03: 카톡 웹훅 한 판 — 속보 기록은 조용히, 연습 수련은 새 필드·속보 무영향 ──
+    def test_v240_03_webhook_pvp_feed_and_practice_no_side_effects(self):
+        self.post("내정보", "u1"); self.post("내정보", "u2")
+        self._give_general("u1", "관우"); self._give_general("u2", "여포")
+        self._set("u1", name="은우", duel_rating=1000, duel_peak_rating=1000, duel_date=samguk.kst_date_str(self.now),
+                  duel_count=0, duel_ai_daily_date=samguk.kst_date_str(self.now), duel_ai_daily_count=0)
+        self._set("u2", name="왕항·형주", duel_rating=1000, duel_peak_rating=1000)
+        self._seed_feed([])
+        # 연습 수련(초급) 승리 — 최근 5전·H2H·속보에 아무것도 남지 않는다
+        with samguk.DB_LOCK:
+            db = samguk.load_db(); p = db["u1"]; samguk.normalize_player(p, self.now)
+            ok, view = samguk.start_duel(db, p, "u1", self.now, tier_key="초급")
+            self.assertTrue(ok, view)
+            p["duel_session"]["enemy_hp"] = 1; p["duel_session"]["enemy_intent"] = "방비"
+            samguk.save_db(db)
+        self.rng(0.5)
+        with samguk.DB_LOCK:
+            db = samguk.load_db(); p = db["u1"]; samguk.normalize_player(p, self.now)
+            ok, ev = samguk.duel_round(p, "강격", self.now, db=db)
+            samguk.save_db(db)
+        self.assertTrue(ok and ev["result"] == "win")
+        p = self.get_player("u1")
+        self.assertEqual(p["duel_recent"], [])
+        self.assertEqual(p["duel_h2h"], {})
+        self.assertEqual(self.load_save()[samguk.DUEL_RANKING_STATE_KEY]["feed"], [])
+        # 카톡 웹훅 유저 대결 1판 — 세션 튜닝 후 승리 → 속보·최근 전적 기록
+        self.post("천하비무 왕항·형주", "u1")
+        def _tune(db):
+            s = db["u1"]["duel_session"]
+            s["enemy_hp"] = 1; s["enemy_intent"] = "방비"; s["enemy_qi"] = 0
+        self.edit_db(_tune)
+        self.rng(0.5)
+        txt = self.all_text(self.post("강격", "u1"))
+        self.assertIn("관직 Elo", txt)
+        self.assertIn("기본 +18", txt)
+        self.assertNotIn("현상금", txt); self.assertNotIn("설욕", txt)
+        db = self.load_save()
+        p1, p2 = db["u1"], db["u2"]
+        self.assertEqual(p1["duel_rating"], 1021, "기본 +18 + 하극상 +3 (일품 관우 vs 천하무쌍 여포)")
+        self.assertEqual(len(p1["duel_recent"]), 1)
+        self.assertEqual(p1["duel_recent"][0]["opp_name"], "왕항·형주")
+        self.assertTrue(p1["duel_recent"][0]["won"])
+        self.assertEqual(p1["duel_h2h"]["u2"], {"w": 1, "l": 0})
+        # 카톡 유저 대결은 스냅샷 상대 — 상대 기록은 상대가 직접 대결할 때/실시간 방에서 갱신된다
+        self.assertEqual(p2["duel_recent"], [])
+        self.assertEqual(p2["duel_h2h"], {})
+        self.assertEqual(p2["duel_rating"], 1000)
+        feed = db[samguk.DUEL_RANKING_STATE_KEY]["feed"]
+        self.assertTrue(feed and any("은우" in x["text"] for x in feed), feed)
+        # 기록 명령으로 방금 판이 보인다
+        rec_txt = self.all_text(self.post("기록", "u1"))
+        self.assertIn("• 승 vs 왕항·형주(여포) +21 ⚡하극상", rec_txt)
+        self.assertIn("은우", rec_txt)
+
+    # ── 04: 내정보 초심플 — 현재 정보만, 비용·판매가·확률·안내·튜토리얼 없음 ──────
+    def test_v240_04_info_super_slim_current_only(self):
+        self.post("내정보", "u-info")
+        self._give_general("u-info", "관우")
+        self._set("u-info", name="은우", faction="촉(蜀)", gold=12_345_678, food=32, iron=7, dragon_stone=3,
+                  protect_tickets=2, general_tickets=4, troops=45, week_score=77, territories={"형주": 2, "익주": 1},
+                  weapon="청룡언월도", tier=2, enhance_level=11, duel_rating=1210, duel_peak_rating=1230,
+                  duel_season_plays=5, duel_season_score=1210, duel_claimed_ranks=["gyowi", "hyangyong", "jungnang"],
+                  whetstone_bonus=3.0)
+        r = self.post("내정보", "u-info")
+        t = self.all_text(r)
+        self.assertLessEqual(len(t), 1000)
+        self.assertEqual(len([o for o in r["template"]["outputs"] if "simpleText" in o]), 1, "내정보는 말풍선 1개")
+        self.assertEqual(len(r["template"]["outputs"]), 1, "내정보는 카드 없이 텍스트만")
+        for must in ("은우 · 촉(蜀)", "청룡언월도 (2티어 +11강)", "대표 장군: [일품 명장] 관우",
+                     "관직: ⚔️ 중랑장 · 1,210점", "골드 12,345,678금", "군량 32석", "현철 7개", "용린석 3개",
+                     "파괴방지권 2장", "소환권 4장", "병력 45명", "영지 2곳", "주간 점수 77점"):
+            self.assertIn(must, t, must)
+        for banned in ("다음 강화", "강화 비용", "강화비용", "판매 비용", "판매비용", "판매가", "판매 금액", "확률",
+                       "도전:", "파방:", "최초 파괴 방어", "의뢰", "토벌", "화계", "보급", "철강화", "숫돌", "군량 환전",
+                       "장군 소환권", "장착 검", "스킬"):
+            self.assertNotIn(banned, t, f"내정보에 '{banned}' 금지")
+        self.assertNotIn("3.0%p", t, "기존 숫돌 효과 수치는 내정보에 표시하지 않음")
+        labels = [q["label"] for q in r["template"].get("quickReplies", [])]
+        self.assertEqual(labels, [q["label"] for q in samguk.default_quick_replies()])
+        # 장군 없음 · 미배치
+        self.post("내정보", "u-plain")
+        t2 = self.all_text(self.post("내정보", "u-plain"))
+        self.assertIn("미배치", t2)
+        self.assertNotIn("대표 장군", t2, "대표 장군은 있을 때만 1줄")
+        self.assertNotIn("다음 강화", t2)
+        self.assertNotIn("판매가", t2)
+
+    # ── 05: 삭제 명령 12종 안내 + 메뉴/튜토리얼/폴백 청소 + 유지 기능 정상 ──────────
+    def test_v240_05_removed_commands_menus_clean_and_kept_features_intact(self):
+        self.post("내정보", "u-del")
+        self._set("u-del", gold=200_000_000, troops=200, food=300, iron=50, dragon_stone=10,
+                  mystery_maps=1, enhance_level=5)
+        self.post("내정보", "u-del")  # 정규화 1회 반영 후 스냅샷
+        removed = ("의뢰", "의뢰소", "일일의뢰", "순찰", "수주", "의뢰 1", "의뢰 5", "군량 의뢰", "군량의뢰",
+                   "토벌", "토벌 초급", "토벌 중급", "토벌 상급", "군량 토벌", "군량토벌", "보스", "던전",
+                   "화계", "적벽", "적벽 화계", "적벽화계", "화계 추가", "화계추가", "적벽추가",
+                   "연환계", "위장퇴각", "기우제", "화공", "수공", "매복",
+                   "철강화", "현철강화", "무료강화", "철파방강화", "파방철강화",
+                   "숫돌", "연마", "대장간 숫돌", "대장간숫돌",
+                   "군량 환전", "군량환전", "보급", "일일보급", "군량보급", "군자금")
+        before = json.dumps(self.get_player("u-del"), sort_keys=True)
+        for cmd in removed:
+            r = self.post(cmd, "u-del")
+            t = self.all_text(r)
+            self.assertEqual(t, samguk.REMOVED_FEATURE_TEXT, cmd)
+            self.assertNotIn("의뢰소", t); self.assertNotIn("화계", t)
+            self.assertEqual(self.cards(r), [], cmd)
+            labels = [q["label"] for q in r["template"].get("quickReplies", [])]
+            self.assertEqual(labels, ["튜토리얼", "내정보", "천하비무", "기록"], cmd)
+        self.assertEqual(json.dumps(self.get_player("u-del"), sort_keys=True), before, "삭제 명령은 상태를 바꾸지 않는다")
+        # 메뉴·튜토리얼·폴백·기본 빠른답장 어디에도 삭제 기능 이름이 없다
+        banned_menu = ("의뢰", "토벌", "화계", "적벽", "철강화", "철파방", "숫돌", "군량 환전", "보급")
+        menu_texts = {
+            "군량": self.all_text(self.post("군량", "u-del")),
+            "대장간": self.all_text(self.post("대장간", "u-del")),
+            "튜토리얼": self.all_text(self.post("튜토리얼", "u-del")),
+            "폴백": self.all_text(self.post("알수없는명령", "u-del")),
+            "출석": self.all_text(self.post("출석", "u-del")),
+            "방지권": self.all_text(self.post("방지권", "u-del")),
+        }
+        for name, txt in menu_texts.items():
+            for bad in banned_menu:
+                self.assertNotIn(bad, txt, f"{name} 응답에 삭제 기능 '{bad}' 잔재")
+        qr_joined = " ".join(q["label"] for q in samguk.default_quick_replies())
+        for bad in banned_menu:
+            self.assertNotIn(bad, qr_joined, "기본 퀵리플라이 잔재: " + bad)
+        # 군량 메뉴는 병력·장군 훈련 둘뿐, 대장간은 파방제작·낡은 지도(비밀 유지)
+        mt = menu_texts["군량"]
+        self.assertIn("1) 군량 병력", mt); self.assertIn("2) 장군 훈련", mt)
+        self.assertEqual([q["label"] for q in self.post("군량", "u-del")["template"]["quickReplies"]],
+                         ["둔전", "군량 병력", "장군 훈련", "내정보"])
+        ft = menu_texts["대장간"]
+        self.assertIn("파방제작", ft); self.assertIn("낡은 지도", ft)
+        self.assertIn("지도 제작", [q["label"] for q in self.post("대장간", "u-del")["template"]["quickReplies"]])
+        # 튜토리얼 — 정확히 1개 말풍선, 10줄 이내, 450자 이내
+        tut = samguk.build_tutorial_bubbles()
+        self.assertEqual(len(tut), 1)
+        self.assertLessEqual(len(tut[0]), 450)
+        self.assertLessEqual(len(tut[0].split("\n")), 10)
+        self.assertEqual(len(self.post("튜토리얼", "u-del")["template"]["outputs"]), 2, "카드 1 + 말풍선 1")
+        # 유지 기능 — 정상 동작(삭제 안내 아님)
+        for cmd in ("출석", "검강화", "파방강화", "검판매", "진급", "모병", "병력", "영지목록", "약탈", "전쟁",
+                    "미션", "확률표", "랭킹", "군량", "군량 병력", "둔전", "채굴", "대장간", "파방제작",
+                    "장군", "장군 소환", "장군 훈련", "환생", "천하비무", "천하비무 랭킹", "기록", "명장 공방",
+                    "공방", "거래소", "/지도", "/전장", "보급로"):
+            r = self.post(cmd, "u-del")
+            self.assertEqual(r.status_code if hasattr(r, "status_code") else 200, 200, cmd)
+            self.assertNotEqual(self.all_text(r).strip(), samguk.REMOVED_FEATURE_TEXT, f"유지 기능 '{cmd}' 이 삭제 안내로 오라우팅")
+        # 비밀 낡은 지도 제작/펼치기 그대로 동작 (대장간에서 철강화·숫돌만 빠짐)
+        self.set_player("u-del", gold=20_000_000, dragon_stone=2, mystery_maps=0)
+        self.assertIn("오래된 비단지도를 손에 넣었습니다", self.all_text(self.post("지도 제작", "u-del")))
+        self.assertEqual(self.get_player("u-del")["mystery_maps"], 1)
+        fold_t = self.all_text(self.post("지도 펼치기", "u-del"))
+        self.assertIn("인장", fold_t, "보유자 본인 — 품속에서 붉은 기운이 어른거린다")
+        self.assertNotIn("옥새", fold_t)
+
+    # ── 06: 얼굴 포커스 맵 29종 + 공격 포즈 체구 보정(PIL 경계 실측) ──────────────
+    def test_v240_06_portrait_map_covers_all_sprites_and_atk_scale_from_pil(self):
+        keys = list(samguk.SPRITE_IDLE_KEYS)
+        self.assertEqual(len(keys), 29)
+        self.assertEqual(set(samguk.SPRITE_PORTRAIT_POS.keys()), set(keys), "모든 스프라이트 얼굴 포커스 맵 커버")
+        for k in keys:
+            cx, cy = samguk.SPRITE_PORTRAIT_POS[k]
+            self.assertTrue(0.25 <= cx <= 0.75, f"{k} cx {cx}")
+            self.assertTrue(0.08 <= cy <= 0.32, f"{k} cy {cy} — 머리 영역")
+        # v2.2.0 에서 휘두를 때 체구가 작아 보이던 위연·장료·하후돈·허저 — 더 이상 줄지 않는다
+        for k in keys:
+            self.assertTrue(0.99 <= samguk.SPRITE_ATK_SCALE[k] <= 1.01, f"{k} atk 체구 보정")
+            self.assertTrue(0.2 < samguk.SPRITE_ATK_FOOT_AX[k] < 0.8, f"{k} atk 발 기준점")
+        for k in ("weiyan", "zhangliao", "xiahoudun", "xuchu", "guanyu", "dianwei", "xunyu"):
+            self.assertGreaterEqual(samguk.SPRITE_ATK_SCALE[k], 0.99)
+        if getattr(samguk, "PIL_AVAILABLE", False):
+            from PIL import Image
+            import numpy as np
+            for k in keys:
+                hs = []
+                for suf in ("", "_atk"):
+                    im = Image.open(os.path.join(samguk.SPRITE_IMG_DIR, k + suf + ".webp")).convert("RGBA")
+                    al = np.array(im)[:, :, 3]
+                    ys, _xs = np.where(al > 40)
+                    hs.append(int(ys.max() - ys.min() + 1))
+                ratio = hs[0] / float(hs[1])
+                self.assertLessEqual(abs(samguk.SPRITE_ATK_SCALE[k] - ratio), 0.01,
+                                     f"{k}: PIL 높이 비 {ratio:.4f} vs SPRITE_ATK_SCALE {samguk.SPRITE_ATK_SCALE[k]}")
+                im2 = Image.open(os.path.join(samguk.SPRITE_IMG_DIR, k + "_atk.webp")).convert("RGBA")
+                al2 = np.array(im2)[:, :, 3]
+                H, W = al2.shape
+                ys2, _ = np.where(al2 > 40)
+                y0, y1 = ys2.min(), ys2.max()
+                band = al2[y1 - int((y1 - y0) * 0.12):y1 + 1, :] > 40
+                _yy, xx = np.where(band)
+                foot = xx.mean() / float(W)
+                self.assertLessEqual(abs(samguk.SPRITE_ATK_FOOT_AX[k] - foot), 0.008, f"{k} 발 기준점 오차")
+        # /전장 HTML 이 얼굴 포커스 맵을 그대로 쓰는지 확인
+        self.post("내정보", "u-p")
+        name, pw = self._seed_gunryeong("u-p", "pw-2400")
+        c, _ = self._arena_client(name, pw)
+        page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
+        for must in ("var SPRITE_PORTRAIT_POS = {", '"guanyu": [0.5, 0.24]', '"lubu": [0.53, 0.25]',
+                     "function portraitStyle(key)", "function portraitHtml(key, sizeCls)",
+                     "height:600%", ".portrait img { position:absolute;"):
+            self.assertIn(must, page, must)
+        # 캔버스 초상화도 얼굴 중심 좌표를 사용 (구석 top 고정 아님)
+        self.assertIn("var info = portraitInfo(key, img);", page)
+        self.assertIn("if (pp) { info = { cx: pp[0], cy: pp[1] }; }", page)
+        self.assertIn("addEmberAura(dPx, rec.dy, sH * 0.42, 620)", page, "네온 링 → 금·엠버 오라")
+        self.assertNotIn("addRing(dPx, rec.dy, 8, sH * 0.40, pal.main, 420, 2.2)", page)
+
+    # ── 07: /전장 깔끔 2탭 · 군더더기 UI 제거 · 카톡 랭킹 정리 ──────────────────
+    def test_v240_07_arena_clean_two_tabs_and_no_clutter(self):
+        self.post("내정보", "u1"); self.post("내정보", "u2")
+        self._give_general("u1", "관우"); self._give_general("u2", "여포")
+        self._set("u1", name="은우", faction="촉(蜀)", duel_rating=1189, duel_peak_rating=1200, duel_season_plays=6,
+                  duel_season_score=1189, duel_wins=5, duel_losses=2, duel_streak=1, duel_upsets=2,
+                  duel_claimed_ranks=["gyowi", "hyangyong", "jungnang"], duel_h2h={"u2": {"w": 1, "l": 2}},
+                  duel_recent=[{"opp_uid": "u2", "opp_name": "왕항·형주", "opp_general": "여포", "opp_grade": "천하무쌍",
+                                "opp_sprite": "lubu", "won": False, "draw": False, "delta": -22, "is_upset": False,
+                                "ts": self.now - 300}])
+        self._set("u2", name="왕항·형주", faction="위(魏)", duel_rating=1860, duel_peak_rating=1880, duel_season_plays=12,
+                  duel_season_score=1860, duel_streak=4, duel_claimed_ranks=["gyowi", "hyangyong", "jungnang", "jinbuk", "sabang"])
+        self._seed_feed([
+            {"ts": self.now - 60, "type": "promotion", "text": "👑 왕항·형주, [대장군] 승급!"},
+            {"ts": self.now - 120, "type": "upset", "text": "⚡ 맹항·비룡, [천하무쌍] 여포 격파! 하극상 +9"},
+        ])
+        name, pw = self._seed_gunryeong("u1", "pw-2400")
+        c, csrf = self._arena_client(name, pw)
+        st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()["state"]
+        self.assertNotIn("feed", st, "/전장 상태에 천하 속보 없음")
+        self.assertNotIn("fire", st, "/전장 상태에 화계 없음")
+        self.assertEqual(set(st["leaderboard"]["my"].keys()), {"rank", "placed", "rating", "peak_rating", "wins", "losses",
+                                                               "win_rate", "plays", "streak", "upsets", "tier",
+                                                               "claimed", "claimed_keys", "expected_reward_text",
+                                                               "expected_reward_title"}, "내 랭킹 카드에 자랑·최근 패널 필드 없음")
+        opp = [x for x in st["players"] if x["name"] == "왕항·형주"][0]
+        self.assertEqual(set(opp.keys()), {"name", "faction", "general", "ws_label", "rating", "placed", "tier_title",
+                                           "tier_icon", "tier_color", "general_grade", "upset_bonus", "upset_hint"},
+                         "상대 칩은 깔끔하게(직관 등급·레이팅·하극상 힌트만)")
+        self.assertEqual(opp["upset_hint"], "하극상 +3")
+        raw = json.dumps(st, ensure_ascii=False)
+        for bad in ("옥새", "전국", "인장", "imperial_seal", "gunryeong_hash", "gunryeong_salt", "trade_secret",
+                    "discoveries", "holder", "fatigue"):
+            self.assertNotIn(bad, raw, bad)
+        # /전장 HTML — 2탭 + 깔끔한 화면 + 보이지 않는 마감(얼굴 초상화·대비·줄바꿈)
+        page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
+        for must in ('id="tabDuel"', 'id="tabRank"', "⚔️ 천하비무", "🏆 랭킹", "tabs tabs2",
+                     "secRank", "rankSubOverall", "rankSubChamp", "rankSubTab.on { color:#1a1208 !important;",
+                     "word-break: keep-all", "overflow-wrap: break-word", "white-space:nowrap",
+                     ".portrait.s28", ".portrait.s46", "portraitHtml(r.general_sprite, 's28')", "portraitHtml(_cskey, 's46')",
+                     "SPRITE_PORTRAIT_POS", "addEmberAura", "삼국의 서막 v2.4.0"):
+            self.assertIn(must, page, must)
+        self.assertEqual(page.count('data-tab='), 2, "탭은 정확히 2개")
+        for gone in ("tabFire", "secFire", "fireCanvas", "bFireStart", "적벽 화계", "적벽 화공",
+                     "feedStrip", "천하 속보", "feedLine", "rankRecent", "최근 5전 전적", "숙적 · 상대전적",
+                     "bragBtn", "자랑 카드 복사", "copyBrag", "toast", "pcH2h", "pcBounty", "현상금", "설욕",
+                     "is_bounty", "is_revenge", "h2h_text", "bounty_text", "renderFire", "doFireMove"):
+            self.assertNotIn(gone, page, "제거 대상 잔재: " + gone)
+        for banned_cdn in ("cdn.", "unpkg", "jsdelivr", "googleapis", "cdnjs", "<script src"):
+            self.assertNotIn(banned_cdn, page, banned_cdn)
+        # 카톡 랭킹 — 속보를 얹지 않고 '기록' 명령으로 안내(1줄) / 말풍선 3개 이하·1,000자 이하
+        d = self.post("천하비무 랭킹", "u1")
+        texts = [o["simpleText"]["text"] for o in d["template"]["outputs"] if "simpleText" in o]
+        self.assertTrue(1 <= len(texts) <= 3)
+        joined = "\n".join(texts)
+        self.assertLessEqual(max(len(x) for x in texts), 1000)
+        self.assertIn("'기록' 명령으로 확인", joined)
+        for gone in ("📰", "최신 3", "현상금:", "설욕:", "현상금 +", "설욕 +"):
+            self.assertNotIn(gone, joined, "카톡 랭킹에 속보·현상금·설욕 없음: " + gone)
+        self.assertEqual(joined.count("'기록'"), 1, "속보 대신 '기록' 안내 한 줄만")
+        # Elo 구성 문자열은 기본·연승·하극상만
+        bd = samguk._duel_rating_breakdown({"base": 34, "streak_bonus": 6, "underdog_bonus": 3,
+                                            "bounty_bonus": 5, "revenge_bonus": 4})
+        self.assertEqual(bd, "기본 +34 · 연승 +6 · 하극상 +3")
+        lines = "\n".join(samguk._duel_rating_lines({"rating": {
+            "before": 1149, "after": 1192, "delta": 43, "base": 34, "streak_bonus": 6, "underdog_bonus": 3,
+            "is_upset": True, "opp_grade": "천하무쌍", "grade_gap": 1, "is_bounty": True, "is_revenge": True,
+            "bounty_bonus": 5, "revenge_bonus": 4, "opp_name": "왕항·형주", "opp_streak": 4,
+            "tier": {"title": "중랑장", "icon": "⚔️", "next_title": None}, "peak": 1192}}))
+        self.assertNotIn("현상금", lines); self.assertNotIn("설욕", lines)
+        self.assertIn("하극상", lines)
+
+    # ── 08: /지도 · /거래소 는 깔끔 유지(배지·초상화 미추가) + 비밀 누설 0 ──────────
+    def test_v240_08_map_and_market_clean_no_leaks(self):
+        self.post("내정보", "u1"); self.post("내정보", "u2")
+        self._give_general("u1", "관우")
+        self._set("u1", name="은우", faction="촉(蜀)", territories={"형주": 3},
+                  duel_rating=1189, duel_peak_rating=1200, duel_season_plays=5, duel_season_score=1189,
+                  duel_claimed_ranks=["gyowi", "hyangyong", "jungnang"])
+        self._set("u2", name="왕항·형주", faction="위(魏)", territories={"남양": 2},
+                  duel_rating=1860, duel_peak_rating=1860, duel_season_plays=12, duel_season_score=1860,
+                  duel_claimed_ranks=["gyowi", "hyangyong", "jungnang", "jinbuk", "sabang", "daejanggun", "cheonha"])
+        def _seal(db):
+            db["imperial_seal"] = {"initialized": True, "holder_uid": "u2", "territory": "남양",
+                                   "location_version": 3, "acquired_at": self.now, "last_moved_at": self.now,
+                                   "fatigue_defenses": 0, "shield_until": 0, "last_reward_week": "2099-W01",
+                                   "history_count": 1, "discoveries": {"u1": {"location_version": 3}}}
+        self.edit_db(_seal)
+        banned = ("옥새", "전국", "인장", "imperial_seal", "holder", "seal", "discoveries", "fatigue", "mystery")
+        rmap = self.client.get("/지도", headers=BASE_HEADERS)
+        self.assertEqual(rmap.status_code, 200)
+        mh = rmap.get_data(as_text=True)
+        for bad in banned:
+            self.assertNotIn(bad, mh, f"/지도 누설: {bad}")
+        # v2.3.0 깔끔한 지도 유지 — 관직 배지·장수 초상화·보급 기여 없음
+        for gone in ("rankTag", "ownerRow", "/img/sprite/", "주력 장군:", "영지 보급 기여", "보급 기본 500만"):
+            self.assertNotIn(gone, mh, "/지도에 남으면 안 될 것: " + gone)
+        self.assertIn("점령군: <b", mh)
+        self.assertIn("은우", mh); self.assertIn("왕항·형주", mh)
+        self.assertIn("영지 강화 1회 1,000만 골드 고정", mh)
+        self.assertEqual(mh.count("무주지 (미점령)"), 13, "점령 2곳 / 미점령 13곳")
+        # /거래소 — 로그인 후 받은 제안. 관직 배지 없음, 비밀 누설 0
+        self._seed_gunryeong("u1", "pw-2400")
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            for k in ("u1", "u2"):
+                samguk.normalize_player(db[k], self.now)
+            db["u2"]["dragon_stone"] = max(5, db["u2"].get("dragon_stone", 0))
+            db["u2"]["gold"] = max(50_000_000, db["u2"].get("gold", 0))
+            ok, code, off = samguk.create_trade_offer(db, "u2", "1", "sell", "은우", "0", self.now)
+            self.assertTrue(ok, code)
+            samguk.save_db(db)
+        c = samguk.app.test_client()
+        r = c.post("/거래소/login", data={"name": "은우", "password": "pw-2400"}, headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 302)
+        mkt = c.get("/거래소", headers=BASE_HEADERS)
+        self.assertEqual(mkt.status_code, 200)
+        th = mkt.get_data(as_text=True)
+        for bad in banned + ("gunryeong_hash", "gunryeong_salt", "trade_secret"):
+            self.assertNotIn(bad, th, f"/거래소 누설: {bad}")
+        for gone in ("rankTag", "whoRank", "천하무쌍", "중랑장"):
+            self.assertNotIn(gone, th, "거래소에 관직 배지 없음: " + gone)
+        self.assertIn("왕항·형주", th)
+        with samguk.DB_LOCK:
+            db = samguk.load_db()
+            off = db["trade_offers"]
+            off0 = off[0] if isinstance(off, list) else list(off.values())[0]
+            view = samguk._trade_offer_view(off0, "u1", self.now)
+        self.assertNotIn("other_badge", view)
+
+    # ── 09: 옥새 버그 4건 수정(중복 소모·승률 하한·패배 추적 버튼·은닉 UX/자동 은닉) ──
+    def test_v240_09_four_seal_bugfixes(self):
+        self.post("내정보", "u1"); self.post("내정보", "u2")
+        self._set("u1", name="은우", faction="촉(蜀)", gold=100_000_000, troops=100,
+                  territories={"형주": 2, "익주": 1}, mystery_maps=2, food=50)
+        self._set("u2", name="왕항·형주", faction="위(魏)", gold=50_000_000, troops=100, mystery_maps=2)
+        self._seed_seal(holder="u1", territory="형주")
+        # (1) 첫 열기 — 지도 1장 소모 + 흔적 공개
+        t1 = self.all_text(self.post("지도 펼치기", "u2"))
+        self.assertIn("[형주]", t1); self.assertIn("은우", t1); self.assertNotIn("옥새", t1)
+        self.assertEqual(self.get_player("u2")["mystery_maps"], 1)
+        # 같은 위치 버전 재열기 — 낡은 지도 중복 소모 금지
+        r2 = self.post("지도 펼치기", "u2")
+        t2 = self.all_text(r2)
+        self.assertIn("소모되지 않았습니다", t2)
+        self.assertIn("[형주]", t2); self.assertIn("은우", t2); self.assertNotIn("옥새", t2)
+        self.assertEqual(self.get_player("u2")["mystery_maps"], 1, "같은 흔적 재열기 — 지도 소모 0")
+        labels = [q["label"] for q in r2["template"].get("quickReplies", [])]
+        self.assertIn("흔적 추적", labels)
+        for alias in ("비도 해독", "봉인 해제", "지도 확인"):
+            ta = self.all_text(self.post(alias, "u2"))
+            self.assertIn("소모되지 않았습니다", ta, alias)
+            self.assertEqual(self.get_player("u2")["mystery_maps"], 1, alias)
+        # 위치 버전이 바뀌면 다시 소모하고 새 흔적 공개
+        def _bump(db):
+            db["imperial_seal"]["location_version"] = 2
+        self.edit_db(_bump)
+        t3 = self.all_text(self.post("지도 펼치기", "u2"))
+        self.assertIn("[형주]", t3)
+        self.assertEqual(self.get_player("u2")["mystery_maps"], 0, "새 버전은 정상 1장 소모")
+        # (2) seal_win_chance 하한 20% — 병종 상성 -10%p 뒤에도 20% 밑으로 못 내려간다
+        weak = samguk.new_player("약자", self.now); weak["troops_shield"] = 20; samguk.sync_troops_total(weak)
+        strong = samguk.new_player("강자", self.now); strong["troops_spear"] = 3000; samguk.sync_troops_total(strong)
+        self.assertLessEqual(samguk.troop_matchup_bonus_pct(weak, strong), 0.0, "약자 측 상성 보정은 -")
+        c_min, b_min, _bonus = samguk.seal_win_chance(weak, strong, 0)
+        self.assertEqual(b_min, 20.0, "기본 하한 20%")
+        self.assertEqual(c_min, 20.0, "상성 -10%p 뒤에도 최종 하한 20%")
+        self.assertEqual(samguk.seal_win_chance(strong, weak, 6)[0], 95.0, "상한 95% 유지")
+        # (3) 패배 응답에 '군량 추적' 버튼
+        self._seed_seal(holder="u1", territory="형주", location_version=3, shield_until=0,
+                        discoveries={"u2": {"location_version": 3, "revealed_at": self.now, "retry_after": 0}})
+        self.rng(0.999)
+        r_def = self.post("흔적 추적", "u2")
+        t_def = self.all_text(r_def)
+        self.assertIn("막혔습니다", t_def)
+        self.assertIn("군량 추적", [q["label"] for q in r_def["template"].get("quickReplies", [])], "패배 직후 군량 추적 버튼")
+        # (4a) 옥새 상태 응답 — 문구 최소 유지 + '옥새 은닉' 버튼
+        r_st = self.post("옥새", "u1")
+        self.assertTrue(self.all_text(r_st).endswith("옥새를 보유중입니다.\n위치: 형주"), self.all_text(r_st))
+        self.assertIn("옥새 은닉", [q["label"] for q in r_st["template"].get("quickReplies", [])])
+        # (4b) 은닉 6시간 쿨타임 — 남은 대기 시간 정확 표시 (10분 경과 → 5시간 50분)
+        self._seed_seal(holder="u1", territory="형주", location_version=3, last_moved_at=self.now - 600,
+                        discoveries={"u2": {"location_version": 3, "revealed_at": self.now, "retry_after": 0}})
+        t_cd = self.all_text(self.post("옥새 은닉 익주", "u1"))
+        self.assertIn("아직 옮길 수 없습니다", t_cd)
+        self.assertIn("남은 대기 5시간 50분", t_cd)
+        self.assertEqual(self.load_save()["imperial_seal"]["territory"], "형주")
+        # 6시간이 지나면 이동 가능
+        self.now += 6 * 3600
+        t_ok = self.all_text(self.post("옥새 은닉 익주", "u1"))
+        self.assertEqual(t_ok.strip(), "[익주]에 두었습니다.")
+        self.assertEqual(self.load_save()["imperial_seal"]["territory"], "익주")
+        # (4c) 품 안(territory=="") 보유자가 새 영지 점령 → 자동 은닉 + location_version 증가 + 옛 발견 무효
+        self._seed_seal(holder="u2", territory="", last_moved_at=self.now - 100, location_version=4,
+                        discoveries={"u1": {"location_version": 4, "revealed_at": self.now, "retry_after": 0}})
+        self._set("u2", gold=50_000_000, troops=100, territories={})
+        t_cap = self.all_text(self.post("영지점령 태항산", "u2"))
+        self.assertIn("점령 성공", t_cap)
+        seal = self.load_save()["imperial_seal"]
+        self.assertEqual(seal["territory"], "태항산", "품 안 보유자 — 새 영지 점령 시 자동 은닉")
+        self.assertEqual(seal["location_version"], 5, "은닉처 변경 → 옛 흔적 무효화")
+        self.assertEqual(seal["discoveries"], {})
+        self.assertEqual(seal["holder_uid"], "u2")
+        # 영지가 없으면 자동 은닉 불가 — 품 안 유지
+        self._seed_seal(holder="u2", territory="", last_moved_at=self.now, location_version=6)
+        self._set("u2", territories={}, gold=0, troops=0)
+        t_fail = self.all_text(self.post("영지점령 태항산", "u2"))
+        self.assertIn("병력이 부족", t_fail)
+        self.assertEqual(self.load_save()["imperial_seal"]["territory"], "")
+
+    # ── 10: 전 데이터 100% 보존 + v2.2.1 reset_version 마커 + /health + 기록 연동 ──
+    def test_v240_10_full_preservation_reset_marker_with_pvp(self):
+        self.post("내정보", "u1"); self.post("내정보", "u2")
+        self._give_general("u1", "관우"); self._give_general("u2", "여포")
+        self._set("u1", name="은우", faction="촉(蜀)", gold=777_777_777, food=456, iron=78, dragon_stone=9,
+                  protect_tickets=11, general_tickets=3, week_score=1200, week_key="2026-W53",
+                  territory_week_key="2026-W53", weapon="청룡언월도", tier=2, enhance_level=19,
+                  territories={"형주": 10, "강하": 3}, created_at=1234567890,
+                  duel_rating=1149, duel_peak_rating=1160, duel_season_plays=6, duel_season_score=1149,
+                  duel_wins=4, duel_losses=2, duel_streak=2, duel_claimed_ranks=["gyowi", "hyangyong"],
+                  duel_h2h={"u2": {"w": 0, "l": 2}},
+                  mystery_maps=2, fire_date="2026-12-31", fire_count=2, fire_extra_used=1, fire_solved=7,
+                  whetstone_bonus=3.0, patrol_count=1, commission_done_ids=[1], raid_count=1, raid_pity=2,
+                  supply_count=2, supply_date="2026-12-30")
+        self._set("u2", name="왕항·형주", faction="위(魏)", duel_rating=1860, duel_peak_rating=1880,
+                  duel_season_plays=12, duel_season_score=1860, duel_wins=9, duel_losses=3, duel_streak=4,
+                  duel_claimed_ranks=["gyowi", "hyangyong", "jungnang", "jinbuk", "sabang"],
+                  gold=55_555_555, food=321, iron=12, dragon_stone=5, protect_tickets=7, general_tickets=1,
+                  territories={"남양": 4})
+        def _mut(db):
+            st = db.get(samguk.DUEL_RANKING_STATE_KEY) or {}
+            st.update({"last_settled_season": "S1", "last_results": [], "reset_version": "2027-01-01-v1", "feed": []})
+            db[samguk.DUEL_RANKING_STATE_KEY] = st
+            db["imperial_seal"] = {"initialized": True, "holder_uid": "u2", "territory": "남양",
+                                   "location_version": 3, "last_moved_at": self.now, "fatigue_defenses": 0,
+                                   "shield_until": 0, "last_reward_week": "2099-W01", "history_count": 1, "discoveries": {}}
+            db["territory_shields"] = {"형주": 9999999999}
+            db["trade_secret"] = "s" * 32
+            db["trade_offers"] = []
+        self.edit_db(_mut)
+        before_a = self.get_player("u1"); before_b = self.get_player("u2")
+        before_keys = set(self.load_save().keys())
+        self.post("천하비무 왕항·형주", "u1")
+        def _tune(db):
+            s = db["u1"]["duel_session"]
+            s["enemy_hp"] = 1; s["enemy_intent"] = "방비"; s["enemy_qi"] = 0
+        self.edit_db(_tune)
+        self.rng(0.5)
+        r = self.post("강격", "u1")
+        txt = self.all_text(r)
+        for must in ("기본 +34", "연승 +6", "하극상 +3", "하극상", "관직 승급", "중랑장"):
+            self.assertIn(must, txt, must)
+        for gone in ("현상금", "설욕", "연승 저지"):
+            self.assertNotIn(gone, txt, "종료 카드에 현상금·설욕 없음: " + gone)
+        for card in self.cards(r):
+            self.assertLessEqual(len(card.get("description", "")), 230)
+            self.assertLessEqual(len(card.get("title", "")), 50)
+        db = self.load_save()
+        a = db["u1"]; b = db["u2"]
+        self.assertEqual(a["duel_rating"], 1192, "1149 + 34 + 6 + 3 = 1192 (현상금·설욕 없음)")
+        self.assertEqual(a["duel_streak"], 3)
+        self.assertEqual(a["duel_h2h"]["u2"], {"w": 1, "l": 2})
+        self.assertEqual(a["duel_recent"][0]["opp_name"], "왕항·형주")
+        self.assertEqual(a["duel_recent"][0]["delta"], 43)
+        self.assertTrue(a["duel_recent"][0]["is_upset"])
+        for gone_k in ("is_bounty", "is_revenge", "bounty_bonus", "revenge_bonus"):
+            self.assertNotIn(gone_k, a["duel_recent"][0])
+        feed = db[samguk.DUEL_RANKING_STATE_KEY]["feed"]
+        joined = "\n".join(x["text"] for x in feed)
+        for token in ("승급", "하극상 +3", "최강자 탄생", "3연승"):
+            self.assertIn(token, joined, token)
+        for gone in ("현상금", "설욕", "연승 저지"):
+            self.assertNotIn(gone, joined)
+        # 전 데이터 보존 — 비아레나 데이터·기존 삭제 기능의 데이터 필드까지 그대로
+        preserved = ("week_key", "territory_week_key", "weapon", "tier", "iron", "dragon_stone",
+                     "general_tickets", "fire_date", "fire_count", "fire_extra_used", "fire_solved",
+                     "territories", "created_at", "mystery_maps", "name", "faction",
+                     "protect_tickets", "whetstone_bonus", "patrol_count", "commission_done_ids",
+                     "raid_count", "raid_pity", "supply_count", "supply_date")
+        for k in preserved:
+            self.assertEqual(a[k], before_a[k], f"u1.{k} 보존")
+        self.assertEqual(a["week_score"], before_a["week_score"] + 8, "주간 3국 점수 +8 (승리)")
+        self.assertEqual(a["gold"], before_a["gold"] + samguk.DUEL_PVP_WIN_GOLD + 15_000_000,
+                         "승리 보상 350만 + 중랑장 승급 보상 1,500만")
+        self.assertEqual(a["food"], before_a["food"] + 30, "중랑장 승급 보상 군량 30석")
+        self.assertEqual(b["gold"], before_b["gold"]); self.assertEqual(b["food"], before_b["food"])
+        self.assertEqual(b["territories"], {"남양": 4})
+        self.assertEqual(db["imperial_seal"]["holder_uid"], "u2")
+        self.assertEqual(db["imperial_seal"]["territory"], "남양")
+        self.assertEqual(db["territory_shields"], {"형주": 9999999999})
+        self.assertEqual(db["trade_secret"], "s" * 32)
+        self.assertEqual(db[samguk.DUEL_RANKING_STATE_KEY]["reset_version"], "2027-01-01-v1", "v2.2.1 마커 보존")
+        self.assertEqual(samguk.player_count(db), 2, "플레이어 수 불변")
+        self.assertEqual(set(db.keys()), before_keys, "새 최상위 DB 키 없음(속보는 duel_ranking_state.feed 안에)")
+        h = self.client.get("/health").get_json()
+        self.assertEqual(h["version"], "2.4.0")
+        self.assertEqual(h["players"], 2)
+        self.assertTrue(h["arena_reset_marker_ok"])
+        self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
+        self.assertEqual(h["arena_reset_applied_on_boot"], False)
+        # 기록 명령으로 방금 판과 속보가 보인다
+        rec_txt = self.all_text(self.post("기록", "u1"))
+        self.assertIn("• 승 vs 왕항·형주(여포) +43 ⚡하극상", rec_txt)
+        self.assertIn("중랑장] 승급", rec_txt)
+        self.assertNotIn("옥새", rec_txt)

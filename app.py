@@ -136,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.4.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -192,7 +192,7 @@ SCENE_CARDS = {
     },
     "farm": {
         "title": "🌾 둔전 — 군량 수확",
-        "description": "아침 햇살 아래 황금빛 벼 이삭이 물결칩니다. 군량으로 병력을 모으고 의뢰·토벌 한도를 늘리십시오.",
+        "description": "아침 햇살 아래 황금빛 벼 이삭이 물결칩니다. 군량으로 병력을 모으고 장군을 훈련하십시오.",
     },
     "mine": {
         "title": "⛏️ 채굴 — 산악 광산",
@@ -200,11 +200,11 @@ SCENE_CARDS = {
     },
     "forge": {
         "title": "⚒️ 대장간 — 현철 · 용린석",
-        "description": "용광로 불빛 아래 벼려지는 창날 — 철강화·파방제작·숫돌로 신물을 단련하십시오.",
+        "description": "용광로 불빛 아래 벼려지는 창날 — 파방제작으로 파괴방지권을 만들고, 낡은 지도에 깃든 비밀을 살피십시오.",
     },
     "war": {
         "title": "⚔️ 천하 전쟁 — 총력전",
-        "description": "불화살이 쏟아지는 황혼의 평원 — 전쟁·보급·약탈·모병의 군령이 펼쳐집니다.",
+        "description": "불화살이 쏟아지는 황혼의 평원 — 전쟁·약탈·모병의 군령이 펼쳐집니다.",
     },
     "tutorial": {
         "title": "📜 삼국의 서막 입문 안내",
@@ -950,6 +950,11 @@ DUEL_RANK_TIERS = (
 )
 DUEL_RANK_TIER_MAP = {t["key"]: t for t in DUEL_RANK_TIERS}
 
+# ── [v2.4.0] 천하제패 에디션 — 실시간 천하 속보(feed) · 현상금(연승 저지) · 숙적/설욕 · 초상화 얼굴 포커스 ──
+ARENA_FEED_MAX = 25              # [v2.4.0] 천하 속보(feed) 최대 보관 — duel_ranking_state["feed"] (새 최상위 키 없음)
+DUEL_RECENT_MAX = 5              # [v2.4.0] 최근 5전 전적 (duel_recent) — 기록 명령 표시용
+DUEL_H2H_MAX_RIVALS = 20         # [v2.4.0] 상대전적 H2H 최대 보관 인원(내부 기록용)
+
 # ── 🔥 적벽 화계 — 2턴 삼국지 전술 (파괴방지권 획득) ──
 FIRE_FREE_DAILY_LIMIT = 3
 FIRE_EXTRA_DAILY_LIMIT = 2
@@ -1475,7 +1480,7 @@ def calc_duel_rating_delta(my_rating, opp_rating, my_grade, opp_grade, won, stre
     """[v2.3.0] 장수 관직 Elo 델타 — 결정적 순수 함수.
     expected = 1 / (1 + 10^((opp - my)/400)), K = 36.
     승리: round(K*(1-expected)) 6..34 + 연승 스파크(연승 전 1→+3, 2→+6, 3+→+9) + 하극상(등급 격차×3, 최대 +12)
-    패배: round(K*(0-expected)) -24..-4 (연승·하극상 보너스 없음)
+    패배: round(K*(0-expected)) -24..-4 (보너스 없음)
     is_upset: 승리 && (상대 등급이 더 높음 || 상대 레이팅 >= 내 레이팅 + 100).
     실제 적용(new_rating = max(600, my + total))과 floor 반영은 _duel_apply_ranked_result에서 한다."""
     my_r = max(DUEL_RATING_FLOOR, _safe_int(my_rating, DUEL_RATING_START))
@@ -1528,31 +1533,156 @@ def _duel_general_rating_delta(my_rating, opp_rating, won) -> int:
 
 
 def _duel_opponent_snapshot(opp: dict, uid: str = "") -> dict:
-    """대결 상대의 사전 스냅샷 — Elo 계산에 필요한 공개 정보만(비밀 없음)."""
+    """대결 상대의 사전 스냅샷 — Elo 계산에 필요한 공개 정보만(비밀 없음).
+    [v2.4.0] 속보용 이름·장수도 함께 박는다."""
     if not isinstance(opp, dict):
         opp = {}
     gkey = _duel_general_key(opp) if opp else DUEL_NO_GENERAL_KEY
     return {
         "opp_uid": str(uid or ""),
+        "opp_name": str(opp.get("name") or "적") if opp else "적",
         "opp_rating": _duel_rating_of(opp) if opp else DUEL_RATING_START,
         "opp_grade": _duel_player_grade(opp) if opp else "무명",
         "opp_general_key": gkey,
+        "opp_general_name": gkey,
         "opp_general_rating": _general_stat_of(opp, gkey)["rating"] if opp else DUEL_GENERAL_RATING_START,
+        "opp_streak": max(0, _safe_int(opp.get("duel_streak", 0), 0)) if opp else 0,
     }
+
+
+# ── [v2.4.0] 천하 속보(feed) · 최근 5전 · 상대전적 · 초상화 포커스 도우미 ──
+
+def _arena_feed_state(db: dict, now: int):
+    """duel_ranking_state 를 읽기 전용으로 안전하게 꺼낸다(없으면 None)."""
+    if not isinstance(db, dict):
+        return None
+    st = db.get(DUEL_RANKING_STATE_KEY)
+    return st if isinstance(st, dict) else None
+
+
+def _arena_feed_push(db: dict, ftype: str, text: str, now: int) -> dict:
+    """천하 속보 1줄을 db[duel_ranking_state]["feed"] 앞에 넣고 최신 ARENA_FEED_MAX(25)개만 남긴다.
+    새 최상위 DB 키를 만들지 않으며 비밀 정보는 담지 않는다."""
+    st = _duel_ranking_state(db, now)
+    feed = st.get("feed") if isinstance(st.get("feed"), list) else []
+    feed = [x for x in feed if isinstance(x, dict)]
+    item = {"ts": int(now), "type": str(ftype or "news"), "text": str(text or "")[:140]}
+    feed.insert(0, item)
+    st["feed"] = feed[:ARENA_FEED_MAX]
+    return item
+
+
+def _arena_feed_read(db: dict, limit: int = 10) -> list:
+    """'기록' 명령 표시용 천하 속보 읽기 — DB를 변형하지 않는다."""
+    st = _arena_feed_state(db, None)
+    feed = st.get("feed") if isinstance(st, dict) and isinstance(st.get("feed"), list) else []
+    out = []
+    for it in feed:
+        if not isinstance(it, dict):
+            continue
+        text = it.get("text")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        out.append({"ts": max(0, _safe_int(it.get("ts", 0), 0)), "type": str(it.get("type") or "news"),
+                    "text": text[:140]})
+        if len(out) >= max(1, int(limit)):
+            break
+    return out
+
+
+def _duel_db_uid(db: dict, player: dict) -> str:
+    """db 안에서 이 player 객체의 uid — 객체 동일성 기준(없으면 '')."""
+    if not isinstance(db, dict) or not isinstance(player, dict):
+        return ""
+    for uid, p in player_items(db):
+        if p is player:
+            return str(uid)
+    return ""
+
+
+def _duel_general_champion_uid(db: dict, gkey: str):
+    """해당 장수(gkey) 최강자전 1위 uid — 없으면 None."""
+    if not isinstance(db, dict) or not gkey:
+        return None
+    try:
+        for c in _duel_general_champions(db):
+            if c.get("general") == gkey:
+                return str(c.get("uid") or "")
+    except Exception:
+        return None
+    return None
+
+
+def _duel_general_sprite(gname: str) -> str:
+    """장수 이름(또는 '무명 도객') → 스프라이트 키."""
+    n = str(gname or "").strip()
+    if n in GENERALS:
+        return _general_sprite_key(n, str(GENERALS[n].get("faction", "") or ""), "")
+    return _general_sprite_key("", "", DUEL_NO_GENERAL_KEY)
+
+
+def _duel_ctx_fallback(session: dict) -> dict:
+    """구세션 호환 상대 스냅샷 — 적장 등급·기본 1000점·현재 연승 0."""
+    s = session if isinstance(session, dict) else {}
+    en = s.get("enemy_stats") or {}
+    grade = str(en.get("grade") or "")
+    gkey = str(en.get("general") or DUEL_NO_GENERAL_KEY)
+    return {"opp_uid": str(s.get("opp_uid") or ""), "opp_name": str(s.get("opp_name") or "적"),
+            "opp_rating": DUEL_RATING_START, "opp_grade": grade if grade in DUEL_GRADE_RANKS else "무명",
+            "opp_general_key": gkey, "opp_general_name": gkey,
+            "opp_general_rating": DUEL_GENERAL_RATING_START, "opp_streak": 0}
+
+
+def _duel_feed_from_result(db: dict, player: dict, name: str, won: bool, m: dict, now: int) -> list:
+    """랭킹 PvP 1판 → 천하 속보 줄 생성(관직 승급 · 하극상 · 최강자 교체 · 3연승+) — '기록' 명령으로 표시."""
+    if not isinstance(db, dict):
+        return []
+    added = []
+
+    def push(ftype, text):
+        added.append(_arena_feed_push(db, ftype, text, now))
+
+    for pr in (m.get("promotions") or []):
+        if isinstance(pr, dict) and pr.get("title"):
+            push("promotion", f"👑 {name}, [{pr['title']}] 승급!")
+    if not won:
+        return added
+    if m.get("is_upset"):
+        ob = int(m.get("underdog_bonus") or 0)
+        og = str(m.get("opp_grade") or "무명")
+        og_name = str(m.get("opp_general") or DUEL_NO_GENERAL_KEY)
+        tail = f"하극상 +{ob}" if ob > 0 else "하극상!"
+        push("upset", f"⚡ {name}, [{og}] {og_name} 격파! {tail}")
+    prev_champ = m.get("prev_champ_uid")
+    new_champ = m.get("new_champ_uid")
+    if new_champ and new_champ != prev_champ and new_champ == _duel_db_uid(db, player):
+        gk = str(m.get("gkey") or DUEL_NO_GENERAL_KEY)
+        push("champion", f"🏆 새 [{gk}] 최강자 탄생 — {name}!")
+    sa = max(0, _safe_int(m.get("streak_after", 0), 0))
+    if sa >= 3:
+        push("streak", f"🔥 {name}, {sa}연승 질주!")
+    return added
 
 
 def _duel_apply_ranked_result(player: dict, opp_ctx: dict, won: bool, now: int,
                               forfeit: bool = False, draw: bool = False,
-                              notify: bool = False) -> dict:
-    """[v2.3.0] 랭킹 PvP 1판 정산 — 관직 Elo + 시즌 1회 승급 보상 + 장수별 기록.
-    연습 수련에서는 절대 호출하지 않는다. 반환: 카톡·웹 UI용 rating 요약."""
+                              notify: bool = False, db: dict | None = None) -> dict:
+    """[v2.3.0 → v2.4.0] 랭킹 PvP 1판 정산 — 관직 Elo + 시즌 1회 승급 보상 + 장수별 기록
+    + [v2.4.0] 최근 5전(duel_recent) · 상대전적(duel_h2h) · 천하 속보(feed)를 조용히 기록('기록' 명령 표시용).
+    Elo 가산은 기본·연승·하극상 세 가지뿐(간결). db 가 주어지면 duel_ranking_state["feed"] 에 속보를 남긴다. 연습 수련에서는 절대 호출하지 않는다."""
     _duel_season_reset_check(player, now)
     my_before = _duel_rating_of(player)
     my_peak_before = _duel_peak_of(player, my_before)
     my_grade = _duel_player_grade(player)
+    player_name = str(player.get("name") or "무명")
     opp_ctx = opp_ctx if isinstance(opp_ctx, dict) else {}
+    opp_uid = str(opp_ctx.get("opp_uid") or "")
+    opp_name = str(opp_ctx.get("opp_name") or "적")
     opp_rating = max(DUEL_RATING_FLOOR, _safe_int(opp_ctx.get("opp_rating", DUEL_RATING_START), DUEL_RATING_START))
     opp_grade = str(opp_ctx.get("opp_grade") or "무명")
+    opp_gkey = str(opp_ctx.get("opp_general_key") or DUEL_NO_GENERAL_KEY)
+    opp_general_name = str(opp_ctx.get("opp_general_name") or opp_gkey or DUEL_NO_GENERAL_KEY)
+    h2h_raw = player.get("duel_h2h") if isinstance(player.get("duel_h2h"), dict) else {}
     streak_before = max(0, _safe_int(player.get("duel_streak", 0), 0))
     info = calc_duel_rating_delta(my_before, opp_rating, my_grade, opp_grade, won, streak_before)
     base = int(info["base"])
@@ -1560,7 +1690,8 @@ def _duel_apply_ranked_result(player: dict, opp_ctx: dict, won: bool, now: int,
     underdog_bonus = int(info["underdog_bonus"]) if won else 0
     is_upset = bool(info["is_upset"]) if won else False
     if draw:
-        base = 0; streak_bonus = 0; underdog_bonus = 0; is_upset = False
+        base = 0; streak_bonus = 0; underdog_bonus = 0
+        is_upset = False
     if forfeit and not won:
         base = min(base, DUEL_FORFEIT_PENALTY_CAP)  # 포기 패배는 최소 -8점(더 아프게 계산된 경우 그대로)
     total = base + streak_bonus + underdog_bonus
@@ -1599,7 +1730,7 @@ def _duel_apply_ranked_result(player: dict, opp_ctx: dict, won: bool, now: int,
         player["duel_streak"] = 0
     # ── 장수별 최강자전 기록 (간소화 Elo K=32 · 하한 600) ──
     gkey = _duel_general_key(player)
-    opp_gkey = str(opp_ctx.get("opp_general_key") or DUEL_NO_GENERAL_KEY)
+    prev_champ_uid = _duel_general_champion_uid(db, gkey) if db is not None else None
     opp_gen_rating = max(DUEL_GENERAL_RATING_FLOOR,
                          _safe_int(opp_ctx.get("opp_general_rating", DUEL_GENERAL_RATING_START), DUEL_GENERAL_RATING_START))
     gs = player.get("general_duel_stats")
@@ -1625,6 +1756,42 @@ def _duel_apply_ranked_result(player: dict, opp_ctx: dict, won: bool, now: int,
         ent["streak"] = 0
     ent["rating"] = g_after
     gs[gkey] = ent
+    new_champ_uid = _duel_general_champion_uid(db, gkey) if (db is not None and not draw) else None
+    # ── [v2.4.0] 최근 5전 — 상대 이름·장수·승패·델타·태그·시각 (최신이 앞, 최대 5개) ──
+    opp_sprite = _duel_general_sprite(opp_general_name)
+    recent_prev = player.get("duel_recent") if isinstance(player.get("duel_recent"), list) else []
+    recent = [x for x in recent_prev if isinstance(x, dict)]
+    recent.insert(0, {
+        "opp_uid": opp_uid, "opp_name": opp_name[:40], "opp_general": opp_general_name[:40],
+        "opp_grade": opp_grade[:20], "opp_sprite": opp_sprite,
+        "won": bool(won), "draw": bool(draw), "delta": int(actual_delta),
+        "is_upset": bool(is_upset), "ts": int(now),
+    })
+    player["duel_recent"] = recent[:DUEL_RECENT_MAX]
+    # ── [v2.4.0] 상대전적 H2H (opp_uid → {w, l}) — 최대 20명, 최근 상대를 뒤로 재정렬 ──
+    h2h_map = {}
+    for _k, _v in (h2h_raw.items() if isinstance(h2h_raw, dict) else []):
+        if isinstance(_k, str) and isinstance(_v, dict):
+            h2h_map[_k] = {"w": max(0, _safe_int(_v.get("w", 0), 0)), "l": max(0, _safe_int(_v.get("l", 0), 0))}
+    if opp_uid and not draw:
+        _cur = h2h_map.pop(opp_uid, {"w": 0, "l": 0})
+        if won:
+            _cur["w"] = int(_cur["w"]) + 1
+        else:
+            _cur["l"] = int(_cur["l"]) + 1
+        h2h_map[opp_uid] = _cur
+        while len(h2h_map) > DUEL_H2H_MAX_RIVALS:
+            h2h_map.pop(next(iter(h2h_map)))
+    player["duel_h2h"] = h2h_map
+    # ── [v2.4.0] 천하 속보 — db 가 있을 때만(랭킹 PvP · 비밀 정보 0) ──
+    if db is not None and not draw:
+        _duel_feed_from_result(db, player, player_name, won, {
+            "opp_general": opp_general_name, "opp_grade": opp_grade,
+            "underdog_bonus": underdog_bonus, "is_upset": is_upset,
+            "promotions": promotions, "gkey": gkey,
+            "prev_champ_uid": prev_champ_uid, "new_champ_uid": new_champ_uid,
+            "streak_after": int(player.get("duel_streak", 0) or 0), "forfeit": bool(forfeit),
+        }, now)
     notice_lines = [f"🎖 관직 승급! {pr['icon']} {pr['title']} — {pr['reward_text']} 하사!" for pr in promotions]
     if notify and notice_lines:
         dn = player.get("duel_reward_notices")
@@ -1648,6 +1815,7 @@ def _duel_apply_ranked_result(player: dict, opp_ctx: dict, won: bool, now: int,
         },
         "general_key": gkey, "opp_general_key": opp_gkey,
     }
+
 
 
 def _duel_general_champions(db: dict) -> list:
@@ -2113,6 +2281,9 @@ def new_player(name: str, now: int) -> dict:
         "duel_claimed_ranks": [],
         "duel_upsets": 0,
         "general_duel_stats": {},
+        # [v2.4.0] 최근 5전 · 상대전적(숙적) — 랭킹 PvP 전용
+        "duel_recent": [],
+        "duel_h2h": {},
     }
 
 
@@ -2318,6 +2489,8 @@ def normalize_player(p: dict, now: int) -> dict:
         p["duel_claimed_ranks"] = []
         p["duel_upsets"] = 0
         p["general_duel_stats"] = {}
+        p["duel_recent"] = []
+        p["duel_h2h"] = {}
     p["duel_season_score"] = max(0, _safe_int(p.get("duel_season_score", 0), 0))
     p["duel_season_plays"] = max(0, _safe_int(p.get("duel_season_plays", 0), 0))
     # ── [v2.3.0] 장수 관직 Elo 순위제 필드 — 누적·비파괴 마이그레이션 ──
@@ -2355,6 +2528,43 @@ def normalize_player(p: dict, now: int) -> dict:
                 "upsets": max(0, _safe_int(_gv.get("upsets", 0), 0)),
             }
     p["general_duel_stats"] = _gds_clean
+    # ── [v2.4.0] 최근 5전(duel_recent) · 상대전적(duel_h2h) — 비파괴 정규화 (기존 값 보존 · 상한 적용) ──
+    _rec_raw = p.get("duel_recent")
+    _rec_clean = []
+    if isinstance(_rec_raw, list):
+        for _it in _rec_raw:
+            if not isinstance(_it, dict):
+                continue
+            _rec_clean.append({
+                "opp_uid": str(_it.get("opp_uid") or ""),
+                "opp_name": str(_it.get("opp_name") or "적")[:40],
+                "opp_general": str(_it.get("opp_general") or DUEL_NO_GENERAL_KEY)[:40],
+                "opp_grade": str(_it.get("opp_grade") or "무명")[:20],
+                "opp_sprite": str(_it.get("opp_sprite") or "wanderer")[:30],
+                "won": bool(_it.get("won")),
+                "draw": bool(_it.get("draw")),
+                "delta": _safe_int(_it.get("delta", 0), 0),
+                "is_upset": bool(_it.get("is_upset")),
+                "is_bounty": bool(_it.get("is_bounty")),
+                "is_revenge": bool(_it.get("is_revenge")),
+                "bounty_bonus": max(0, _safe_int(_it.get("bounty_bonus", 0), 0)),
+                "revenge_bonus": max(0, _safe_int(_it.get("revenge_bonus", 0), 0)),
+                "ts": max(0, _safe_int(_it.get("ts", 0), 0)),
+            })
+            if len(_rec_clean) >= DUEL_RECENT_MAX:
+                break
+    p["duel_recent"] = _rec_clean
+    _h2h_raw = p.get("duel_h2h")
+    _h2h_clean = {}
+    if isinstance(_h2h_raw, dict):
+        for _ok, _ov in _h2h_raw.items():
+            if not isinstance(_ok, str) or not isinstance(_ov, dict):
+                continue
+            _h2h_clean[_ok] = {"w": max(0, _safe_int(_ov.get("w", 0), 0)),
+                               "l": max(0, _safe_int(_ov.get("l", 0), 0))}
+    if len(_h2h_clean) > DUEL_H2H_MAX_RIVALS:
+        _h2h_clean = dict(list(_h2h_clean.items())[-DUEL_H2H_MAX_RIVALS:])
+    p["duel_h2h"] = _h2h_clean
     # duel_season_score 는 관직 레이팅 미러(미배치 = 0). v2.3.0 이전 플랫 점수는 새 레이팅으로 흡수된다.
     p["duel_season_score"] = p["duel_rating"] if p["duel_season_plays"] > 0 else 0
     if not isinstance(p.get("duel_reward_notices"), list):
@@ -2401,6 +2611,8 @@ def _duel_ranking_state(db: dict, now: int) -> dict:
         st["last_settled_season"] = cur_key
     if not isinstance(st.get("last_results"), list):
         st["last_results"] = []
+    if not isinstance(st.get("feed"), list):  # [v2.4.0] 실시간 천하 속보 — duel_ranking_state 안에 보관(새 최상위 키 없음)
+        st["feed"] = []
     return st
 
 
@@ -2453,6 +2665,8 @@ def _apply_one_time_arena_reset(db: dict) -> bool:
         "duel_claimed_ranks": [],
         "duel_upsets": 0,
         "general_duel_stats": {},
+        "duel_recent": [],
+        "duel_h2h": {},
     }
     for uid, p in db.items():
         if uid in NON_PLAYER_DB_KEYS or not isinstance(p, dict):
@@ -2471,6 +2685,7 @@ def _apply_one_time_arena_reset(db: dict) -> bool:
     new_st = dict(st)
     new_st["last_settled_season"] = last_settled  # 소급 시즌 결산 보상 방지 위해 보존
     new_st["last_results"] = []
+    new_st["feed"] = []
     new_st["reset_version"] = ARENA_RESET_VERSION
     db[DUEL_RANKING_STATE_KEY] = new_st
     db[PVP_ROOMS_KEY] = {}
@@ -2590,6 +2805,8 @@ def _settle_duel_season(db: dict, now: int) -> bool:
         p["duel_claimed_ranks"] = []
         p["duel_upsets"] = 0
         p["general_duel_stats"] = {}
+        p["duel_recent"] = []
+        p["duel_h2h"] = {}
     return True
 
 
@@ -3269,7 +3486,7 @@ def link_btn(label: str, url: str) -> dict:
 
 
 def default_quick_replies() -> list:
-    """기본 퀵리플라이 10개 (v1.2.0 — 핵심 9종 + /지도 바로가기)."""
+    """[v2.4.0] 기본 퀵리플라이 10개 — 간소화된 핵심만(내정보 · 기록 · 성장 · 천하비무 · /지도)."""
     return [
         qr("내정보"),
         qr("검강화"),
@@ -3278,8 +3495,8 @@ def default_quick_replies() -> list:
         qr("군량"),
         qr("대장간"),
         qr("출석"),
-        qr("의뢰"),
-        qr("토벌"),
+        qr("천하비무"),
+        qr("기록"),
         qr("/지도"),
     ]
 
@@ -3558,21 +3775,38 @@ SPRITE_FOOT_AX = {"lubu": 0.4376, "guanyu": 0.4746, "zhangfei": 0.3913, "zhaoyun
                   "huanggai": 0.4668, "zhoutai": 0.4586, "zhangbao": 0.498, "huaxiong": 0.4572,
                   "sunce": 0.4622}
 # [v1.8.3] 공격 포즈 발 기준점(하단 12% 무게중심) · idle 대비 체구 보정 배율(포즈 스왑 시 머리·몸 크기 유지)
-SPRITE_ATK_FOOT_AX = {"lubu": 0.4169, "guanyu": 0.3763, "zhangfei": 0.3861, "zhaoyun": 0.4533, "caocao": 0.4714,
-                      "sunquan": 0.4241, "zhouyu": 0.4354, "wei_elite": 0.4244, "shu_elite": 0.4111,
-                      "wu_elite": 0.4154, "wanderer": 0.5002,
-                      "machao": 0.5271, "huangzhong": 0.4813, "weiyan": 0.3871, "zhangliao": 0.4119,
-                      "xiahoudun": 0.4112, "xuchu": 0.4125, "dianwei": 0.3746, "xunyu": 0.3993,
-                      "caoren": 0.4558, "xuhuang": 0.4715, "zhanghe": 0.4389, "ganning": 0.4153,
-                      "taishi": 0.4483, "huanggai": 0.4394, "zhoutai": 0.4067, "zhangbao": 0.4334,
-                      "huaxiong": 0.5133, "sunce": 0.4727}
-SPRITE_ATK_SCALE = {"lubu": 0.92, "guanyu": 0.84, "zhangfei": 0.89, "zhaoyun": 0.92, "caocao": 0.85,
-                    "sunquan": 0.89, "zhouyu": 0.87, "wei_elite": 0.90, "shu_elite": 0.90,
-                    "wu_elite": 0.94, "wanderer": 0.89,
-                    "machao": 0.90, "huangzhong": 0.99, "weiyan": 0.92, "zhangliao": 0.90, "xiahoudun": 0.91,
-                    "xuchu": 0.90, "dianwei": 0.85, "xunyu": 0.85, "caoren": 0.90, "xuhuang": 0.87,
-                    "zhanghe": 0.90, "ganning": 0.88, "taishi": 0.94, "huanggai": 0.90, "zhoutai": 0.88,
-                    "zhangbao": 0.93, "huaxiong": 0.92, "sunce": 0.88}
+# [v2.4.0] PIL 알파 경계(하단 12% 불투명 무게중심)에서 다시 계산한 공격 포즈 발 기준점
+SPRITE_ATK_FOOT_AX = {"lubu": 0.4196, "guanyu": 0.3743, "zhangfei": 0.3881, "zhaoyun": 0.4542, "caocao": 0.4711,
+                      "sunquan": 0.4253, "zhouyu": 0.4378, "wei_elite": 0.4246, "shu_elite": 0.4106,
+                      "wu_elite": 0.4180, "wanderer": 0.5002,
+                      "machao": 0.5263, "huangzhong": 0.4809, "weiyan": 0.3862, "zhangliao": 0.4117,
+                      "xiahoudun": 0.4111, "xuchu": 0.4121, "dianwei": 0.3791, "xunyu": 0.4023,
+                      "caoren": 0.4553, "xuhuang": 0.4718, "zhanghe": 0.4394, "ganning": 0.4148,
+                      "taishi": 0.4484, "huanggai": 0.4388, "zhoutai": 0.4058, "zhangbao": 0.4338,
+                      "huaxiong": 0.5134, "sunce": 0.4735}
+# [v2.4.0] 공격 포즈 체구 보정 — idle/atk 불투명 세로 경계 높이 비(idleH/atkH)에서 계산.
+#  v2.3.0 이하는 0.84~0.99 로 휘두를 때 체구가 6~19% 작아졌다(위연·장료·하후돈·허저 등). 이제 전원 ~1.000 으로 유지.
+SPRITE_ATK_SCALE = {"lubu": 1.0000, "guanyu": 1.0036, "zhangfei": 1.0000, "zhaoyun": 1.0018, "caocao": 1.0018,
+                    "sunquan": 1.0018, "zhouyu": 1.0018, "wei_elite": 1.0000, "shu_elite": 1.0036,
+                    "wu_elite": 1.0000, "wanderer": 1.0000,
+                    "machao": 1.0000, "huangzhong": 1.0000, "weiyan": 1.0036, "zhangliao": 1.0000,
+                    "xiahoudun": 1.0000, "xuchu": 1.0036, "dianwei": 1.0000, "xunyu": 1.0000,
+                    "caoren": 1.0000, "xuhuang": 1.0000, "zhanghe": 1.0000, "ganning": 1.0000,
+                    "taishi": 1.0000, "huanggai": 1.0036, "zhoutai": 1.0018, "zhangbao": 1.0000,
+                    "huaxiong": 1.0000, "sunce": 1.0000}
+# [v2.4.0] 초상화 얼굴 포커스 맵 — PIL 알파 경계 + 원화 눈검수로 확정한 스프라이트별 얼굴 중심 (x, y) 정규화 좌표.
+#  HUD 캔버스 썸네일 · 랭킹 · 최강자 카드 · /지도 점령군 초상화가 모두 이 얼굴 중심을 쓴다(무기 날 끝이 아니라 얼굴!).
+SPRITE_PORTRAIT_POS = {
+    "lubu": (0.530, 0.250), "guanyu": (0.500, 0.240), "zhangfei": (0.490, 0.190), "zhaoyun": (0.490, 0.170),
+    "caocao": (0.520, 0.160), "sunquan": (0.530, 0.200), "zhouyu": (0.505, 0.170), "wei_elite": (0.563, 0.166),
+    "shu_elite": (0.490, 0.135), "wu_elite": (0.590, 0.215), "wanderer": (0.575, 0.145),
+    "machao": (0.530, 0.190), "huangzhong": (0.460, 0.220), "weiyan": (0.500, 0.170), "zhangliao": (0.500, 0.180),
+    "xiahoudun": (0.462, 0.165), "xuchu": (0.452, 0.142), "dianwei": (0.520, 0.150), "xunyu": (0.550, 0.180),
+    "caoren": (0.450, 0.140), "xuhuang": (0.520, 0.130), "zhanghe": (0.550, 0.190), "ganning": (0.550, 0.140),
+    "taishi": (0.460, 0.160), "huanggai": (0.450, 0.150), "zhoutai": (0.495, 0.108), "zhangbao": (0.590, 0.108),
+    "huaxiong": (0.495, 0.188), "sunce": (0.500, 0.160),
+}
+SPRITE_PORTRAIT_ZOOM = 600  # 초상화 컨테이너 대비 원화 높이(%) — 전 스프라이트 높이 560px 동일 기준
 # [v2.2.0] 명장 22인 전원 고유 스프라이트 매핑 (중복 0)
 SPRITE_GENERAL_KEYS = {"여포": "lubu", "관우": "guanyu", "장비": "zhangfei", "조운": "zhaoyun",
                        "마초": "machao", "조조": "caocao", "장료": "zhangliao", "주유": "zhouyu",
@@ -4356,6 +4590,7 @@ MAP_PAGE_TEMPLATE = """<!DOCTYPE html>
   .owner-w { color:var(--wei); font-weight:900; } .owner-s { color:var(--shu); font-weight:900; } .owner-o { color:var(--wu); font-weight:900; }
   footer { margin-top:20px; padding-top:10px; font-size:12px; color:var(--ink-soft); text-align:center; line-height:1.7;
            border-top:1.5px solid rgba(94,70,48,.45); }
+  .name, .meta, .faction .fnum { word-break:keep-all; }
 </style>
 </head>
 <body>
@@ -4388,7 +4623,6 @@ MAP_PAGE_TEMPLATE = """<!DOCTYPE html>
       <div class="body">
         <div class="name">{{ c.name }} <small>{{ c.rank }}</small></div>
         <div class="meta">점령군: {% if c.occupied %}<b class="{{ c.owner_cls }}">{{ c.owner }}</b>{% else %}<span class="empty">무주지 (미점령)</span>{% endif %}</div>
-        <div class="meta">영지 보급 기여: <b>{{ c.supply }}</b></div>
       </div>
     </div>
     {% endfor %}
@@ -4396,7 +4630,7 @@ MAP_PAGE_TEMPLATE = """<!DOCTYPE html>
 
   <footer>
     삼국의 서막 · 갱신 시각 {{ updated }} (KST)<br>
-    보급 기본 500만 골드 + 영지 보너스 · 영지 강화 1회 1,000만 골드 고정 (최대 +10강)<br>
+    영지 강화 1회 1,000만 골드 고정 (최대 +10강)<br>
     매주 월요일 00시(KST) 주간 점수·영지 점령 초기화 (첫 영지 초기화: 2027-01-04)
   </footer>
 </div>
@@ -5182,38 +5416,19 @@ def _route_workshop(player, compact: str, now):
 # 8. 명령어 처리 (모두 충복 '주군' 어조)
 # ──────────────────────────────────────────────────────────────────────────────
 def build_tutorial_bubbles() -> list:
-    """[v1.3.0→v1.8.0] 입문 튜토리얼 본문 2개(각 950자 이내) — tutorial.jpg basicCard 와 함께 outputs 3개.
-    [1/2] 기본 성장 · 일일 수급 · 파방·명장·천하비무 / [2/2] 0원 서브경제(군량·현철)·거래소·공방·천하비무·적벽 화계·천하비무 랭킹."""
-    part_a = (
-        "주군, 이 안내만 읽으면 바로 출진하실 수 있습니다.\n\n"
-        "📌 [1/2] 기본 성장 · 일일 수급 · 파방\n"
-        "⚔️ 보급 — 기본 500만 골드+영지 공물(일 3회) · 검강화 +20강(실패: 유지/파괴, 2티어 유지)\n"
-        "· 검판매 20강 2억 G · 진급(2티어) · 확률표\n"
-        "🛡️ 파방: 수동 (파방강화) — 최초 파괴 방어 1회+토벌·파방제작 파괴방지권\n"
-        "· '파방강화'는 파괴 판정 때만 1회 소모 · 자동: '파방 켬'·'파방 18'·'방지권 10/15/19'·'파방 끔'\n"
-        "📅 출석(1,000만~3,000만, 7일+5,000만) · 의뢰 [의뢰소]→의뢰 1~5(일 3회, 900만~4,500만)\n"
-        "· 토벌 초급·중급·상급(일 1회, 골드+파괴방지권)\n"
-        "🏰 모병·병력(창병·방패병·궁수 삼각상성)·영지점령·영지강화(산 < 일반영지 < 궁)·약탈(일 3회)\n"
-        "· 전쟁 2일에 3회 — 전투력은 전쟁 승패에 일절 반영되지 않으며 항상 일정 · /지도\n"
-        "👑 명장: 2티어 +20강 달성 → 장군 소환권 +1장+1티어 +0강 환생 · 장착 시 병력 +N명 체감!\n"
-        "⚔️ 천하비무(하루 10회) · 🔥 적벽 화계(파괴방지권) · /전장(웹 이펙트 전장)\n"
+    """[v2.4.0] 간소화 튜토리얼 — 말풍선 1개(10줄 이내 · 450자 이내). 세 기둥만 짧게."""
+    text = (
+        "주군, 이것만 아시면 바로 출진하실 수 있습니다.\n"
+        "⚔️ 성장: '출석'·'둔전'·'채굴'·'대장간'으로 자금·군량·현철을 모아 '검강화'→+20강, '진급'→2티어, '검판매'로 골드.\n"
+        "🏰 세력: '모병'·'영지점령'·'영지강화'·'약탈'·'전쟁', 병종 삼각상성은 '병력'.\n"
+        "🛡️ 안전: '파방강화'로 파괴 1회 방어, '파방제작'·'천하비무'로 파괴방지권.\n"
+        "👑 명장: '장군'·'장군 소환'·'장군 훈련'·'환생' — 군량은 '군량 병력'·'장군 훈련'.\n"
+        "⚔️ 천하비무: '천하비무' 유저 대결(하루 10회) · '천하비무 랭킹' 관직 승급.\n"
+        "🌐 웹: /지도 · /거래소 · /전장 ('군령 <비밀번호>'로 입장)\n"
+        "📜 확인: '내정보' · '기록' — 자세한 것은 '도움말'."
     )
-    part_b = (
-        "📌 [2/2] 0원 서브경제(군량·현철) · 거래소·공방·천하비무\n"
-        "🌾 둔전→군량(일 3회·0원): 30~60석+영지 보너스(곡창 형주·익주·강하 +15, 상한 100석), 15% 풍년 ×1.5\n"
-        "· 군량: 군량 병력(20석)·군량 의뢰(60석)·군량 토벌(100석)·군량 환전(40석→1,000만 G)\n"
-        "⚒️ 채굴→대장간(일 3회·0원): 현철 2~5개, 25% 용린석\n"
-        "· 철강화(현철 5→0원 강화)·철파방강화·파방제작(현철 8+용린석 2→파괴방지권)·숫돌(현철 4→+3.0%p, 파괴율 불변)\n"
-        "🏰 병력: 창병·방패병·궁수 분배('창병 10')·삼각상성(창>방>궁>창 ±10%p)\n"
-        "🔨 명장 공방('공방'): '제작 1'~'제작 8' 턴제 제작·납품, 하루 5,000만 G 한도, Lv.6 명장\n"
-        "🏪 거래소: '군령 <비밀번호>'→'거래소'→/거래소 (양방향 5종·0~10% 할인)\n"
-        "👑 장군 22인(천하무쌍·일품 명장·절세 맹장·선봉 무장): '장군 소환'·'장군 훈련'·'환생'\n"
-        "⚔️ 천하비무: '천하비무 초급/중급/상급/여포/<유저>' → 강격·방비·속격·필살기 수읽기(하루 10회)\n"
-        "🔥 적벽 화계: '화계'(하루 3회+군량 40석 추가 2회) → 1턴 포석(연환계·위장퇴각·기우제)→2턴(화공·수공·매복) → 승리 시 파괴방지권 +1장\n"
-        "🏆 '천하비무 랭킹': 3주 시즌 랭킹(1위 파방 25장+15억 G+군량 600석)\n"
-        "🚀 첫 접속 추천 3수: 1) 출석 → 2) 모병 → 3) 의뢰 1~5 ('내정보'·'랭킹'·'미션'·'보급로'·'영지목록')\n"
-    )
-    return [part_a, part_b]
+    return [text]
+
 
 def _weapon_name(player: dict) -> str:
     return player.get("weapon") or WEAPONS_T1[0]
@@ -5233,83 +5448,30 @@ def _cmd_tutorial(player, now):
 
 
 def _cmd_info(db, player, now):
+    """[v2.4.0] 내정보 — 오직 현재 정보만. 다음 강화 비용·판매가·확률·안내 문구 없음."""
     weapon = _weapon_name(player)
-    lv = player["enhance_level"]
-    tier = int(player.get("tier", 1))
-    if lv < MAX_ENHANCE_LEVEL:
-        ws_active = float(player.get("whetstone_bonus", 0.0) or 0.0) > 0
-        s, k, d, ws_applied = whetstone_rates(lv, ws_active)
-        ws_txt = f" (🪨 숫돌 +{WHETSTONE_BONUS:.1f}%p 적용)" if ws_applied else ""
-        nxt = f"+{lv + 1}강 도전: 성공 {s:g}% / 유지 {k:g}% / 파괴 {d:g}% · 비용 {fmt_gold_full(enhance_cost(lv))}{ws_txt}"
-    else:
-        nxt = "최고 경지 +20강 달성 — '검판매'(2억 골드) 또는 '진급'(2티어 승병기)을 명하십시오."
-    ters = player["territories"]
-    if ters:
-        ter_txt = ", ".join(f"{n}(+{int(l)}강)" for n, l in ters.items())
-    else:
-        ter_txt = "없음"
-    sup_left = DAILY_SUPPLY_LIMIT - player["supply_count"] if player.get("supply_date") == kst_date_str(now) else DAILY_SUPPLY_LIMIT
-    pil_left = DAILY_PILLAGE_LIMIT - player["pillage_count"] if player.get("pillage_date") == kst_date_str(now) else DAILY_PILLAGE_LIMIT
-    war_left, _ = war_remaining(player, now)
-    today = today_kst(now)
-    comm_limit = commission_daily_limit(player, now)
-    raid_limit = raid_daily_limit(player, now)
-    patrol_left = (
-        comm_limit - int(player.get("patrol_count", 0) or 0)
-        if player.get("patrol_date") == today else comm_limit
-    )
-    patrol_left = max(0, patrol_left)
-    raid_done = player.get("raid_date") == today and int(player.get("raid_count", 0) or 0) >= raid_limit
-    food_now = int(player.get("food", 0) or 0)
-    iron_now = int(player.get("iron", 0) or 0)
-    stone_now = int(player.get("dragon_stone", 0) or 0)
-    food_line = f"🌾 군량 {food_now:,}석 · 현철 {iron_now:,}개 · 용린석 {stone_now:,}개"
-    if float(player.get("whetstone_bonus", 0.0) or 0.0) > 0:
-        food_line += f" · 숫돌 +{WHETSTONE_BONUS:.1f}%p"
-
-    _ag = active_general_name(player)
-    _wsk = player_weapon_skill(player)
-    if _ag:
-        GENERAL_INFO = (
-            f"🎖️ 대표 장군: {_general_label(player, _ag)} — 전투력 +{general_power_bonus(player):,} (병력 +{general_troop_equiv(player)}명 체감!)"
-            f" · 스킬 {GENERALS[_ag]['skill']}"
-        )
-    else:
-        GENERAL_INFO = f"🎖️ 대표 장군: 없음 (무명 도객) · 장군 소환권 {int(player.get('general_tickets', 0) or 0)}장 — '장군'으로 명장을 부르십시오"
-    WEAPON_SKILL_LINE = f"🗡️ 무기 스킬: {_wsk['skill_name']} {_wsk.get('scale_label', '')} — {_wsk['desc']}" + (" ⭐전속병기 공명" if _wsk.get("resonance") else "")
-    _season_key = kst_duel_season_info(now)[0]
-    _my_plays_info = max(0, _safe_int(player.get("duel_season_plays", 0), 0))
-    _my_tier_info = duel_tier_public(_duel_rating_of(player), _my_plays_info > 0,
-                                     player.get("duel_claimed_ranks") if isinstance(player.get("duel_claimed_ranks"), list) else [])
-    _my_rank_info = (f"{_my_tier_info['icon']} {_my_tier_info['title']} {_duel_rating_of(player):,}점"
-                     if _my_plays_info > 0 else "미배치 — 첫 유저 대결 1,000점")
-    ARENA_LINE = (
-        f"⚔️ 천하비무 {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 🔥 적벽 화계 {fire_remaining_total(player, now)}회 남음"
-        f" · 🏆 천하비무 시즌 {_season_key} 관직 {_my_rank_info} — '천하비무'·'화계'·'/전장'"
-    )
+    lv = int(player.get("enhance_level", 0) or 0)
+    tier = int(player.get("tier", 1) or 1)
+    plays = max(0, _safe_int(player.get("duel_season_plays", 0), 0))
+    claimed = player.get("duel_claimed_ranks") if isinstance(player.get("duel_claimed_ranks"), list) else []
+    my_tier = duel_tier_public(_duel_rating_of(player), plays > 0, claimed)
+    rank_line = (f"🏆 관직: {my_tier['icon']} {my_tier['title']} · {_duel_rating_of(player):,}점"
+                 if plays > 0 else "🏆 관직: 미배치")
     lines = [
-        f"⚔️ [{player['name']}] — 세력 {player['faction']}",
-        f"💰 보유 자금: {fmt_gold_full(player['gold'])}",
-        f"🗡️ 주력 무기: {weapon} +{lv}강 ({tier}티어)",
-        f"   · 판매가: {fmt_gold_full(sell_price(tier, lv)) if lv > 0 else '판매 불가(+1강 이상)'}",
-        f"   · {nxt}",
-        f"💪 전투력: {calc_power(player):,} (일정 유지 · 전쟁 승패에는 미반영)",
-        f"🛡️ 보유 병력: {player['troops']:,}명",
-        f"   · {troop_breakdown_text(player)}",
-        f"🏰 보유 영지 {len(ters)}곳: {ter_txt}",
-        f"   · 다음 영지 강화 비용: {fmt_gold_full(TERRITORY_UPGRADE_COST)} (최대 +{TERRITORY_MAX_LEVEL}강)",
-        f"📅 오늘 보급: {max(0, sup_left)}/{DAILY_SUPPLY_LIMIT}회 남음 · 오늘 약탈: {max(0, pil_left)}/{DAILY_PILLAGE_LIMIT}회 남음",
-        f"🎁 출석: {'완료' if player.get('attendance_last_date') == today else '가능'} · 의뢰: {patrol_left}/{comm_limit}회 남음 · 토벌: {'완료' if raid_done else '가능'} (하루 {raid_limit}회)",
-        f"🛡️ {protection_summary(player)}",
-        food_line,
-        f"⚔️ 전쟁: {war_left}/{WAR_MAX_PER_WINDOW}회 남음 (2일에 3회 · 48시간 창)",
-        f"🏳️ 주간 3국 기여: {int(player.get('week_score', 0))}점",
-        GENERAL_INFO, WEAPON_SKILL_LINE, ARENA_LINE,
+        f"👤 {player.get('name', '무명')} · {player.get('faction', '')}",
+        f"🗡️ {weapon} ({tier}티어 +{lv}강)",
     ]
-    text = "\n".join(lines)
-    if len(text) > 1000:
-        return kakao_text([text[:1000], text[1000:2000]], default_quick_replies())
-    return kakao_text(text, default_quick_replies())
+    _ag = active_general_name(player)
+    if _ag and _ag in GENERALS:
+        lines.append(f"👑 대표 장군: {_general_label(player, _ag)}")
+    lines += [
+        rank_line,
+        "",
+        f"💰 골드 {fmt_gold_full(_safe_int(player.get('gold', 0), 0))} · 🌾 군량 {_safe_int(player.get('food', 0), 0):,}석 · ⛏️ 현철 {_safe_int(player.get('iron', 0), 0):,}개",
+        f"💎 용린석 {_safe_int(player.get('dragon_stone', 0), 0):,}개 · 🛡️ 파괴방지권 {_safe_int(player.get('protect_tickets', 0), 0)}장 · 🎫 소환권 {_safe_int(player.get('general_tickets', 0), 0)}장",
+        f"⚔️ 병력 {_safe_int(player.get('troops', 0), 0):,}명 · 🏰 영지 {len(player.get('territories') or {})}곳 · 🏳️ 주간 점수 {_safe_int(player.get('week_score', 0), 0)}점",
+    ]
+    return kakao_text("\n".join(lines), default_quick_replies())
 
 
 def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: bool = False):
@@ -5351,8 +5513,8 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
         # [v1.1.1] 수단 확인이 먼저! 없으면 골드도 차감하지 않고 주사위도 굴리지 않는다.
         if not can_manual_protect(player):
             return kakao_text(
-                "사용 가능한 최초 파괴 방어 또는 파괴방지권이 없습니다. 토벌로 파괴방지권을 얻거나 일반 검강화를 이용해 주세요.",
-                [qr("토벌"), qr("검강화"), qr("내정보"), qr("방지권")],
+                "사용 가능한 최초 파괴 방어 또는 파괴방지권이 없습니다. '대장간'의 파방제작으로 파괴방지권을 만들거나 일반 검강화를 이용해 주세요.",
+                [qr("검강화"), qr("대장간"), qr("내정보"), qr("방지권")],
             )
         if lv < 10:
             # +0~+9강은 파괴 확률 0% — 방어 수단을 쓰지 않고 일반 강화한다.
@@ -5372,7 +5534,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
     elif player["gold"] < cost:
         return kakao_text(
             f"💸 자금이 부족합니다.\n• 필요 비용: {fmt_gold_full(cost)}\n• 보유 자금: {fmt_gold_full(player['gold'])}\n"
-            f"'보급'·'약탈'·'의뢰'로 군자금을 모으십시오.\n🛡️ {protection_summary(player)}",
+            f"'출석'·'약탈'로 군자금을 모으십시오.\n🛡️ {protection_summary(player)}",
             enhance_quick_replies(player),
         )
 
@@ -5415,7 +5577,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
         if use_protection else ""
     )
     if use_protection and can_manual_protect(player):
-        retry_btn = btn("철파방강화", "철파방강화") if free_with_iron else btn("파방강화", "파방강화")
+        retry_btn = btn("파방강화", "파방강화")
     else:
         retry_btn = again_btn
 
@@ -5512,7 +5674,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
                 f"{whet_txt}"
                 f"· {cost_txt} — '파괴' 판정!\n"
                 f"{lead} 생애 첫 파괴를 막고 +{lv}강을 지켜냈습니다! "
-                f"(이후 파괴는 토벌에서 얻은 파괴방지권으로 방어할 수 있습니다.)\n"
+                f"(이후 파괴는 '파방제작'으로 만든 파괴방지권으로 방어할 수 있습니다.)\n"
                 f"🛡️ {protection_summary(player)}"
             )
             desc = (
@@ -5525,7 +5687,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
                 description=desc,
                 image_url=get_sword_image_url(tier, weapon, lv),
                 intro_text=intro,
-                buttons=[retry_btn, btn("토벌", "토벌")],
+                buttons=[retry_btn, btn("대장간", "대장간")],
                 quick_replies=enhance_quick_replies(player),
             )
         tickets = int(player.get("protect_tickets", 0) or 0)
@@ -5551,7 +5713,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
                 description=desc,
                 image_url=get_sword_image_url(tier, weapon, lv),
                 intro_text=intro,
-                buttons=[retry_btn, btn("토벌", "토벌")],
+                buttons=[retry_btn, btn("대장간", "대장간")],
                 quick_replies=enhance_quick_replies(player),
             )
 
@@ -5579,7 +5741,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
         description=desc,
         image_url=get_sword_image_url(tier, weapon, 0),
         intro_text=intro,
-        buttons=[btn("다시 시작", again_cmd), btn("보급 받기", "보급")],
+        buttons=[btn("다시 시작", again_cmd), btn("약탈", "약탈")],
         quick_replies=enhance_quick_replies(player),
     )
 
@@ -5896,15 +6058,22 @@ def _cmd_capture(db, player, uid, now, target_name: str):
         return kakao_text(
             f"💸 [영지점령 {target_name}({rank})] — 자금이 부족합니다.\n"
             f"• 필요 비용: {fmt_gold_full(need_gold)}\n• 보유 자금: {fmt_gold_full(player['gold'])}",
-            [qr("보급"), qr("약탈"), qr("내정보")],
+            [qr("약탈"), qr("출석"), qr("내정보")],
         )
 
     player["gold"] -= need_gold
     player["territories"][target_name] = 1
+    # [v2.4.0] 보유자가 품 안(territory == "") 상태로 새 영지를 점령하면 그 영지에 자동 은닉 — 조용히, 소문 없이
+    _seal_cap = _seal_get(db)
+    if (isinstance(_seal_cap, dict) and _seal_cap.get("holder_uid") == uid
+            and not (_seal_cap.get("territory") or "")):
+        _seal_cap["territory"] = target_name
+        _seal_cap["location_version"] = _safe_int(_seal_cap.get("location_version", 1), 1) + 1
+        _seal_cap["discoveries"] = {}  # 은닉처가 바뀌었으니 옛 흔적은 모두 무효
     intro = (
         f"🚩 {target_name}({rank}) 무주지 점령 성공!\n"
         f"· 투입 비용 {fmt_gold_full(need_gold)} 차감 · 출병 병력 {need_troops}명 이상 충족\n"
-        f"· 영지 강화 +1강 → 매일 보급 시 보너스 {fmt_gold(territory_supply_value(target_name, 1))}"
+        f"· 영지 강화 +1강 → 영지 수입 {fmt_gold(territory_supply_value(target_name, 1))}"
     )
     desc = (
         f"영지 수: {len(player['territories'])}곳 · 남은 자금: {fmt_gold(player['gold'])}\n"
@@ -5972,7 +6141,7 @@ def _cmd_upgrade(db, player, now, target_name: str):
         f"· 3국 미션 점수 +{MISSION_POINTS['territory_upgrade']}점"
     )
     desc = (
-        f"영지 보급 기여: {fmt_gold(territory_supply_value(target_name, new_lv))} / 1회 보급\n"
+        f"영지 수입: {fmt_gold(territory_supply_value(target_name, new_lv))}\n"
         f"남은 자금: {fmt_gold(player['gold'])}"
     )
     return kakao_card(
@@ -5985,40 +6154,13 @@ def _cmd_upgrade(db, player, now, target_name: str):
     )
 
 
-def _cmd_supply(db, player, now):
-    today = kst_date_str(now)
-    reply = scene_reply("war")
-    if player.get("supply_date") != today:
-        player["supply_date"] = today
-        player["supply_count"] = 0
-    if int(player.get("supply_count", 0)) >= DAILY_SUPPLY_LIMIT:
-        return reply(
-            f"⏳ 주군, 오늘의 보급 {DAILY_SUPPLY_LIMIT}회를 모두 마쳤습니다. 자정(KST)에 새 보급 마차가 출발합니다.\n"
-            f"• 보유 자금: {fmt_gold_full(player['gold'])}",
-            default_quick_replies(),
-        )
-    bonus = supply_bonus(player)
-    gained = SUPPLY_BASE_GOLD + bonus
-    player["gold"] += gained
-    player["supply_count"] = int(player.get("supply_count", 0)) + 1
-    left = DAILY_SUPPLY_LIMIT - player["supply_count"]
-    return reply(
-        f"📦 군량·군자금 보급 완료!\n"
-        f"• 획득 자금: +{fmt_gold_full(gained)}\n"
-        f"   └ 기본 {fmt_gold(SUPPLY_BASE_GOLD)} + 영지 보너스 {fmt_gold(bonus)}\n"
-        f"• 오늘 보급: {player['supply_count']}/{DAILY_SUPPLY_LIMIT}회 사용 (남은 {left}회 · KST 자정 초기화)\n"
-        f"• 현재 자금: {fmt_gold_full(player['gold'])}",
-        default_quick_replies(),
-    )
-
-
 def _cmd_routes(db, player, now):
     lines = [f"🛣️ [삼국지 보급로 — {len(SUPPLY_ROUTES)}개 노선]", ""]
     for r in SUPPLY_ROUTES:
         lines.append(f"{r['id']:>2}. {route_label(r)} — 노획 {fmt_gold(route_value(r))}")
     lines.append("")
     lines.append("'약탈' = 무작위 노선 · '약탈 3' = 3번 노선 · '약탈 형주' = 형주가 낀 노선 (하루 3회)")
-    return kakao_text("\n".join(lines), [qr("약탈"), qr("약탈 3"), qr("내정보"), qr("보급")])
+    return kakao_text("\n".join(lines), [qr("약탈"), qr("약탈 3"), qr("내정보"), qr("검강화")])
 
 
 def _resolve_pillage_route(arg: str):
@@ -6125,7 +6267,7 @@ def _cmd_war(db, player, uid, now, args: list):
         else:
             lines.append("아직 이 땅에 다른 주군이 없습니다. (다른 유저가 들어오면 '전쟁 [이름]'으로 출전하실 수 있습니다.)")
             lines.append("상대 없이 손을 풀고 싶으시면 '연습전'을 명하십시오 — 보상·페널티·출전 횟수 차감이 없는 가상 훈련입니다.")
-        return reply("\n".join(lines), [qr("전쟁"), qr("연습전"), qr("내정보"), qr("랭킹"), qr("보급")])
+        return reply("\n".join(lines), [qr("전쟁"), qr("연습전"), qr("내정보"), qr("랭킹")])
 
     # 상대 찾기
     target_name = args[0].strip()
@@ -6150,7 +6292,7 @@ def _cmd_war(db, player, uid, now, args: list):
         return reply(
             f"⏳ 주군, 전쟁 출전 기회(2일에 3회)를 모두 쓰셨습니다. 다음 기회까지 {label_wait} 남았습니다.\n"
             f"그 사이 '연습전'으로 손을 풀어 보십시오 (연습전은 횟수를 차감하지 않습니다).",
-            [qr("연습전"), qr("내정보"), qr("보급")],
+            [qr("연습전"), qr("내정보"), qr("랭킹")],
         )
 
     opp_ters = opp.get("territories") or {}
@@ -6293,7 +6435,7 @@ def _cmd_practice(db, player, now):
         f"• 내 병력: {mine:,}명 · 승률 {chance * 100:.1f}% → 연습전 {outcome}!\n"
         f"• 보상·페널티·영지 변동·출전 횟수 차감은 일절 없습니다.\n"
         f"'전쟁'으로 실제 주군에게 출전하시면 영지와 1억 골드가 오갑니다.",
-        [qr("전쟁"), qr("내정보"), qr("모병"), qr("보급")],
+        [qr("전쟁"), qr("내정보"), qr("모병")],
     )
 
 
@@ -6337,7 +6479,7 @@ def build_rates_bubbles() -> list:
         "※ +19→+20: 성공 5% / 유지 75% / 파괴 20%\n"
         "※ 판매가(1티어): 19강 4,500만 → 20강 2억 골드 (2티어 ×2.5)\n"
         "※ 영지 강화: 1회 1,000만 골드 고정 · 최대 +10강\n"
-        "※ 보급 기본 500만 · 하루 3회 / 약탈·의뢰 하루 3회 / 출석·토벌 하루 1회 / 전쟁 2일에 3회"
+        "※ 약탈 하루 3회 / 출석 하루 1회 / 천하비무 하루 10회 / 전쟁 2일에 3회"
     )
     b2 = "\n".join(rows_hi) + "\n\n" + foot
     return [b1, b2]
@@ -6394,7 +6536,7 @@ def _cmd_attendance(db, player, now):
             f"• 연속 출석: {streak}일차 · 누적 출석: {total_days}일\n"
             f"• 보유 자금: {fmt_gold_full(player['gold'])}\n"
             f"• 자정(KST)이 지나면 내일 출석({streak + 1}일차)을 다시 하실 수 있습니다.",
-            [qr("의뢰"), qr("토벌"), qr("방지권"), qr("내정보"), qr("보급")],
+            [qr("검강화"), qr("방지권"), qr("내정보"), qr("둔전")],
         )
     if player.get("attendance_last_date") == yesterday_kst(now):
         streak = int(player.get("attendance_streak", 0) or 0) + 1
@@ -6420,296 +6562,7 @@ def _cmd_attendance(db, player, now):
         f"• 내일({nxt_streak}일차) 보상: {nxt_txt}",
         f"• 하루 1회 · KST 자정 초기화 · {ATTENDANCE_MILESTONE_EVERY}일마다 +{fmt_gold(ATTENDANCE_MILESTONE_BONUS)} 보너스!",
     ]
-    return reply("\n".join(lines), [qr("의뢰"), qr("토벌"), qr("방지권"), qr("내정보"), qr("보급")])
-
-
-def _commission_day_state(player, now):
-    """(오늘 완료 횟수, 오늘 완료한 의뢰 id 목록) — 날짜가 다르면 0/[]로 간주 (읽기 전용)."""
-    if player.get("patrol_date") != today_kst(now):
-        return 0, []
-    used = int(player.get("patrol_count", 0) or 0)
-    done = []
-    for x in (player.get("commission_done_ids") or []):
-        try:
-            done.append(int(x))
-        except Exception:
-            pass
-    return used, done
-
-
-def _cmd_patrol(db, player, now, arg: str = ""):
-    """[의뢰소] 게시판 · 의뢰 수주 — 하루 총 3회 · 각 의뢰 하루 1회.
-    성공: 보상 + 영지 1곳당 +10%(최대 +100%) / 실패: 위로금(20%, 최소 200만) · 병력·무기·영지 피해 없음."""
-    reply = scene_reply("commission")
-    arg_raw = (arg or "").strip()
-    today = today_kst(now)
-    used, done_ids = _commission_day_state(player, now)
-    limit = commission_daily_limit(player, now)  # v1.2.0: 기본 3회 + '군량 의뢰' 추가분(최대 2회)
-    extra_comm = limit - DAILY_PATROL_LIMIT
-    left = max(0, limit - used)
-    troops = int(player.get("troops", 0) or 0)
-    ter_count = len(player.get("territories") or {})
-    pct = patrol_bonus_percent(ter_count)
-
-    if not arg_raw:
-        lines = [
-            "[의뢰소]",
-            f"오늘 의뢰 {used}/{limit}회 · 남은 {left}회 · 영지 보너스 +{pct}% · 보유 병력 {troops:,}명",
-        ]
-        for c in COMMISSIONS:
-            if c["id"] in done_ids:
-                state = "완료"
-            elif used >= limit:
-                state = "오늘 횟수 소진"
-            elif troops < c["troops"]:
-                state = f"병력 부족 ({troops}/{c['troops']}명)"
-            else:
-                state = "가능"
-            lines.extend([
-                "",
-                f"[{c['id']}]",
-                f"의뢰 : {c['name']}",
-                f"랭크 : {c['rank']}",
-                f"보상 : {fmt_gold(c['reward']).replace(' 골드', ' G')}",
-                f"기한 : {c['deadline']}",
-                f"출정인원 : {c['troops']}명",
-                f"조건 : {c['condition']}",
-                f"성공률 : {c['success_rate']:g}%",
-                f"상태 : {state}",
-            ])
-        lines.extend([
-            "",
-            f"명령: '의뢰 1' ~ '의뢰 5' (각 의뢰 하루 1회 · 하루 총 {limit}회 · 병력은 소모되지 않음)",
-        ])
-        if extra_comm < FOOD_COMMISSION_EXTRA_MAX and used >= limit:
-            lines.append(f"• '군량 의뢰'({FOOD_COMMISSION_COST}석)로 오늘 의뢰를 최대 {FOOD_COMMISSION_EXTRA_MAX}회 더 늘릴 수 있습니다.")
-        qrs = [qr(f"의뢰 {c['id']}") for c in COMMISSIONS]
-        if troops < max(c["troops"] for c in COMMISSIONS):
-            qrs.append(qr("모병"))
-        qrs.extend([qr("의뢰소"), qr("출석"), qr("토벌")])
-        return reply("\n".join(lines), qrs[:10])
-
-    # ── 의뢰 수주 (의뢰 1 ~ 의뢰 5) ──
-    a = arg_raw.replace(" ", "").replace("#", "")
-    if not (a.isdigit() and int(a) in COMMISSION_MAP):
-        return reply(
-            f"❌ '{arg_raw}'은(는) 없는 의뢰 번호입니다. [의뢰소]의 1~5번 중에서 골라 주십시오. (예: '의뢰 3')",
-            [qr(f"의뢰 {c['id']}") for c in COMMISSIONS] + [qr("의뢰소")],
-        )
-    cid = int(a)
-    c = COMMISSION_MAP[cid]
-
-    if cid in done_ids:
-        return reply(
-            f"⏳ 주군, [{cid}] {c['name']} 의뢰는 오늘 이미 완료하셨습니다. 다른 의뢰를 선택하시거나 자정(KST)에 다시 오십시오.\n"
-            f"• 오늘 의뢰: {used}/{limit}회 (남은 {max(0, limit - used)}회)",
-            [qr(f"의뢰 {x['id']}") for x in COMMISSIONS if x["id"] not in done_ids][:5] + [qr("의뢰소"), qr("모병")],
-        )
-    if used >= limit:
-        extra_note = ""
-        if extra_comm < FOOD_COMMISSION_EXTRA_MAX:
-            extra_note = f"\n• '군량 의뢰'({FOOD_COMMISSION_COST}석)로 오늘 의뢰를 1회 더 늘릴 수 있습니다. (최대 {FOOD_COMMISSION_EXTRA_MAX}회 추가)"
-        return reply(
-            f"⏳ 주군, 오늘의 의뢰 {limit}회를 모두 마치셨습니다. 자정(KST)에 새 의뢰가 걸립니다.{extra_note}\n"
-            f"• 보유 병력: {troops:,}명 · 보유 자금: {fmt_gold_full(player['gold'])}",
-            [qr("출석"), qr("토벌"), qr("방지권"), qr("내정보"), qr("보급")],
-        )
-    if troops < c["troops"]:
-        return reply(
-            f"🛡️ [{cid}] {c['name']} 의뢰 — 병력이 부족합니다.\n"
-            f"• 출정인원: {c['troops']}명 (현재 {troops:,}명)\n"
-            f"• '모병'은 10명당 500만 골드이며, 병력은 의뢰에 소모되지 않습니다.\n"
-            f"• '출석'으로 군자금을 모아 '모병'을 명하십시오.",
-            [qr("모병"), qr("출석"), qr("의뢰소"), qr("내정보")],
-        )
-
-    # 상태 반영: 날짜가 바뀌었으면 일일 상태를 먼저 초기화한 뒤 1회 소모
-    if player.get("patrol_date") != today:
-        player["patrol_date"] = today
-        player["patrol_count"] = 0
-        player["commission_done_ids"] = []
-        used, done_ids = 0, []
-    player["patrol_count"] = used + 1
-    player["commission_done_ids"] = done_ids + [cid]
-    remaining = max(0, limit - player["patrol_count"])
-    success = _rng() * 100.0 < c["success_rate"]
-    bonus = patrol_bonus_gold(c["reward"], ter_count)
-    if success:
-        gained = c["reward"] + bonus
-        player["gold"] += gained
-        if ter_count > 0:
-            bonus_txt = (
-                f"+{fmt_gold(bonus)} (영지 {ter_count}곳 → 최대 +{PATROL_TERRITORY_BONUS_CAP}% 적용)"
-                if ter_count > 10 else f"+{fmt_gold(bonus)} (영지 {ter_count}곳 × {PATROL_TERRITORY_BONUS_STEP}%)"
-            )
-        else:
-            bonus_txt = "없음"
-        lines = [
-            f"🏆 [의뢰 성공 — {cid}. {c['name']} ({c['rank']})]",
-            c["success_line"],
-            "",
-            f"• 기본 보상: +{fmt_gold(c['reward'])}",
-            f"• 영지 보너스: {bonus_txt}",
-            f"• 합계 획득: +{fmt_gold_full(gained)}",
-            f"• 오늘 의뢰: {player['patrol_count']}/{limit}회 (남은 {remaining}회 · KST 자정 초기화)",
-            f"• 보유 자금: {fmt_gold_full(player['gold'])}",
-        ]
-        return reply("\n".join(lines), [qr("의뢰소"), qr("출석"), qr("토벌"), qr("방지권"), qr("내정보")])
-
-    consolation = commission_consolation(c["reward"])
-    player["gold"] += consolation
-    lines = [
-        f"💨 [의뢰 실패 — {cid}. {c['name']} ({c['rank']})]",
-        c["fail_line"],
-        "",
-        "• 병력·무기·영지 피해 없음 (병력은 소모되지 않습니다)",
-        f"• 위로금: +{fmt_gold_full(consolation)} (기본 보상의 {COMMISSION_CONSOLATION_RATE}%)",
-        f"• 오늘 의뢰: {player['patrol_count']}/{limit}회 (남은 {remaining}회 · KST 자정 초기화)",
-        f"• 보유 자금: {fmt_gold_full(player['gold'])}",
-    ]
-    return reply("\n".join(lines), [qr("의뢰소"), qr("출석"), qr("토벌"), qr("방지권"), qr("내정보")])
-
-
-def _raid_done_text(player, now=None, scene: str = "raid_hard"):
-    tickets = int(player.get("protect_tickets", 0) or 0)
-    reply = scene_reply(scene)
-    shield_txt = "보유" if player.get("first_destroy_shield", True) else "사용 완료"
-    extra_note = ""
-    if now is not None:
-        extra_used = _extra_food_used_today(player, "food_extra_raid_date", "food_extra_raid_used", now)
-        if extra_used < FOOD_RAID_EXTRA_MAX:
-            extra_note = (
-                f"\n• '군량 토벌'({FOOD_RAID_COST}석)로 오늘 토벌을 1회 더 늘릴 수 있습니다. "
-                f"(하루 최대 {FOOD_RAID_EXTRA_MAX}회 추가)"
-            )
-    return reply(
-        "⏳ 주군, 오늘의 토벌은 이미 마치셨습니다. 내일 자정(KST)에 새 토벌군이 출정합니다.\n"
-        f"• 보유 파괴방지권: {tickets}장 · 최초 파괴 방어: {shield_txt}\n"
-        f"• 보유 자금: {fmt_gold_full(player['gold'])}{extra_note}",
-        [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")],
-    )
-
-
-def _cmd_raid_menu(db, player, now):
-    """토벌 메뉴 — 3개 보스의 내 승률·보상·보유 파괴방지권 안내."""
-    reply = scene_reply("raid_hard")
-    today = today_kst(now)
-    raid_limit = raid_daily_limit(player, now)  # v1.2.0: 기본 1회 + '군량 토벌' 추가분(최대 1회)
-    extra_raid = raid_limit - DAILY_RAID_LIMIT
-    if player.get("raid_date") == today and int(player.get("raid_count", 0) or 0) >= raid_limit:
-        return _raid_done_text(player, now, scene="raid_hard")
-    power = calc_power(player)
-    tickets = int(player.get("protect_tickets", 0) or 0)
-    pity = int(player.get("raid_pity", 0) or 0)
-    header_extra = f" (군량 토벌 +{extra_raid}회 포함)" if extra_raid else ""
-    lines = [
-        f"🏹 [일일 토벌 — 하루 {raid_limit}회{header_extra} · KST 자정 초기화]",
-        f"• 주군의 전투력: {power:,} · 보유 파괴방지권: {tickets}장"
-        + (f" · 초급 연속 무득: {pity}회 (다음 초급 승리 확정)" if pity else ""),
-        "",
-    ]
-    for tier in RAID_TIER_ORDER:
-        cfg = RAID_TIERS[tier]
-        ch = raid_win_chance(player, tier)
-        if tier == "초급":
-            reward = f"+{fmt_gold(cfg['win_gold'])} + 파괴방지권 1장 ({int(RAID_TICKET_DROP_RATE)}%, 연속 무득 시 다음 승리 확정)"
-        elif tier == "중급":
-            reward = f"+{fmt_gold(cfg['win_gold'])} + 파괴방지권 1장 확정"
-        else:
-            reward = f"+{fmt_gold(cfg['win_gold'])} + 파괴방지권 1장 확정 + {int(RAID_TOP_EXTRA_TICKET_RATE)}% 추가 1장(최대 2장)"
-        lines.append(f"◈ {tier} — {cfg['name']} (추천 {cfg['recommend']})")
-        lines.append(f"   승률 {ch:g}% · 승리: {reward}")
-        lines.append(f"   패배: 위로금 +{fmt_gold(cfg['lose_gold'])} (무기·영지 피해 없음)")
-    lines.append("")
-    lines.append(f"명령: '토벌 초급' · '토벌 중급' · '토벌 상급' — 하루 {raid_limit}회만 도전할 수 있습니다.")
-    lines.append(f"• 파괴방지권 더 얻기: '화계'(적벽 화계) 승리 +1장 · '천하비무 여포' 첫 승리 +1장 + 35% 추가 (하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장)")
-    if extra_raid < FOOD_RAID_EXTRA_MAX:
-        lines.append(f"• 한도 추가: '군량 토벌'({FOOD_RAID_COST}석)로 오늘 토벌 {FOOD_RAID_EXTRA_MAX}회를 더 늘릴 수 있습니다.")
-    return reply(
-        "\n".join(lines),
-        [qr("토벌 초급"), qr("토벌 중급"), qr("토벌 상급"), qr("방지권"), qr("검강화"), qr("내정보")],
-    )
-
-
-def _cmd_raid(db, player, now, tier: str):
-    """토벌 도전 — 하루 1회(+군량 토벌 최대 1회 추가). 패배해도 무기·영지 피해 없음. 승리 시 골드 + 파괴방지권."""
-    scene_key = RAID_TIER_SCENES.get(tier, "raid_hard")
-    reply = scene_reply(scene_key)
-    if tier not in RAID_TIERS:
-        return reply(
-            f"❌ '{tier}' 토벌 대상이 없습니다. '초급' · '중급' · '상급' 중에서 선택해 주십시오.",
-            [qr("토벌 초급"), qr("토벌 중급"), qr("토벌 상급"), qr("토벌")],
-        )
-    today = today_kst(now)
-    raid_limit = raid_daily_limit(player, now)
-    if player.get("raid_date") != today:
-        player["raid_date"] = today
-        player["raid_count"] = 0
-    if int(player.get("raid_count", 0) or 0) >= raid_limit:
-        return _raid_done_text(player, now, scene=scene_key)
-
-    cfg = RAID_TIERS[tier]
-    power = calc_power(player)
-    chance = raid_win_chance(player, tier)
-    player["raid_count"] = int(player.get("raid_count", 0) or 0) + 1
-    old_tickets = int(player.get("protect_tickets", 0) or 0)
-    old_pity = int(player.get("raid_pity", 0) or 0)
-    won = _rng() * 100.0 < chance
-
-    if won:
-        player["gold"] += cfg["win_gold"]
-        if tier == "초급":
-            if old_pity >= 1:
-                player["protect_tickets"] = old_tickets + 1
-                player["raid_pity"] = 0
-                ticket_note = "파괴방지권 +1장 (연속 무득 보정 — 확정 지급!)"
-            elif _rng() * 100.0 < RAID_TICKET_DROP_RATE:
-                player["protect_tickets"] = old_tickets + 1
-                player["raid_pity"] = 0
-                ticket_note = "파괴방지권 +1장 획득!"
-            else:
-                player["raid_pity"] = old_pity + 1
-                ticket_note = f"파괴방지권은 나오지 않았습니다 (연속 무득 {player['raid_pity']}회 → 다음 초급 승리 시 확정)"
-        elif tier == "중급":
-            player["protect_tickets"] = old_tickets + 1
-            player["raid_pity"] = 0
-            ticket_note = "파괴방지권 +1장 확정 획득!"
-        else:  # 상급
-            extra = _rng() * 100.0 < RAID_TOP_EXTRA_TICKET_RATE
-            player["protect_tickets"] = old_tickets + (2 if extra else 1)
-            player["raid_pity"] = 0
-            ticket_note = (
-                "파괴방지권 +2장 획득! (확정 1장 + 추가 1장 대박!)" if extra
-                else "파괴방지권 +1장 확정 획득!"
-            )
-        lines = [
-            f"🏆 [토벌 승리 — {tier} · {cfg['name']}]",
-            f"• 전투력 {power:,} · 승률 {chance:g}% → 승리!",
-            f"• 획득 골드: +{fmt_gold_full(cfg['win_gold'])}",
-            f"• {ticket_note}",
-            f"• 보유 파괴방지권: {player['protect_tickets']}장 · 🛡️ {protection_summary(player)}",
-            f"• 오늘 토벌: {player['raid_count']}/{raid_limit}회 (내일 KST 자정 초기화)",
-            f"• 현재 자금: {fmt_gold_full(player['gold'])}",
-        ]
-        return reply("\n".join(lines), [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")])
-
-    # 패배: 무기 파괴·영지 상실 등 피해 없음. 위로금 지급 (초급은 pity 누적)
-    player["gold"] += cfg["lose_gold"]
-    lines = [
-        f"💨 [토벌 패배 — {tier} · {cfg['name']}]",
-        f"• 전투력 {power:,} · 승률 {chance:g}% → 패배…",
-        "• 무기 파괴·영지 상실 등 피해는 일절 없습니다.",
-        f"• 위로금: +{fmt_gold_full(cfg['lose_gold'])}",
-    ]
-    if tier == "초급":
-        player["raid_pity"] = old_pity + 1
-        lines.append(f"• 연속 무득 {player['raid_pity']}회 → 다음 초급 승리 시 파괴방지권 확정")
-    lines.extend([
-        f"• 보유 파괴방지권: {old_tickets}장",
-        f"• 오늘 토벌: {player['raid_count']}/{raid_limit}회 (내일 KST 자정 초기화)",
-        f"• 현재 자금: {fmt_gold_full(player['gold'])}",
-    ])
-    return reply("\n".join(lines), [qr("방지권"), qr("검강화"), qr("출석"), qr("의뢰"), qr("내정보")])
+    return reply("\n".join(lines), [qr("검강화"), qr("방지권"), qr("내정보"), qr("둔전")])
 
 
 def _cmd_protect(db, player, now, arg: str = ""):
@@ -6736,11 +6589,11 @@ def _cmd_protect(db, player, now, arg: str = ""):
             "• 사용: '파방강화'라고 명하시면 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 1회 소모해 단계를 지켜냅니다. (성공·유지 시 미소모)",
             "• 기본은 파방: 수동 (파방강화) — 일반 '검강화'만으로는 최초 파괴 방어·파괴방지권이 절대 자동 소모되지 않습니다.",
             "• 자동 보호를 원하시면: '파방 켬' · '파방 18' · '방지권 10/15/18/19' · '파방 끔'",
-            f"• 획득: '토벌' 승리 (하루 1회) · '화계'(적벽 화계) 승리 · '천하비무 여포' 첫 승리 + 35% 추가 (하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장)",
+            f"• 획득: '파방제작' (대장간) · '천하비무 여포' 첫 승리 + 35% 추가 (하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장)",
         ]
         return reply(
             "\n".join(lines),
-            [qr("파방강화"), qr("파방 켬"), qr("방지권 18"), qr("방지권 끔"), qr("토벌"), qr("검강화"), qr("내정보")],
+            [qr("파방강화"), qr("파방 켬"), qr("방지권 18"), qr("방지권 끔"), qr("검강화"), qr("내정보")],
         )
     a = arg_raw.replace(" ", "").lower()
     if a.endswith("강"):
@@ -6758,7 +6611,7 @@ def _cmd_protect(db, player, now, arg: str = ""):
             f"✅ 파괴방지권 자동 보호 기준을 +{a}강 이상으로 설정했습니다 (파방: +{a}강~ 자동).\n"
             f"• 이제 일반 '검강화'에서 +{a}강 이상 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 자동 소모하여 단계를 지켜냅니다.\n"
             f"• 보유 파괴방지권: {tickets}장",
-            [qr("파방강화"), qr("방지권"), qr("검강화"), qr("토벌"), qr("내정보")],
+            [qr("파방강화"), qr("방지권"), qr("검강화"), qr("내정보")],
         )
     if a in ("켬", "켜기", "키기", "on", "all", "전체", "자동"):
         player["protect_mode"] = "all"
@@ -6766,7 +6619,7 @@ def _cmd_protect(db, player, now, arg: str = ""):
             "✅ 파괴방지권 자동 보호를 켰습니다 (파방: 전체 자동).\n"
             "• 이제 일반 '검강화'에서 +10강 이상 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 자동 소모하여 단계를 지켜냅니다.\n"
             f"• 보유 파괴방지권: {tickets}장",
-            [qr("파방강화"), qr("방지권"), qr("검강화"), qr("토벌"), qr("내정보")],
+            [qr("파방강화"), qr("방지권"), qr("검강화"), qr("내정보")],
         )
     return reply(
         f"❌ '{arg_raw}'은(는) 설정할 수 없습니다. '10' · '15' · '18' · '19' · '켬(on)' · '끔(off)' 중에서 선택해 주십시오.",
@@ -6837,12 +6690,10 @@ def _cmd_farm(db, player, now):
 
 
 def _cmd_food_menu(db, player, now):
-    """군량 메뉴 — 읽기 전용(상태 변경 없음 → Upstash SET 생략)."""
+    """[v2.4.0] 군량 메뉴 — 읽기 전용. 사용처는 '군량 병력' · '장군 훈련' 둘뿐."""
     reply = scene_reply("farm")
     food = int(player.get("food", 0) or 0)
     left = farm_remaining_today(player, now)
-    extra_comm = _extra_food_used_today(player, "food_extra_commission_date", "food_extra_commission_used", now)
-    extra_raid = _extra_food_used_today(player, "food_extra_raid_date", "food_extra_raid_used", now)
     lines = [
         "🌾 [군량 — 둔전 · 사용처]",
         f"• 보유 군량: {food:,}석",
@@ -6850,15 +6701,13 @@ def _cmd_food_menu(db, player, now):
         "• 영지 보너스: 곡창(형주·익주·강하) +15석 / 궁 +12석 / 평야 +10석 / 산 +3석 (상한 100석)",
         "",
         f"1) 군량 병력 — {FOOD_TROOP_COST}석 → 병력 +{FOOD_TROOP_GAIN}명",
-        f"2) 군량 의뢰 — {FOOD_COMMISSION_COST}석 → 오늘 의뢰 +1회 (하루 최대 {FOOD_COMMISSION_EXTRA_MAX}회 추가 · 오늘 {extra_comm}/{FOOD_COMMISSION_EXTRA_MAX})",
-        f"3) 군량 토벌 — {FOOD_RAID_COST}석 → 오늘 토벌 +1회 (하루 최대 {FOOD_RAID_EXTRA_MAX}회 추가 · 오늘 {extra_raid}/{FOOD_RAID_EXTRA_MAX})",
-        f"4) 군량 환전 — {FOOD_EXCHANGE_COST}석 → {fmt_gold_full(FOOD_EXCHANGE_GOLD)}",
+        f"2) 장군 훈련 — {GENERAL_TRAIN_FOOD_COST}석 → 대표 장군 XP +{GENERAL_TRAIN_XP}",
         "",
-        "명령: '둔전' · '군량 병력' · '군량 의뢰' · '군량 토벌' · '군량 환전'",
+        "명령: '둔전' · '군량 병력' · '장군 훈련'",
     ]
     return reply(
         "\n".join(lines),
-        [qr("둔전"), qr("군량 병력"), qr("군량 의뢰"), qr("군량 토벌"), qr("군량 환전"), qr("내정보")],
+        [qr("둔전"), qr("군량 병력"), qr("장군 훈련"), qr("내정보")],
     )
 
 
@@ -6892,91 +6741,6 @@ def _cmd_food_troops(db, player, now):
     )
 
 
-def _cmd_food_commission(db, player, now):
-    """군량 의뢰 — 60석 → 오늘 [의뢰소] 한도 +1회 (하루 최대 2회 추가). 각 의뢰 1일 1회 제한은 그대로."""
-    reply = scene_reply("farm")
-    today = today_kst(now)
-    food = int(player.get("food", 0) or 0)
-    used_extra = _extra_food_used_today(player, "food_extra_commission_date", "food_extra_commission_used", now)
-    if used_extra >= FOOD_COMMISSION_EXTRA_MAX:
-        return reply(
-            f"⏳ 주군, 오늘의 '군량 의뢰' 추가 횟수({FOOD_COMMISSION_EXTRA_MAX}회)를 모두 쓰셨습니다.\n"
-            f"• 오늘 의뢰 한도: {DAILY_PATROL_LIMIT + used_extra}회 (기본 {DAILY_PATROL_LIMIT} + 군량 보충 {used_extra})\n"
-            f"• 보유 군량: {food:,}석 · 자정(KST)에 초기화됩니다.",
-            [qr("의뢰소"), qr("둔전"), qr("군량"), qr("내정보")],
-        )
-    if food < FOOD_COMMISSION_COST:
-        return _food_lack_text(player, FOOD_COMMISSION_COST, "군량 의뢰")
-    if player.get("food_extra_commission_date") != today:
-        player["food_extra_commission_date"] = today
-        player["food_extra_commission_used"] = 0
-    player["food_extra_commission_used"] = int(player.get("food_extra_commission_used", 0) or 0) + 1
-    player["food"] = food - FOOD_COMMISSION_COST
-    new_extra = player["food_extra_commission_used"]
-    limit = DAILY_PATROL_LIMIT + new_extra
-    used_today = int(player.get("patrol_count", 0) or 0) if player.get("patrol_date") == today else 0
-    left = max(0, limit - used_today)
-    return reply(
-        "📜 [군량 의뢰 — 오늘 의뢰 한도 +1회]\n"
-        f"• 군량 {FOOD_COMMISSION_COST}석을 지급하여 오늘 [의뢰소] 한도를 늘렸습니다.\n"
-        f"• 오늘 의뢰 한도: {DAILY_PATROL_LIMIT} + {new_extra} = {limit}회 (오늘 사용 {used_today}/{limit}회 · 남은 {left}회)\n"
-        f"• 추가 오늘: {new_extra}/{FOOD_COMMISSION_EXTRA_MAX}회 · 각 의뢰 1일 1회 제한은 그대로 (의뢰 5종 중 최대 5회)\n"
-        f"• 남은 군량: {player['food']:,}석",
-        [qr("의뢰소"), qr("의뢰 4"), qr("의뢰 5"), qr("군량"), qr("내정보")],
-    )
-
-
-def _cmd_food_raid(db, player, now):
-    """군량 토벌 — 100석 → 오늘 토벌 한도 +1회 (하루 최대 1회 추가)."""
-    reply = scene_reply("farm")
-    today = today_kst(now)
-    food = int(player.get("food", 0) or 0)
-    used_extra = _extra_food_used_today(player, "food_extra_raid_date", "food_extra_raid_used", now)
-    if used_extra >= FOOD_RAID_EXTRA_MAX:
-        return reply(
-            f"⏳ 주군, 오늘의 '군량 토벌' 추가 횟수({FOOD_RAID_EXTRA_MAX}회)를 이미 쓰셨습니다.\n"
-            f"• 오늘 토벌 한도: {DAILY_RAID_LIMIT + used_extra}회 · 보유 군량: {food:,}석\n"
-            f"• 자정(KST)에 초기화됩니다.",
-            [qr("토벌"), qr("둔전"), qr("군량"), qr("내정보")],
-        )
-    if food < FOOD_RAID_COST:
-        return _food_lack_text(player, FOOD_RAID_COST, "군량 토벌")
-    if player.get("food_extra_raid_date") != today:
-        player["food_extra_raid_date"] = today
-        player["food_extra_raid_used"] = 0
-    player["food_extra_raid_used"] = int(player.get("food_extra_raid_used", 0) or 0) + 1
-    player["food"] = food - FOOD_RAID_COST
-    new_extra = player["food_extra_raid_used"]
-    limit = DAILY_RAID_LIMIT + new_extra
-    used_today = int(player.get("raid_count", 0) or 0) if player.get("raid_date") == today else 0
-    left = max(0, limit - used_today)
-    return reply(
-        "🏹 [군량 토벌 — 오늘 토벌 한도 +1회]\n"
-        f"• 군량 {FOOD_RAID_COST}석을 군사들에게 지급하여 오늘 토벌 출정을 한 번 더 준비했습니다.\n"
-        f"• 오늘 토벌 한도: {DAILY_RAID_LIMIT} + {new_extra} = {limit}회 (오늘 사용 {used_today}/{limit}회 · 남은 {left}회)\n"
-        f"• 추가 오늘: {new_extra}/{FOOD_RAID_EXTRA_MAX}회 · '토벌 초급/중급/상급'으로 출정\n"
-        f"• 남은 군량: {player['food']:,}석",
-        [qr("토벌"), qr("토벌 초급"), qr("토벌 상급"), qr("군량"), qr("내정보")],
-    )
-
-
-def _cmd_food_exchange(db, player, now):
-    """군량 환전 — 40석 → 1,000만 골드 (비상 군자금)."""
-    reply = scene_reply("farm")
-    food = int(player.get("food", 0) or 0)
-    if food < FOOD_EXCHANGE_COST:
-        return _food_lack_text(player, FOOD_EXCHANGE_COST, "군량 환전")
-    player["food"] = food - FOOD_EXCHANGE_COST
-    player["gold"] = int(player.get("gold", 0) or 0) + FOOD_EXCHANGE_GOLD
-    return reply(
-        "💰 [군량 환전 — 비상 군자금]\n"
-        f"• 군량 {FOOD_EXCHANGE_COST}석을 상인에게 넘기고 {fmt_gold_full(FOOD_EXCHANGE_GOLD)}을 받았습니다.\n"
-        f"• 남은 군량: {player['food']:,}석\n"
-        f"• 보유 자금: {fmt_gold_full(player['gold'])}",
-        [qr("군량 환전"), qr("둔전"), qr("군량"), qr("보급"), qr("내정보")],
-    )
-
-
 def _cmd_mine(db, player, now):
     """채굴 — 하루 3회 · 0 G. 현철 2~5개(+산악 영지 보유 시 +1) · 25% 용린석 +1."""
     reply = scene_reply("mine")
@@ -6987,7 +6751,7 @@ def _cmd_mine(db, player, now):
             f"⛏️ 주군, 오늘의 채굴은 모두 마치셨습니다. ({used}/{MINE_DAILY_LIMIT}회)\n"
             f"• 보유 현철: {int(player.get('iron', 0) or 0):,}개 · 용린석: {int(player.get('dragon_stone', 0) or 0):,}개\n"
             f"• 자정(KST)이 지나면 내일 다시 {MINE_DAILY_LIMIT}회 캐실 수 있습니다.\n"
-            f"• '대장간'에서 철강화·파방제작·숫돌을 만드십시오.",
+            f"• '대장간'의 '파방제작'으로 파괴방지권을 만드십시오.",
             [qr("대장간"), qr("둔전"), qr("내정보"), qr("채굴")],
         )
     location = random.choice(MINE_LOCATIONS)
@@ -7023,32 +6787,27 @@ def _cmd_mine(db, player, now):
 
 
 def _cmd_smith_menu(db, player, now):
-    """대장간 메뉴 — 읽기 전용(상태 변경 없음 → Upstash SET 생략)."""
+    """[v2.4.0] 대장간 메뉴 — 읽기 전용. 철강화·숫돌 제거, 파방제작·낡은 지도만."""
     reply = scene_reply("forge")
     iron = int(player.get("iron", 0) or 0)
     stone = int(player.get("dragon_stone", 0) or 0)
-    ws_on = float(player.get("whetstone_bonus", 0.0) or 0.0) > 0
     left = mine_remaining_today(player, now)
-    ws_txt = f"활성 (+{WHETSTONE_BONUS:.1f}%p — 다음 강화 1회에 적용)" if ws_on else "없음 (숫돌로 연마 가능)"
     lines = [
         "⚒️ [대장간 — 현철 · 용린석 · 제작]",
         f"• 보유 현철: {iron:,}개 · 용린석: {stone:,}개",
-        f"• 숫돌 연마 효과: {ws_txt}",
         f"• 오늘 남은 채굴: {left}/{MINE_DAILY_LIMIT}회 (하루 3회 · 0 G · KST 자정 초기화)",
         "• 산악 영지(태항산·무릉산·검각산·왕옥산·회계산) 보유 시 채굴 현철 +1",
         "",
-        f"1) 철강화 — 현철 {IRON_ENHANCE_COST}개 → 0 G 검강화 1회 ('철파방강화'는 파방 보호)",
-        f"2) 파방제작 — 현철 {IRON_TICKET_COST}개 + 용린석 {TICKET_DRAGON_STONE_COST}개 → 파괴방지권 1장",
-        f"3) 숫돌 — 현철 {WHETSTONE_IRON_COST}개 → 다음 강화 1회 성공률 +{WHETSTONE_BONUS:.1f}%p (유지 확률에서 차감 · 파괴 확률 불변)",
-        f"4) 낡은 지도 — 골드 2,000만 + 용린석 {SEAL_MAP_STONE_COST}개",
+        f"1) 파방제작 — 현철 {IRON_TICKET_COST}개 + 용린석 {TICKET_DRAGON_STONE_COST}개 → 파괴방지권 1장",
+        f"2) 낡은 지도 — 골드 2,000만 + 용린석 {SEAL_MAP_STONE_COST}개",
         "    └ 용도가 적히지 않은 빛바랜 비단지도. 펼치면 무언가 보일지도 모른다.",
         "",
-        "명령: '채굴' · '철강화' · '파방제작' · '숫돌' · '지도 제작' · '지도 펼치기'",
-        "• 파괴방지권은 '토벌'·'화계'(적벽 화계)·'천하비무 여포'·'장군 소환'으로도 얻습니다.",
+        "명령: '채굴' · '파방제작' · '지도 제작' · '지도 펼치기'",
+        "• 파괴방지권은 '천하비무 여포' 첫 승리·'장군 소환'으로도 얻습니다.",
     ]
     return reply(
         "\n".join(lines),
-        [qr("채굴"), qr("철강화"), qr("파방제작"), qr("숫돌"), qr("지도 제작"), qr("지도 펼치기"), qr("내정보")],
+        [qr("채굴"), qr("파방제작"), qr("지도 제작"), qr("지도 펼치기"), qr("내정보")],
     )
 
 
@@ -7079,53 +6838,6 @@ def _cmd_craft_ticket(db, player, now):
         f"• 남은 현철: {player['iron']:,}개 · 용린석: {player['dragon_stone']:,}개\n"
         f"• 🛡️ {protection_summary(player)}",
         [qr("파방강화"), qr("채굴"), qr("대장간"), qr("방지권"), qr("내정보")],
-    )
-
-
-def _cmd_whetstone(db, player, now):
-    """숫돌 — 현철 4개 → 다음 강화 1회 성공률 +3.0%p (유지 확률에서 먼저 차감, 파괴 확률 불변)."""
-    reply = scene_reply("forge")
-    lv = int(player.get("enhance_level", 0) or 0)
-    iron = int(player.get("iron", 0) or 0)
-    ws_on = float(player.get("whetstone_bonus", 0.0) or 0.0) > 0
-    if ws_on:
-        return reply(
-            f"🪨 이미 숫돌 연마 효과가 활성화되어 있습니다 (+{WHETSTONE_BONUS:.1f}%p).\n"
-            "• 중첩되지 않습니다 — 다음 강화 1회에 적용되어 소모된 뒤 다시 사용하실 수 있습니다.\n"
-            f"• 보유 현철: {iron:,}개",
-            [qr("검강화"), qr("대장간"), qr("내정보")],
-        )
-    if lv <= 0:
-        return reply(
-            "🪨 현재 +0강은 성공률 100%라 숫돌을 아낄 수 있습니다.\n"
-            f"• +1강 이상에서 '숫돌'을 명하시면 다음 강화 성공률이 +{WHETSTONE_BONUS:.1f}%p 올라갑니다. (소모 없음)\n"
-            f"• 보유 현철: {iron:,}개",
-            [qr("검강화"), qr("대장간"), qr("내정보")],
-        )
-    if lv >= MAX_ENHANCE_LEVEL:
-        return reply(
-            "🪨 이미 최고 경지 +20강입니다. 더 강화할 수 없어 숫돌을 쓰지 않았습니다.\n"
-            f"• 보유 현철: {iron:,}개",
-            [qr("검판매"), qr("진급"), qr("대장간"), qr("내정보")],
-        )
-    if iron < WHETSTONE_IRON_COST:
-        return reply(
-            f"⛏️ 현철이 부족합니다 — 숫돌에는 현철 {WHETSTONE_IRON_COST}개가 필요합니다. (보유 {iron}개)\n"
-            f"• '채굴'(하루 {MINE_DAILY_LIMIT}회 · 0 G)로 현철을 캐십시오.",
-            [qr("채굴"), qr("대장간"), qr("내정보")],
-        )
-    player["iron"] = iron - WHETSTONE_IRON_COST
-    player["whetstone_bonus"] = WHETSTONE_BONUS
-    b_s, b_k, b_d = enhance_rates(lv)
-    s, k, d, _applied = whetstone_rates(lv, True)
-    nxt = lv + 1
-    return reply(
-        f"🪨 [숫돌 — 다음 강화 1회 성공률 +{WHETSTONE_BONUS:.1f}%p]\n"
-        f"• 현철 {WHETSTONE_IRON_COST}개로 숫돌을 갈았습니다. 다음 '검강화'·'파방강화'·'철강화' 1회에 적용됩니다.\n"
-        f"• +{lv}→+{nxt}: 성공 {b_s:g}% / 유지 {b_k:g}% / 파괴 {b_d:g}% → 성공 {s:g}% / 유지 {k:g}% / 파괴 {d:g}%\n"
-        "• 유지 확률에서 먼저 차감하며 파괴 확률은 오르지 않습니다. 1회 판정 후 소모됩니다.\n"
-        f"• 남은 현철: {player['iron']:,}개",
-        [qr("검강화"), qr("파방강화"), qr("대장간"), qr("내정보")],
     )
 
 
@@ -7229,7 +6941,8 @@ def _seal_relocate_if_needed(db: dict, seal: dict) -> bool:
 
 
 def seal_win_chance(challenger: dict, holder: dict, fatigue_defenses: int):
-    """(최종%, 기본%, 피로도%) — 전투력 비율 20~85% + 방어 피로도 min(30, 횟수×5)%p + 병종 상성(±10%p), 최종 상한 95%."""
+    """(최종%, 기본%, 피로도%) — 전투력 비율 20~85% + 방어 피로도 min(30, 횟수×5)%p + 병종 상성(±10%p).
+    [v2.4.0] 병종 상성 ±10%p 를 더한 뒤에도 하한 20%·상한 95% 를 지킨다(하한 누락으로 10% 까지 떨어지던 버그 수정)."""
     a = max(0, calc_power(challenger))
     d = max(0, calc_power(holder))
     total = a + d
@@ -7237,7 +6950,8 @@ def seal_win_chance(challenger: dict, holder: dict, fatigue_defenses: int):
     base = max(SEAL_CHANCE_MIN, min(SEAL_CHANCE_MAX, ratio * 100.0))
     bonus = min(SEAL_FATIGUE_CAP, max(0, _safe_int(fatigue_defenses, 0)) * SEAL_FATIGUE_STEP)
     matchup = troop_matchup_bonus_pct(challenger, holder)
-    return min(SEAL_CHANCE_TOTAL_CAP, base + bonus + matchup), base, bonus
+    final = max(SEAL_CHANCE_MIN, min(SEAL_CHANCE_TOTAL_CAP, base + bonus + matchup))
+    return final, base, bonus
 
 
 def _cmd_craft_mystery_map(db, player, now):
@@ -7288,18 +7002,36 @@ def _cmd_open_mystery_map(db, player, uid, now):
         )
     holder = db.get(holder_uid) if holder_uid not in NON_PLAYER_DB_KEYS else None
     holder_name = holder.get("name", "???") if isinstance(holder, dict) else "???"
-    player["mystery_maps"] = maps - 1
-    prev = seal["discoveries"].get(uid) if isinstance(seal.get("discoveries"), dict) else None
-    retry_after = 0
-    if isinstance(prev, dict) and _safe_int(prev.get("location_version", 0), 0) == seal["location_version"]:
-        if _safe_int(prev.get("retry_after", 0), 0) > now:
-            retry_after = _safe_int(prev.get("retry_after", 0), 0)  # 같은 버전이면 재시도 대기 유지
-    seal["discoveries"][uid] = {
-        "location_version": seal["location_version"],
-        "revealed_at": now,
-        "retry_after": retry_after,
-    }
+    if not isinstance(seal.get("discoveries"), dict):
+        seal["discoveries"] = {}
+    prev = seal["discoveries"].get(uid)
+    cur_ver = _safe_int(seal.get("location_version", 1), 1)
     ter = seal.get("territory") or ""
+    # [v2.4.0] 이미 같은 위치 버전의 흔적을 쥐고 있으면 낡은 지도를 다시 소모하지 않는다(중복 소모 버그 수정)
+    if isinstance(prev, dict) and _safe_int(prev.get("location_version", 0), 0) == cur_ver:
+        if ter:
+            text = (
+                "📜 이미 같은 흔적을 쥐고 있습니다 — 낡은 지도는 소모되지 않았습니다.\n"
+                f"• 흔적이 가리키는 곳: [{ter}] (주인: {holder_name})\n"
+                "• 이 흔적이 식기 전에 직접 찾아가 보시겠습니까?"
+            )
+        else:
+            text = (
+                "📜 이미 같은 흔적을 쥐고 있습니다 — 낡은 지도는 소모되지 않았습니다.\n"
+                "• 붉은 기운이 땅이 아니라 어떤 사람의 품속에서 어른거립니다…\n"
+                f"• 흔적이 가리키는 자: {holder_name}\n"
+                "• 직접 찾아가 보시겠습니까?"
+            )
+        retry_after = _safe_int(prev.get("retry_after", 0), 0)
+        if retry_after > now:
+            text += f"\n• 아직 흔적이 흐릿합니다 — {fmt_duration(retry_after - now)} 뒤 다시 추적할 수 있습니다."
+        return kakao_text(text, [qr("흔적 추적"), qr("내정보"), qr("대장간")])
+    player["mystery_maps"] = maps - 1
+    seal["discoveries"][uid] = {
+        "location_version": cur_ver,
+        "revealed_at": now,
+        "retry_after": 0,
+    }
     if ter:
         text = (
             "🗺️ 봉인을 풀자 낡은 먹선 끝에 붉은 인장(印章) 모양의 기운이 스며 나옵니다…\n"
@@ -7324,7 +7056,8 @@ def _cmd_seal_status(db, player, uid, now):
     ter = seal.get("territory") or ""
     if ter:
         lines.append(f"위치: {ter}")
-    return kakao_text("\n".join(lines), [qr("옥새"), qr("내정보")])
+    # [v2.4.0] 보유자 UX — 상태 응답에서 바로 '옥새 은닉'으로 이동할 수 있게 퀵리플라이 추가 (문구는 최소 유지)
+    return kakao_text("\n".join(lines), [qr("옥새 은닉"), qr("옥새"), qr("내정보")])
 
 
 def _cmd_seal_hide(db, player, uid, now, arg):
@@ -7349,7 +7082,15 @@ def _cmd_seal_hide(db, player, uid, now, arg):
     if target == cur:
         return kakao_text(f"[{target}]에 두었습니다.", [qr("옥새"), qr("내정보")])
     if cur != "" and now - _safe_int(seal.get("last_moved_at", 0), 0) < SEAL_MOVE_COOLDOWN:
-        return kakao_text("아직 옮길 수 없습니다.", [qr("옥새"), qr("내정보")])
+        # [v2.4.0] 6시간 쿨타임 — 남은 시간을 정확히 안내 (기존 문구 '아직 옮길 수 없습니다' 유지)
+        rem = max(1, SEAL_MOVE_COOLDOWN - (now - _safe_int(seal.get("last_moved_at", 0), 0)))
+        rh, rm = rem // 3600, (rem % 3600) // 60
+        if rh == 0 and rm == 0:
+            rm = 1
+        return kakao_text(
+            f"아직 옮길 수 없습니다. 남은 대기 {rh}시간 {rm}분",
+            [qr("옥새"), qr("내정보")],
+        )
     seal["territory"] = target
     seal["last_moved_at"] = now
     seal["location_version"] = _safe_int(seal.get("location_version", 1), 1) + 1
@@ -7433,8 +7174,9 @@ def _cmd_seal_challenge(db, player, uid, now, instant: bool = False):
     disco["retry_after"] = now + SEAL_RETRY_COOLDOWN
     holder["seal_defend_notice"] = True  # 수호자에게 1회 조용히 알림 (규칙·보상 스포일러 없음)
     return kakao_text(
-        f"🛡️ 수호자에게 막혔습니다. {fmt_duration(SEAL_RETRY_COOLDOWN)} 뒤 같은 흔적을 다시 추적할 수 있습니다.",
-        [qr("내정보"), qr("대장간")],
+        f"🛡️ 수호자에게 막혔습니다. {fmt_duration(SEAL_RETRY_COOLDOWN)} 뒤 같은 흔적을 다시 추적할 수 있습니다."
+        f" (군량 {SEAL_RETRY_FOOD_COST}석으로 즉시 추적: '군량 추적')",
+        [qr("군량 추적"), qr("내정보"), qr("대장간")],
     )
 
 
@@ -7631,7 +7373,7 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
         return reply(
             f"💸 [영지쟁탈 {ter_name}] — 참전비가 부족합니다.\n"
             f"• 필요 참전비: {fmt_gold_full(CONTEST_ENTRY_COST)}\n• 보유 자금: {fmt_gold_full(my_gold)}",
-            [qr("보급"), qr("약탈"), qr("영지쟁탈"), qr("내정보")],
+            [qr("약탈"), qr("출석"), qr("영지쟁탈"), qr("내정보")],
         )
     old_owner = db.get(own["uid"])
     if not isinstance(old_owner, dict):
@@ -8542,6 +8284,8 @@ TRADE_LOGIN_TEMPLATE = """<!DOCTYPE html>
   .note { font-size:12px; color:#a9bfb4; line-height:1.6; margin-top:9px; }
   footer { margin-top:20px; font-size:12px; color:#8fa79b; text-align:center; line-height:1.7; }
   a { color:var(--gold-hi); }
+  .offer .otitle { word-break:keep-all; }
+  .hist .hl, .who, .note, .hint, .preview { word-break:keep-all; }
 </style>
 </head>
 <body>
@@ -8741,6 +8485,8 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
   .note { font-size:12px; color:#a9bfb4; line-height:1.6; margin-top:9px; }
   footer { margin-top:20px; font-size:12px; color:#8fa79b; text-align:center; line-height:1.7; }
   a { color:var(--gold-hi); }
+  .offer .otitle { word-break:keep-all; }
+  .hist .hl, .who, .note, .hint, .preview { word-break:keep-all; }
 </style>
 </head>
 <body>
@@ -9573,7 +9319,7 @@ def _cmd_general_train(db, player, now, use_gold: bool = False):
         if _safe_int(player.get("gold", 0), 0) < cost:
             return kakao_text(
                 f"💸 자금이 부족합니다 — 장군 훈련 골드에는 {fmt_gold_full(cost)}이 필요합니다. (보유 {fmt_gold_full(player.get('gold', 0))})",
-                [qr("보급"), qr("장군 훈련"), qr("장군"), qr("내정보")], scene="general_summon",
+                [qr("출석"), qr("장군 훈련"), qr("장군"), qr("내정보")], scene="general_summon",
             )
         player["gold"] = _safe_int(player.get("gold", 0), 0) - cost
         cost_txt = f"골드 {fmt_gold_full(cost)} 차감"
@@ -9645,385 +9391,6 @@ def _cmd_rebirth(db, player, now):
         buttons=[btn("장군 소환", "장군 소환"), btn("내정보", "내정보")],
         quick_replies=[qr("장군 소환"), qr("장군"), qr("검강화"), qr("내정보")],
     )
-
-
-# ── 🔥 적벽 화계 — 2턴 삼국지 전술 (결정론적 진리표) ──────────────────────────
-def _fire_ensure_day(player: dict, now: int) -> None:
-    today = kst_date_str(now)
-    if player.get("fire_date") != today:
-        player["fire_date"] = today
-        player["fire_count"] = 0
-        player["fire_extra_used"] = 0
-        player["fire_session"] = None
-
-
-def fire_remaining_free(player: dict, now: int) -> int:
-    today = kst_date_str(now)
-    used = _safe_int(player.get("fire_count", 0), 0) if player.get("fire_date") == today else 0
-    return max(0, FIRE_FREE_DAILY_LIMIT - used)
-
-
-def fire_remaining_extra(player: dict, now: int) -> int:
-    today = kst_date_str(now)
-    used = _safe_int(player.get("fire_extra_used", 0), 0) if player.get("fire_date") == today else 0
-    return max(0, FIRE_EXTRA_DAILY_LIMIT - used)
-
-
-def fire_remaining_total(player: dict, now: int) -> int:
-    today = kst_date_str(now)
-    used = _safe_int(player.get("fire_count", 0), 0) if player.get("fire_date") == today else 0
-    extra = _safe_int(player.get("fire_extra_used", 0), 0) if player.get("fire_date") == today else 0
-    return max(0, FIRE_FREE_DAILY_LIMIT + min(FIRE_EXTRA_DAILY_LIMIT, extra) - used)
-
-
-def resolve_fire_turn1(wind: str, terrain: str, formation: str, move: str) -> dict:
-    """1턴 포석 — 연환계 / 위장퇴각 / 기우제. 반환: 1턴 후 상태 + 서술."""
-    state = {"wind": wind, "terrain": terrain, "formation": formation, "lured": False, "prep": move}
-    if move == "기우제":
-        state["wind"] = "동남풍"
-        if wind == "동남풍":
-            note = "제단에 분향하고 기우제를 올리니 동남풍이 더욱 거세게 불어옵니다 — 바람은 이미 아군의 편!"
-        else:
-            note = f"{wind}이던 바람이 제단의 향연과 함께 동남풍으로 돌변합니다! 강가의 깃발이 일제히 적진 쪽으로 휘날립니다."
-        state["note"] = note
-        return state
-    if move == "연환계":
-        if terrain == "장강 수상":
-            state["formation"] = "연환선"
-            note = "간첩이 밤을 틈타 적 함선을 쇠사슬로 묶었습니다 — 적 수군이 연환선이 되어 꼼짝도 못 합니다!"
-        else:
-            state["formation"] = "밀집진"
-            note = "적 진영을 속여 한곳에 밀집시켰습니다 — 적병이 밀집진으로 옹기종기 뭉쳤습니다!"
-        state["note"] = note
-        return state
-    if move == "위장퇴각":
-        if formation == "연환선":
-            state["note"] = "쇠사슬로 묶인 적 함선은 퇴각하는 척해도 꼼짝도 하지 않습니다 — 유인이 통하지 않았습니다!"
-        else:
-            state["lured"] = True
-            state["terrain"] = "협곡"
-            state["formation"] = "밀집진"
-            state["note"] = "아군이 병기를 버리고 달아나는 척하자, 적이 협곡으로 마구 몰려들어 밀집진이 되었습니다!"
-        return state
-    # 알 수 없는 포석
-    state["note"] = "포석이 흐트러졌습니다."
-    return state
-
-
-def resolve_fire_turn2(state: dict, move: str) -> dict:
-    """2턴 결행 — 화공 / 수공 / 매복. 결정론적 승패 판정 + 전장 서술."""
-    wind = state.get("wind", "")
-    terrain = state.get("terrain", "")
-    formation = state.get("formation", "")
-    lured = bool(state.get("lured"))
-    bunched = formation in ("연환선", "밀집진")
-    if move == "화공":
-        if wind == "동남풍" and bunched:
-            return {"win": True, "effect": "fire",
-                    "narrative": "동남풍을 타고 불화살이 쏟아지니 연달아 붙은 적 함선과 진영이 순식간에 불바다가 됩니다! 적벽의 화공 대성공!"}
-        if wind == "서북풍":
-            return {"win": False, "effect": "fire_back",
-                    "narrative": "불화살이 서북풍에 밀려 아군 함선으로 되돌아옵니다… 역풍에 화염이 꺾이고 말았습니다."}
-        if wind == "무풍":
-            return {"win": False, "effect": "fire_smoke",
-                    "narrative": "바람이 멎어 불길이 퍼지지 못하고 연기만 자욱합니다… 바람을 일으킬 포석이 필요했습니다."}
-        return {"win": False, "effect": "fire_fail",
-                "narrative": "적이 흩어져 있어 불길이 번지지 못하고 허공만 태웁니다… 적을 뭉치게 할 포석이 필요했습니다."}
-    if move == "수공":
-        if terrain in ("장강 수상", "협곡") and bunched and wind != "서북풍":
-            return {"win": True, "effect": "water",
-                    "narrative": "둑을 터뜨리니 기세등등한 물줄기가 뭉친 적진을 덮칩니다! 적 수군이 허둥지둥 물에 잠깁니다 — 수공 대성공!"}
-        if terrain == "갈대 평야":
-            return {"win": False, "effect": "water_fail",
-                    "narrative": "물길이라곤 없는 갈대 평야 — 수공은 흙먼지만 일으키고 말았습니다."}
-        if wind == "서북풍":
-            return {"win": False, "effect": "water_back",
-                    "narrative": "역풍이 물줄기를 꺾어 아군 진영까지 밀려옵니다… 서북풍을 잠재울 포석이 필요했습니다."}
-        return {"win": False, "effect": "water_fail",
-                "narrative": "적이 흩어져 있어 물길을 피합니다… 적을 뭉치게 할 포석이 필요했습니다."}
-    if move == "매복":
-        if lured:
-            return {"win": True, "effect": "ambush",
-                    "narrative": "협곡 양쪽 절벽에서 복병이 일제히 쏟아집니다! 좁은 길에 몰린 적이 순식간에 궤멸합니다 — 매복 대성공!"}
-        return {"win": False, "effect": "ambush_fail",
-                "narrative": "복병이 매복할 좁은 길목을 만들지 못했습니다 — 적이 그대로 늠름히 진을 지킵니다."}
-    return {"win": False, "effect": "none", "narrative": "어떤 계책도 펼치지 못했습니다."}
-
-
-def resolve_fire_tactic(wind: str, terrain: str, formation: str, t1: str, t2: str) -> bool:
-    """(풍향, 지형, 적 진형, 1턴 포석, 2턴 결행) → 승리 여부. 모든 27조합에 승리 경로가 있음을 테스트로 검증."""
-    st = resolve_fire_turn1(wind, terrain, formation, t1)
-    return bool(resolve_fire_turn2(st, t2)["win"])
-
-
-def _fire_scenario_pick() -> dict:
-    wind = FIRE_WINDS[int(_rng() * len(FIRE_WINDS)) % len(FIRE_WINDS)]
-    terrain = FIRE_TERRAINS[int(_rng() * len(FIRE_TERRAINS)) % len(FIRE_TERRAINS)]
-    formation = FIRE_FORMATIONS[int(_rng() * len(FIRE_FORMATIONS)) % len(FIRE_FORMATIONS)]
-    return {"wind": wind, "terrain": terrain, "formation": formation}
-
-
-def _fire_scenario_text(sc: dict) -> str:
-    wind, terrain, formation = sc["wind"], sc["terrain"], sc["formation"]
-    lines = [
-        "🔥 [적벽 화계 — 2턴 전술]",
-        f"• 풍향: {wind} · 지형: {terrain} · 적 진형: {formation}",
-        "",
-        "── 전장의 징조 ──",
-    ]
-    if wind == "동남풍":
-        lines.append("• 동남풍이 불어옵니다 — 화공이 적진을 그대로 덮을 수 있는 바람입니다.")
-    elif wind == "서북풍":
-        lines.append("• 서북풍이 거세게 붑니다 — 이대로 불을 지르면 화염이 아군 쪽으로 되돌아옵니다. '기우제'로 바람을 돌려야 합니다.")
-    else:
-        lines.append("• 바람이 멎은 무풍 — 불길이 퍼지지 않습니다. '기우제'로 동남풍을 불러올 수 있습니다.")
-    if terrain == "장강 수상":
-        lines.append("• 장강 수상 — 적 수군이 배 위에 있습니다. '연환계'로 쇠사슬을 묶으면 불도 물도 통합니다.")
-    elif terrain == "협곡":
-        lines.append("• 협곡 — 길이 좁아 적을 몰아넣으면 물과 복병 모두 위력적입니다.")
-    else:
-        lines.append("• 갈대 평야 — 물길이 없어 수공은 통하지 않습니다. 갈대는 불을 잘 먹습니다.")
-    if formation == "연환선":
-        lines.append("• 적 진형: 연환선 — 배가 쇠사슬로 묶여 있어 '화공'에 극도로 취약합니다. 묶인 배는 퇴각 유인에 속지 않습니다.")
-    elif formation == "밀집진":
-        lines.append("• 적 진형: 밀집진 — 한곳에 뭉쳐 있어 '화공'과 '수공' 모두 통합니다.")
-    else:
-        lines.append("• 적 진형: 산개진 — 적이 흩어져 있어 화공·수공이 잘 통하지 않습니다. '위장퇴각'으로 유인해야 합니다.")
-    lines.append("")
-    lines.append("── 1턴 포석 (하나 선택) ──")
-    lines.append("• 연환계 — 적을 쇠사슬로 묶어 연환선(수상)/밀집진으로 뭉치게 합니다")
-    lines.append("• 위장퇴각 — 달아나는 척해 적을 협곡으로 유인합니다 (연환선에는 통하지 않음)")
-    lines.append("• 기우제 — 바람을 동남풍으로 돌립니다")
-    return "\n".join(lines)
-
-
-def _fire_public_state(player: dict, now: int) -> dict:
-    _fire_ensure_day(player, now)
-    fs = player.get("fire_session") if isinstance(player.get("fire_session"), dict) else None
-    sc = None
-    if fs and fs.get("turn"):
-        sc = {
-            "turn": int(fs.get("turn", 1)),
-            "wind": fs.get("wind", ""),
-            "terrain": fs.get("terrain", ""),
-            "formation": fs.get("formation", ""),
-            "lured": bool(fs.get("lured")),
-            "prep": fs.get("prep", ""),
-            "prep_note": fs.get("prep_note", ""),
-            "effect": fs.get("effect", ""),
-            "narrative": fs.get("narrative", ""),
-            "t1_hint": fs.get("t1_hint", ""),
-        }
-    last_result = None
-    if fs and not fs.get("turn") and fs.get("my_move"):
-        last_result = {
-            "my_move": fs.get("my_move", ""),
-            "win": bool(fs.get("win")),
-            "effect": fs.get("effect", ""),
-            "narrative": fs.get("narrative", ""),
-            "win_gold": FIRE_WIN_GOLD,
-            "consolation_gold": FIRE_CONSOLATION_GOLD,
-            "win_tickets": FIRE_WIN_TICKETS,
-        }
-    return {
-        "active": bool(sc),
-        "scenario": sc,
-        "last_result": last_result,
-        "free_left": fire_remaining_free(player, now),
-        "extra_left": fire_remaining_extra(player, now),
-        "total_left": fire_remaining_total(player, now),
-        "solved": _safe_int(player.get("fire_solved", 0), 0),
-        "food": _safe_int(player.get("food", 0), 0),
-        "extra_food_cost": FIRE_EXTRA_FOOD_COST,
-        "win_gold": FIRE_WIN_GOLD,
-        "consolation_gold": FIRE_CONSOLATION_GOLD,
-        "win_tickets": FIRE_WIN_TICKETS,
-    }
-
-
-def fire_start(player: dict, now: int) -> tuple:
-    """화계 시작 — 남은 횟수(무료 3 + 추가 2) 1회 차감하고 새 전장을 연다. 반환: (ok, error_msg|view)."""
-    _fire_ensure_day(player, now)
-    cur = player.get("fire_session")
-    if isinstance(cur, dict) and cur.get("turn") == 2:
-        return False, "이미 포석을 세운 전장이 있습니다 — 이제 2턴 결행(화공 · 수공 · 매복)을 명하십시오."
-    used = _safe_int(player.get("fire_count", 0), 0)
-    extra = min(FIRE_EXTRA_DAILY_LIMIT, _safe_int(player.get("fire_extra_used", 0), 0))
-    if used >= FIRE_FREE_DAILY_LIMIT + extra:
-        return False, (
-            f"⏳ 오늘의 적벽 화계를 모두 마치셨습니다 ({FIRE_FREE_DAILY_LIMIT}회 무료 + 추가 {extra}회).\n"
-            f"• '화계 추가' — 군량 {FIRE_EXTRA_FOOD_COST}석으로 오늘 {FIRE_EXTRA_DAILY_LIMIT}회까지 더 열 수 있습니다 (보유 군량 {_safe_int(player.get('food', 0), 0)}석)."
-        )
-    player["fire_count"] = used + 1
-    sc = _fire_scenario_pick()
-    player["fire_session"] = {
-        "turn": 1,
-        "wind": sc["wind"],
-        "terrain": sc["terrain"],
-        "formation": sc["formation"],
-        "lured": False,
-        "prep": "",
-        "prep_note": "",
-        "effect": "",
-        "narrative": "",
-        "started_at": int(now),
-    }
-    return True, _fire_public_state(player, now)
-
-
-def fire_buy_extra(player: dict, now: int) -> tuple:
-    """'화계 추가' — 군량 40석으로 오늘 추가 시도 +1 (하루 최대 2회)."""
-    _fire_ensure_day(player, now)
-    extra = min(FIRE_EXTRA_DAILY_LIMIT, _safe_int(player.get("fire_extra_used", 0), 0))
-    if extra >= FIRE_EXTRA_DAILY_LIMIT:
-        return False, f"오늘의 화계 추가({FIRE_EXTRA_DAILY_LIMIT}회)를 모두 쓰셨습니다. 내일 자정(KST)에 다시 열립니다."
-    food = _safe_int(player.get("food", 0), 0)
-    if food < FIRE_EXTRA_FOOD_COST:
-        return False, f"🌾 군량이 부족합니다 — 화계 추가에는 군량 {FIRE_EXTRA_FOOD_COST}석이 필요합니다. (보유 {food}석)"
-    player["food"] = food - FIRE_EXTRA_FOOD_COST
-    player["fire_extra_used"] = extra + 1
-    left = fire_remaining_total(player, now)
-    return True, (
-        f"🔥 화계 추가 완료! 군량 {FIRE_EXTRA_FOOD_COST}석을 써서 오늘의 화계를 1회 더 열었습니다.\n"
-        f"• 남은 화계 도전: {left}회 (오늘 추가 {extra + 1}/{FIRE_EXTRA_DAILY_LIMIT}) · 보유 군량 {player['food']}석\n"
-        f"• '화계'로 새 전장을 여십시오."
-    )
-
-
-def fire_move(player: dict, move: str, now: int) -> tuple:
-    """화계 1턴(연환계·위장퇴각·기우제) 또는 2턴(화공·수공·매복) 진행. 반환: (ok, error|event)."""
-    _fire_ensure_day(player, now)
-    fs = player.get("fire_session")
-    if not isinstance(fs, dict) or not fs.get("turn"):
-        return False, "먼저 '화계'로 전장을 여십시오."
-    turn = int(fs.get("turn", 1))
-    if turn == 1:
-        if move not in FIRE_T1_MOVES:
-            return False, "1턴 포석은 '연환계' · '위장퇴각' · '기우제' 중 하나입니다."
-        st = resolve_fire_turn1(fs.get("wind", ""), fs.get("terrain", ""), fs.get("formation", ""), move)
-        fs.update({
-            "turn": 2,
-            "wind": st["wind"], "terrain": st["terrain"], "formation": st["formation"],
-            "lured": bool(st["lured"]), "prep": move, "prep_note": st["note"],
-        })
-        hint_lines = [
-            f"🔥 적벽 화계 — 1턴 포석: {move}",
-            f"· {st['note']}",
-            f"· 현재 전장: 풍향 {st['wind']} · 지형 {st['terrain']} · 적 진형 {st['formation']}",
-            "",
-            "── 2턴 결행 (하나 선택) ──",
-        ]
-        if st["wind"] == "동남풍" and st["formation"] in ("연환선", "밀집진"):
-            hint_lines.append("• 지금이 기회입니다 — 바람은 동남풍, 적은 뭉쳐 있습니다. '화공'이 천지를 덮을 듯합니다!")
-        elif st["formation"] == "산개진":
-            hint_lines.append("• 적이 아직 흩어져 있습니다. '수공'·'화공'이 통하지 않을 수 있습니다.")
-        if st["lured"]:
-            hint_lines.append("• 적이 협곡으로 유인되었습니다 — '매복'으로 일거에 궤멸시킬 수 있습니다!")
-        if st["terrain"] in ("장강 수상", "협곡") and st["formation"] in ("연환선", "밀집진") and st["wind"] != "서북풍":
-            hint_lines.append("• 물길과 지형이 갖춰졌습니다 — '수공'도 통합니다.")
-        hint_lines.append("명령: '화공' · '수공' · '매복'")
-        fs["t1_hint"] = "\n".join(hint_lines)
-        return True, {
-            "turn": 1, "my_move": move, "done": False, "effect": "",
-            "log_lines": hint_lines,
-            "state": _fire_public_state(player, now),
-        }
-    if turn == 2:
-        if move not in FIRE_T2_MOVES:
-            return False, "2턴 결행은 '화공' · '수공' · '매복' 중 하나입니다."
-        res = resolve_fire_turn2(fs, move)
-        win = bool(res["win"])
-        reward = {}
-        if win:
-            player["protect_tickets"] = max(0, _safe_int(player.get("protect_tickets", 0), 0)) + FIRE_WIN_TICKETS
-            player["gold"] = _safe_int(player.get("gold", 0), 0) + FIRE_WIN_GOLD
-            player["fire_solved"] = max(0, _safe_int(player.get("fire_solved", 0), 0)) + 1
-            reward = {"win": True, "gold": FIRE_WIN_GOLD, "tickets": FIRE_WIN_TICKETS}
-            log_lines = [
-                f"🔥 적벽 화계 — 2턴 결행: {move}",
-                f"· {res['narrative']}",
-                f"· 🎉 대성공! 보상: 파괴방지권 +{FIRE_WIN_TICKETS}장 + {fmt_gold_full(FIRE_WIN_GOLD)}",
-                f"· 보유 파괴방지권: {player['protect_tickets']}장 · 보유 자금: {fmt_gold(player['gold'])}",
-            ]
-        else:
-            player["gold"] = _safe_int(player.get("gold", 0), 0) + FIRE_CONSOLATION_GOLD
-            reward = {"win": False, "gold": FIRE_CONSOLATION_GOLD, "tickets": 0}
-            log_lines = [
-                f"🔥 적벽 화계 — 2턴 결행: {move}",
-                f"· {res['narrative']}",
-                f"· 아쉽습니다… 위로금 {fmt_gold_full(FIRE_CONSOLATION_GOLD)}을 드렸습니다. (파괴방지권은 획득하지 못했습니다)",
-                f"· 보유 자금: {fmt_gold(player['gold'])}",
-            ]
-        player["fire_session"] = {
-            "turn": 0, "wind": fs.get("wind", ""), "terrain": fs.get("terrain", ""), "formation": fs.get("formation", ""),
-            "prep": fs.get("prep", ""), "prep_note": fs.get("prep_note", ""),
-            "my_move": move, "win": win, "effect": res["effect"], "narrative": res["narrative"],
-            "finished_at": int(now),
-        }
-        return True, {
-            "turn": 2, "my_move": move, "done": True, "win": win, "effect": res["effect"],
-            "narrative": res["narrative"], "reward": reward, "log_lines": log_lines,
-            "state": _fire_public_state(player, now),
-        }
-    return False, "'화계'로 새 전장을 여십시오."
-
-
-def _cmd_fire(db, player, now, action: str = ""):
-    """'화계' · '적벽' · '화공' · '연환계' · '위장퇴각' · '기우제' · '수공' · '매복' · '화계 추가'."""
-    _fire_ensure_day(player, now)
-    action = (action or "").strip()
-    if action == "추가":
-        ok, msg = fire_buy_extra(player, now)
-        return kakao_text(msg, [qr("화계"), qr("둔전"), qr("내정보")], scene="fire_attack")
-    fs = player.get("fire_session") if isinstance(player.get("fire_session"), dict) else None
-    if action in FIRE_T1_MOVES:
-        ok, res = fire_move(player, action, now)
-        if not ok:
-            return kakao_text(res, [qr("화계"), qr("내정보")], scene="fire_attack")
-        return kakao_text(res["log_lines"], [qr("화공"), qr("수공"), qr("매복"), qr("내정보")], scene="fire_attack")
-    if action in ("수공", "매복") or (action == "화공" and fs and fs.get("turn") == 2):
-        ok, res = fire_move(player, action, now)
-        if not ok:
-            return kakao_text(res, [qr("화계"), qr("내정보")], scene="fire_attack")
-        return _fire_result_reply(player, res)
-    # 화계 · 적벽 · 화공(세션 없음/1턴) → 허브 또는 새 전장 시작
-    if fs and fs.get("turn") == 2:
-        return kakao_text(fs.get("t1_hint") or _fire_scenario_text(fs), [qr("화공"), qr("수공"), qr("매복"), qr("내정보")], scene="fire_attack")
-    if fs and fs.get("turn") == 1:
-        return kakao_text(_fire_scenario_text(fs), [qr("연환계"), qr("위장퇴각"), qr("기우제"), qr("내정보")], scene="fire_attack")
-    ok, res = fire_start(player, now)
-    if not ok:
-        qrs = [qr("화계 추가"), qr("둔전"), qr("내정보")]
-        if fs and fs.get("turn") == 0:
-            # 직전 결과 표시 뒤 안내
-            return kakao_text(
-                f"{res}\n\n── 직전 화계 결과: {fs.get('my_move','')} — {'대성공!' if fs.get('win') else '실패…'}\n· {fs.get('narrative','')}",
-                qrs, scene="fire_attack",
-            )
-        return kakao_text(res, qrs, scene="fire_attack")
-    sc = res["scenario"]
-    text = _fire_scenario_text(sc)
-    text += (
-        f"\n\n• 오늘 남은 화계: {res['total_left']}회 (무료 {res['free_left']}/{FIRE_FREE_DAILY_LIMIT} · 추가 {res['extra_left']}/{FIRE_EXTRA_DAILY_LIMIT})\n"
-        f"• 승리: 파괴방지권 +{FIRE_WIN_TICKETS}장 + {fmt_gold(FIRE_WIN_GOLD)} · 패배 위로금 {fmt_gold(FIRE_CONSOLATION_GOLD)}\n"
-        f"• 웹 전장 /전장 에서도 같은 판을 이어서 두실 수 있습니다."
-    )
-    return kakao_text(text, [qr("연환계"), qr("위장퇴각"), qr("기우제"), qr("내정보"), qr("/전장")], scene="fire_attack")
-
-
-def _fire_result_reply(player, res: dict):
-    lines = res["log_lines"]
-    if res.get("win"):
-        text = "\n".join(lines)
-        return kakao_card(
-            title=f"🔥 적벽 화계 대성공! 파괴방지권 +{FIRE_WIN_TICKETS}장",
-            description=(res["narrative"] + f" · {fmt_gold(FIRE_WIN_GOLD)} + 파괴방지권 {FIRE_WIN_TICKETS}장 획득!")[:230],
-            image_url=scene_image_url("fire_attack"),
-            intro_text=text[:1000],
-            buttons=[btn("화계", "화계"), btn("내정보", "내정보")],
-            quick_replies=[qr("화계"), qr("화계 추가"), qr("천하비무"), qr("내정보")],
-        )
-    return kakao_text(lines, [qr("화계"), qr("화계 추가"), qr("둔전"), qr("내정보")], scene="fire_attack")
 
 
 # ── ⚔️ 천하비무 — 사선 검무 대결 (카톡 + /전장 공용 서버 로직) ────────────────
@@ -10460,7 +9827,7 @@ def _duel_rng_between(lo: float, hi: float) -> float:
     return lo + (hi - lo) * _rng()
 
 
-def duel_round(player: dict, move: str, now: int) -> tuple:
+def duel_round(player: dict, move: str, now: int, db: dict | None = None) -> tuple:
     """천하비무 1합 진행 (카톡 · /전장 공용). 반환: (ok, error|event).
     무기 스킬(청룡 파천참·흑사 연환돌·화극 파쇄격·뇌정 반격파·태양 삼연광)이 강화 단계 배수대로 발동한다."""
     s = player.get("duel_session")
@@ -10918,7 +10285,7 @@ def duel_round(player: dict, move: str, now: int) -> tuple:
 
     reward = None
     if finished:
-        reward = _duel_finish(player, s, result == "win", now)
+        reward = _duel_finish(player, s, result == "win", now, db=db)
         s["finished"] = True
         s["result"] = result
         s["reward"] = reward
@@ -10969,7 +10336,8 @@ def my_pow_ult(att: dict, ult_mult: float) -> float:
 
 
 def _duel_finish(player: dict, s: dict, won: bool, now: int, opp_ctx: dict | None = None,
-                 live_room: bool = False, draw: bool = False, forfeit: bool = False) -> dict:
+                 live_room: bool = False, draw: bool = False, forfeit: bool = False,
+                 db: dict | None = None) -> dict:
     """천하비무 정산 — 보상(골드·XP·현철·파괴방지권) + [v2.3.0] 관직 Elo·승급 보상·장수별 기록 + 전적. 검·영지·병력 손실 없음.
     유저 대결(PvP)만 랭킹 반영 — 연습 수련은 관직·시즌·장수 기록을 절대 건드리지 않는다."""
     today = kst_date_str(now)
@@ -10982,10 +10350,7 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int, opp_ctx: dict | Non
         ctx = opp_ctx if isinstance(opp_ctx, dict) else s.get("pvp_ctx")
         if not isinstance(ctx, dict):
             # 구 세션 호환 — 스냅샷이 없으면 적장 등급·기본 1000점으로 계산
-            en = s.get("enemy_stats") or {}
-            grade = str(en.get("grade") or "")
-            ctx = {"opp_rating": DUEL_RATING_START, "opp_grade": grade if grade in DUEL_GRADE_RANKS else "무명",
-                   "opp_general_key": str(en.get("general") or DUEL_NO_GENERAL_KEY), "opp_general_rating": DUEL_GENERAL_RATING_START}
+            ctx = _duel_ctx_fallback(s)
         if won:
             gold = DUEL_PVP_WIN_GOLD
             xp = DUEL_PVP_WIN_XP
@@ -10996,7 +10361,7 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int, opp_ctx: dict | Non
             xp = DUEL_PVP_LOSE_XP
         if draw:
             reward["draw"] = True
-        rating_summary = _duel_apply_ranked_result(player, ctx, won, now, forfeit=forfeit, draw=draw, notify=bool(live_room))
+        rating_summary = _duel_apply_ranked_result(player, ctx, won, now, forfeit=forfeit, draw=draw, notify=bool(live_room), db=db)
         reward["rating"] = rating_summary
         reward["promotions"] = rating_summary["promotions"]
         reward["general_stat"] = rating_summary["general"]
@@ -11051,7 +10416,7 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int, opp_ctx: dict | Non
     return reward
 
 
-def duel_forfeit(player: dict, now: int) -> tuple:
+def duel_forfeit(player: dict, now: int, db: dict | None = None) -> tuple:
     """'천하비무 포기' — 깔끔하게 기권 (검·영지·병력 손실 없음 · 승리 아님).
     [v2.3.0] 랭킹 PvP 포기는 패배로 처리 — 최소 -8점(하한 600 유지). 연습 수련 포기는 관직·기록을 건드리지 않는다."""
     s = player.get("duel_session")
@@ -11067,11 +10432,8 @@ def duel_forfeit(player: dict, now: int) -> tuple:
     if s.get("mode") == "pvp":
         ctx = s.get("pvp_ctx")
         if not isinstance(ctx, dict):
-            en = s.get("enemy_stats") or {}
-            grade = str(en.get("grade") or "")
-            ctx = {"opp_rating": DUEL_RATING_START, "opp_grade": grade if grade in DUEL_GRADE_RANKS else "무명",
-                   "opp_general_key": str(en.get("general") or DUEL_NO_GENERAL_KEY), "opp_general_rating": DUEL_GENERAL_RATING_START}
-        rating_summary = _duel_apply_ranked_result(player, ctx, False, now, forfeit=True, notify=False)
+            ctx = _duel_ctx_fallback(s)
+        rating_summary = _duel_apply_ranked_result(player, ctx, False, now, forfeit=True, notify=False, db=db)
         reward["rating"] = rating_summary
         reward["promotions"] = rating_summary["promotions"]
         reward["general_stat"] = rating_summary["general"]
@@ -11145,7 +10507,7 @@ def _cmd_duel(db, player, uid, now, arg: str = ""):
     if arg in ("랭킹", "순위", "시즌랭킹", "시즌 랭킹"):
         return _cmd_duel_ranking(db, player, now)
     if arg in ("포기", "항복", "기권"):
-        ok, res = duel_forfeit(player, now)
+        ok, res = duel_forfeit(player, now, db=db)
         if not ok:
             return kakao_text(res, [qr("천하비무"), qr("내정보")], scene="duel")
         return kakao_text(res["log_lines"], [qr("천하비무"), qr("내정보")], scene="duel")
@@ -11419,6 +10781,7 @@ def _cmd_duel_ranking(db: dict, player: dict, now: int):
         lines1.append("• 다음 관직: ⚔️ 중랑장 1150점 — 유저 대결로 승급 보상")
     lines1.append(f"• 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
     lines1.append("※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)")
+    lines1.append("• 최근 전적·천하 속보는 '기록' 명령으로 확인하실 수 있습니다.")
     lines1.append("")
     lines1.append("── 종합 관직 순위 (상위 10명) ──")
     if rows:
@@ -11714,6 +11077,30 @@ def _general_sprite_key(general_name: str, faction: str = "", actor_name: str = 
     return "wanderer"
 
 
+# ── [v2.4.0] 기록(최근 5전) 도우미 ──
+
+def _duel_recent_public(player) -> list:
+    """'기록' 명령용 최근 5전 — 상대·장수·승패·Elo 변화·하극상·시각만(비밀 없음)."""
+    raw = player.get("duel_recent") if isinstance(player, dict) else None
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for it in raw[:DUEL_RECENT_MAX]:
+        if not isinstance(it, dict):
+            continue
+        ts = max(0, _safe_int(it.get("ts", 0), 0))
+        out.append({
+            "opp_name": str(it.get("opp_name") or "적")[:40],
+            "opp_general": str(it.get("opp_general") or DUEL_NO_GENERAL_KEY)[:40],
+            "won": bool(it.get("won")), "draw": bool(it.get("draw")),
+            "delta": _safe_int(it.get("delta", 0), 0),
+            "is_upset": bool(it.get("is_upset")),
+            "time_text": kst_now(ts).strftime("%m/%d %H:%M") if ts else "",
+            "ts": ts,
+        })
+    return out
+
+
 def _arena_fighter_faction(faction: str, general_name: str) -> str:
     """[v1.8.1] 캔버스 무장 팔레트용 세력 키 — '·' 없는 세력명(촉/위/오/군웅) 아니면 빈 값(무명 도객)."""
     if general_name in GENERALS:
@@ -11876,7 +11263,6 @@ def _arena_leaderboard(db: dict, player: dict, now: int, uid: str) -> dict:
 def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
     """전장 프런트엔드용 공개 상태 — 화이트리스트 필드만 담아 어떤 비밀도 새지 않는다."""
     _duel_ensure_day(player, now)
-    _fire_ensure_day(player, now)
     _duel_season_reset_check(player, now)
     _pvp_cleanup_rooms(db, now)  # [v1.8.4] 오래된 실시간 대결 방 자동 정리
     gname = active_general_name(player)
@@ -11964,10 +11350,6 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
             "general": gen_pub,
             "generals": owned,
             "weapon": _arena_weapon_public(player),
-            "fire_free_left": fire_remaining_free(player, now),
-            "fire_extra_left": fire_remaining_extra(player, now),
-            "fire_total_left": fire_remaining_total(player, now),
-            "fire_solved": _safe_int(player.get("fire_solved", 0), 0),
             "rig": _arena_fighter_rig(
                 player.get("faction", ""), gname,
                 (gen_pub or {}).get("grade", ""), _weapon_name(player),
@@ -11981,7 +11363,6 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
             ),
         },
         "duel": _duel_public_session(player),
-        "fire": _fire_public_state(player, now),
         "tiers": tiers,
         "players": players[:40],
         "leaderboard": _arena_leaderboard(db, player, now, uid),
@@ -12492,7 +11873,7 @@ def _pvp_room_settle(db: dict, room: dict, now: int) -> None:
         sess = {"mode": "pvp", "opp_name": opp_name, "tier_key": "pvp"}
         won = (winner == side) and winner in ("host", "guest")
         rw = _duel_finish(p, sess, won, now, opp_ctx=pre.get(_pvp_other(side)), live_room=True,
-                          draw=(winner == "draw"), forfeit=(fb == side))
+                          draw=(winner == "draw"), forfeit=(fb == side), db=db)
         if winner == "draw":
             rw["draw"] = True
         if fb == side:
@@ -13112,7 +12493,7 @@ ARENA_LOGIN_TEMPLATE = """<!DOCTYPE html>
     <img class="hero-img" src="/img/scene/duel.jpg" alt="달빛 아래 검을 맞부딪치는 두 장수">
     <div class="hero-scrim"></div>
     <div class="hero-text">
-      <div class="hero-kicker">달빛 검무 · 적벽 화공 · 천하비무 랭킹</div>
+      <div class="hero-kicker">달빛 검무 · 천하비무 랭킹</div>
       <h1>삼국의 서막 · 천하의 전장</h1>
       <p>카카오톡에서 <b>군령 &lt;비밀번호&gt;</b>로 정한 비밀번호와 주군 이름으로 입장하십시오. (거래소와 같은 군령)</p>
     </div>
@@ -13487,6 +12868,18 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   .rankRow .rrSub { font-size:11px; color:#c9b6b0; line-height:1.4; word-break:keep-all; }
   .rankRow .rrReward { font-size:10.5px; color:#b9a7a2; line-height:1.4; word-break:keep-all; }
   .rankRow .rrUpset { color:#fde68a; font-weight:900; }
+  /* ══ [v2.4.0] 얼굴 포커스 초상화 · 대비/줄바꿈 마감 (간소화 — 속보·최근패널·자랑카드 없음) ══ */
+  .portrait { position:relative; display:inline-block; overflow:hidden; border-radius:50%; flex:0 0 auto; vertical-align:middle; background:radial-gradient(circle at 50% 32%, #3d2a22, #0c0607 74%); border:1.5px solid rgba(244,178,66,.78); box-shadow:0 0 0 1px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.5); }
+  .portrait img { position:absolute; left:50%; top:50%; width:auto; max-width:none; display:block; pointer-events:none; }
+  .portrait.s24 { width:24px; height:24px; } .portrait.s28 { width:28px; height:28px; }
+  .portrait.s34 { width:34px; height:34px; } .portrait.s42 { width:42px; height:42px; } .portrait.s46 { width:46px; height:46px; }
+  .rankSubTab { word-break:keep-all; }
+  .rankSubTab.on { color:#1a1208 !important; text-shadow:0 1px 0 rgba(255,246,214,.6); box-shadow:inset 0 1px 0 rgba(255,255,255,.62), inset 0 -1px 0 rgba(120,80,10,.35), 0 2px 8px rgba(0,0,0,.35); }
+  .champCard .ccTop { gap:7px; }
+  .tabs.tabs2 { grid-template-columns:repeat(2,1fr); }
+  .wrap { word-break: keep-all; }
+  .wrap { overflow-wrap: break-word; }
+  .promoBanner { word-break:keep-all; }
 </style>
 </head>
 <body>
@@ -13499,9 +12892,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     <form method="post" action="/전장/logout" style="display:inline"><button class="icon-btn" type="submit">나가기</button></form>
   </div>
   <div class="me-line" id="meLine"></div>
-  <div class="tabs">
+  <div class="tabs tabs2">
     <div class="tab on" data-tab="duel" id="tabDuel">⚔️ 천하비무</div>
-    <div class="tab" data-tab="fire" id="tabFire">🔥 적벽 화계</div>
     <div class="tab" data-tab="rank" id="tabRank">🏆 랭킹</div>
   </div>
 
@@ -13614,36 +13006,6 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     <div class="panel"><div style="font-weight:900;font-size:13px;color:#f4b242;margin-bottom:5px">전투 기록</div><div class="log" id="duelLog">대결을 시작하십시오.</div></div>
   </section>
 
-  <!-- ══ 적벽 화계 탭 ══ -->
-  <section id="secFire" class="hidden">
-    <div class="stage" id="fireStage">
-      <img class="bg" src="/img/scene/fire_attack.jpg" alt="">
-      <canvas id="fireCanvas"></canvas>
-      <div class="scrim"></div>
-      <div class="roundBadge" id="fireBadge">적벽 화계</div>
-      <div class="resultBanner" id="fireResult"></div>
-    </div>
-    <div class="panel">
-      <div class="chips" id="fireChips"></div>
-      <div class="log" id="fireLog" style="margin-top:4px">'화계 시작'으로 전장을 여십시오.</div>
-      <div class="row" id="fireT1" style="margin-top:8px">
-        <button class="btn heavy" data-fire="연환계">⛓️ 연환계</button>
-        <button class="btn guard" data-fire="위장퇴각">🏃 위장퇴각</button>
-        <button class="btn quick" data-fire="기우제">🌧️ 기우제</button>
-      </div>
-      <div class="row hidden" id="fireT2" style="margin-top:8px">
-        <button class="btn heavy" data-fire="화공">🔥 화공</button>
-        <button class="btn quick" data-fire="수공">🌊 수공</button>
-        <button class="btn guard" data-fire="매복">🗡️ 매복</button>
-      </div>
-      <div class="row" id="fireStartRow" style="margin-top:8px">
-        <button class="btn go" id="bFireStart">🔥 화계 시작</button>
-        <button class="btn ghost" id="bFireExtra">🌾 화계 추가 (군량 40석)</button>
-      </div>
-      <div class="mini" id="fireInfo" style="margin-top:7px"></div>
-    </div>
-  </section>
-
   <!-- ══ 랭킹 탭 ══ -->
   <section id="secRank" class="hidden">
     <div class="panel">
@@ -13677,7 +13039,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.3.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.4.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -13699,6 +13061,16 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   }
   function prand(i) { var x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
   function mix(a, b) { var o = {}, k; for (k in a) { o[k] = a[k]; } if (b) { for (k in b) { o[k] = b[k]; } } return o; }
+
+  /* ── [v2.4.0] 얼굴 포커스 초상화 — SPRITE_PORTRAIT_POS 맵으로 무기 날이 아닌 얼굴 중심을 크롭 ── */
+  function portraitStyle(key) {
+    var pp = (typeof SPRITE_PORTRAIT_POS !== 'undefined' && SPRITE_PORTRAIT_POS[key]) ? SPRITE_PORTRAIT_POS[key] : [0.5, 0.2];
+    return 'left:50%;top:50%;transform:translate(-' + (pp[0] * 100).toFixed(2) + '%,-' + (pp[1] * 100).toFixed(2) + '%);height:600%';
+  }
+  function portraitHtml(key, sizeCls) {
+    var k = String(key || 'wanderer');
+    return '<span class="portrait ' + (sizeCls || 's28') + '"><img src="/img/sprite/' + encodeURIComponent(k) + '.webp" alt="" style="' + portraitStyle(k) + '"></span>';
+  }
 
   /* ── Web Audio API: 외부 파일 없는 절차적 타격음 ── */
   var AC = null;
@@ -13753,8 +13125,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   };
 
   /* ══════════ 캔버스 & VFX 엔진 ══════════ */
-  var duelCv, duelCtx, fireCv, fireCtx, lastCssW = 0;
-  var VFX = { sparks: [], rings: [], slashes: [], arcs: [], glints: [], streaks: [], cracks: [], flashes: [], embers: [], rain: [], arrows: [], waves: [], blades: [], dust: [], skids: [], shake: 0, shakeEnd: 0, stopUntil: 0, frozenAt: 0, zoom: null };
+  var duelCv, duelCtx, lastCssW = 0;
+  var VFX = { sparks: [], rings: [], auras: [], slashes: [], arcs: [], glints: [], streaks: [], cracks: [], flashes: [], embers: [], rain: [], arrows: [], waves: [], blades: [], dust: [], skids: [], shake: 0, shakeEnd: 0, stopUntil: 0, frozenAt: 0, zoom: null };
   VFX.sig = []; VFX.sweeps = []; VFX.stars = [];
   var AMB = { fire: [] };
   function initAmbient(arr, n) { arr.length = 0; for (var i = 0; i < n; i++) { arr.push({ x: Math.random(), y: Math.random(), s: rnd(0.4, 1.6), v: rnd(0.004, 0.016), ph: rnd(0, 6.28), hue: Math.random() }); } }
@@ -13787,6 +13159,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     }
   }
   function addRing(x, y, r0, r1, color, dur, width) { VFX.rings.push({ x: x, y: y, r0: r0, r1: r1, color: color || '#fde68a', t0: performance.now(), dur: dur || 420, width: width || 3 }); }
+  /* ── [v2.4.0] 화염 먹빛 오라 — 유화 VFX 위에 얹던 얇은 네온 원형 링을 대신하는 따뜻하고 절제된 금·엠버 잉크 광채 ── */
+  function addEmberAura(x, y, r, dur) { VFX.auras.push({ x: x, y: y, r: r || 160, t0: performance.now(), dur: dur || 640 }); }
   function addGlint(x, y, color, dur, size) {
     VFX.glints.push({ x: x, y: y, color: color || '#fff7d6', t0: performance.now(), dur: dur || 300, size: size || 26 });
   }
@@ -13862,7 +13236,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       VFX.dust.push({ x: x + rnd(-7, 7), y: y + rnd(-2, 2), vx: (dirX || 0) * rnd(10, 70) * (power || 1) + rnd(-24, 24), vy: -rnd(4, 36), r: rnd(4, 9), vr: rnd(8, 26), t0: performance.now(), life: rnd(380, 760), warm: !!warm });
     }
   }
-  function clearVFX() { VFX.sparks.length = 0; VFX.rings.length = 0; VFX.slashes.length = 0; VFX.arcs.length = 0; VFX.glints.length = 0; VFX.streaks.length = 0; VFX.cracks.length = 0; VFX.flashes.length = 0; VFX.arrows.length = 0; VFX.waves.length = 0; VFX.blades.length = 0; VFX.rain.length = 0; VFX.dust.length = 0; VFX.skids.length = 0; VFX.sig.length = 0; VFX.sweeps.length = 0; VFX.stars.length = 0; VFX.zoom = null; }
+  function clearVFX() { VFX.sparks.length = 0; VFX.rings.length = 0; VFX.auras.length = 0; VFX.slashes.length = 0; VFX.arcs.length = 0; VFX.glints.length = 0; VFX.streaks.length = 0; VFX.cracks.length = 0; VFX.flashes.length = 0; VFX.arrows.length = 0; VFX.waves.length = 0; VFX.blades.length = 0; VFX.rain.length = 0; VFX.dust.length = 0; VFX.skids.length = 0; VFX.sig.length = 0; VFX.sweeps.length = 0; VFX.stars.length = 0; VFX.zoom = null; }
 
   /* ── [v1.8.3] 거대 초승달 검기 궤적 · 글린트 · 스피드라인 · 지면 균열 ── */
   function crescentPath(ctx, R, a0, a1, uT, uH, thick) {
@@ -14034,6 +13408,23 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = (1 - p) * 0.46;
       ctx.strokeStyle = rr.color; ctx.lineWidth = rr.width * 0.8 * (1 - p * 0.6); ctx.shadowColor = rr.color; ctx.shadowBlur = 8;
       ctx.beginPath(); ctx.arc(rr.x, rr.y, rr.r0 + (rr.r1 - rr.r0) * (1 - Math.pow(1 - p, 2)), 0, 6.283); ctx.stroke(); ctx.restore();
+    }
+    // [v2.4.0] 따뜻한 금·엠버 잉크 오라 — 원형 네온 링 대체(경계선 없는 부드러운 광채, screen 합성)
+    VFX.auras = VFX.auras.filter(function (a) { return now - a.t0 < a.dur; });
+    for (i = 0; i < VFX.auras.length; i++) {
+      var ar = VFX.auras[i]; var pa = clamp((now - ar.t0) / ar.dur, 0, 1);
+      var envA = Math.sin(Math.PI * Math.min(1, pa * 1.04)) * (1 - pa * 0.30);
+      if (envA <= 0.01) { continue; }
+      var arx = ar.r * (0.84 + 0.24 * pa), ary = ar.r * (0.58 + 0.18 * pa);
+      ctx.save(); ctx.globalCompositeOperation = 'screen';
+      var ag = ctx.createRadialGradient(ar.x, ar.y, ar.r * 0.10, ar.x, ar.y, arx);
+      ag.addColorStop(0, 'rgba(255,226,160,' + (0.22 * envA).toFixed(3) + ')');
+      ag.addColorStop(0.48, 'rgba(244,178,66,' + (0.13 * envA).toFixed(3) + ')');
+      ag.addColorStop(0.82, 'rgba(168,74,28,' + (0.05 * envA).toFixed(3) + ')');
+      ag.addColorStop(1, 'rgba(120,52,18,0)');
+      ctx.fillStyle = ag;
+      ctx.beginPath(); ctx.ellipse(ar.x, ar.y, arx, ary, 0, 0, 6.283); ctx.fill();
+      ctx.restore();
     }
     VFX.sparks = VFX.sparks.filter(function (s) { return now - s.t0 < s.life; });
     for (i = 0; i < VFX.sparks.length; i++) {
@@ -14547,7 +13938,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     showSkillPill(nm, pal.main, '🗡');
     var offs = [-0.17, 0.13, -0.04];
     if (type === 'dragon') {
-      setTimeout(function () { addStar(dPx, rec.dy, pal.lite, 12, 200); addRing(dPx, rec.dy, 8, sH * 0.40, pal.main, 420, 2.2); addSparks(dPx, rec.dy, 12, pal.hi, 300, 0, 140); addSparks(dPx, rec.dy, 6, '#ffffff', 260, 0, 100); addFlash(pal.main, 0.05, 150); }, delay + 600);
+      setTimeout(function () { addStar(dPx, rec.dy, pal.lite, 12, 200); addEmberAura(dPx, rec.dy, sH * 0.42, 620); addSparks(dPx, rec.dy, 12, pal.hi, 300, 0, 140); addSparks(dPx, rec.dy, 6, '#ffffff', 260, 0, 100); addFlash(pal.main, 0.05, 150); }, delay + 600);
       SFX.dragon();
     } else if (type === 'serpent') {
       for (var i = 0; i < 3; i++) {
@@ -14559,10 +13950,10 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
           }, delay + 140 + ii * 150);
         })(i);
       }
-      setTimeout(function () { addRing(dPx, rec.dy, 8, sH * 0.36, pal.main, 380, 2.2); SFX.clang(); }, delay + 470);
+      setTimeout(function () { addEmberAura(dPx, rec.dy, sH * 0.38, 560); SFX.clang(); }, delay + 470);
       SFX.serpent();
     } else if (type === 'meteor') {
-      setTimeout(function () { addStar(dPx, gy - 10, '#fff7d6', 14, 210); addRing(dPx, gy, 8, sH * 0.46, '#fb923c', 460, 2.8); addSparks(dPx, gy, 14, '#fdba74', 320, 0, -30); addFlash('#f97316', 0.06, 140); addShake(8, 360); addZoom(0.055, dPx / W, 0.56, 340); SFX.clang(); SFX.boom(); }, delay + impactMs);
+      setTimeout(function () { addStar(dPx, gy - 10, '#fff7d6', 14, 210); addEmberAura(dPx, gy, sH * 0.48, 640); addSparks(dPx, gy, 14, '#fdba74', 320, 0, -30); addFlash('#f97316', 0.06, 140); addShake(8, 360); addZoom(0.055, dPx / W, 0.56, 340); SFX.clang(); SFX.boom(); }, delay + impactMs);
       SFX.meteor();
     } else if (type === 'thunder') {
       setTimeout(function () { addStar(dPx, rec.dy, '#f0fdff', 12, 190); addSparks(dPx, rec.dy, 14, pal.hi, 360, 0, 220); addFlash('#dff6ff', 0.10, 110); addShake(7, 300); addZoom(0.05, dPx / W, 0.5, 320); }, delay + 40);
@@ -14804,12 +14195,12 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       }
     } else if (kd === 'thunder') {
       var tx = s.dx, ty = gy;
-      for (i = 0; i < 3; i++) {
-        q = clamp((el - 30 - i * 90) / 460, 0, 1);
+      for (i = 0; i < 2; i++) {
+        q = clamp((el - 30 - i * 110) / 460, 0, 1);
         if (q <= 0 || q >= 1) { continue; }
         var trr = sH * (0.16 + 0.72 * easeOutExpo(q));
-        ctx.globalAlpha = clamp((1 - q) * 0.55, 0, 1);
-        ctx.strokeStyle = i % 2 ? '#f0fdff' : '#67e8f9'; ctx.lineWidth = 1.4 + (i === 0 ? 0.8 : 0);
+        ctx.globalAlpha = clamp((1 - q) * 0.20, 0, 1);
+        ctx.strokeStyle = i % 2 ? '#ffe9c4' : '#f4b242'; ctx.lineWidth = 1.0 + (i === 0 ? 0.4 : 0);
         ctx.beginPath(); ctx.ellipse(tx, ty + 1, trr, trr * 0.30, 0, 0, 6.283); ctx.stroke();
       }
       for (i = 0; i < 4; i++) {
@@ -15349,6 +14740,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     'ganning', 'taishi', 'huanggai', 'zhoutai', 'zhangbao', 'huaxiong', 'sunce'];
   var SPRITE_ATK_KEYS = [];
   for (var sk0 = 0; sk0 < SPRITE_KEYS.length; sk0++) { SPRITE_ATK_KEYS.push(SPRITE_KEYS[sk0] + '_atk'); }
+  var SPRITE_PORTRAIT_POS = __SPRITE_PORTRAIT_POS_JSON__;
   var SPRITE_IMG = {}, SPRITE_SIL = {}, SPRITE_TINT = {}, ARENA_SCENE_IMG = null;
   var HAS_FILTER = (typeof CanvasRenderingContext2D !== 'undefined') && ('filter' in CanvasRenderingContext2D.prototype);
   var WCOL = { '청룡언월도': '#22d3ee', '장팔사모': '#a855f7', '방천화극': '#ef4444', '철척사모': '#f97316', '삼첨도': '#eab308' };
@@ -16437,54 +15829,24 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     ctx.restore();
   }
 
-  /* ── 적벽 화계 바람 줄기 ── */
-  var FIRE_WIND = { angle: -0.35, strength: 1, target: -0.35 };
-  function drawFireWind(ctx, w, h, now) {
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    FIRE_WIND.angle += (FIRE_WIND.target - FIRE_WIND.angle) * 0.04;
-    if (FIRE_WIND.strength <= 0.05) { ctx.restore(); return; }
-    ctx.strokeStyle = 'rgba(186,230,253,0.35)'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
-    for (var i = 0; i < 14; i++) {
-      var ph = (now * 0.00012 * (0.6 + (i % 5) * 0.15) + i * 0.13) % 1;
-      var y = ((i * 53) % 100) / 100 * h;
-      var x = ph * (w + 160) - 80;
-      var len = 26 + (i % 4) * 14;
-      var dx = Math.cos(FIRE_WIND.angle) * len, dy = Math.sin(FIRE_WIND.angle) * len;
-      ctx.globalAlpha = 0.25 + 0.35 * Math.sin(ph * Math.PI);
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dx, y + dy); ctx.stroke();
-    }
-    ctx.restore();
-  }
-  function setFireWind(wind) {
-    if (wind === '동남풍') { FIRE_WIND.target = -0.42; FIRE_WIND.strength = 1; }
-    else if (wind === '서북풍') { FIRE_WIND.target = Math.PI - 0.42; FIRE_WIND.strength = 1; }
-    else { FIRE_WIND.target = -1.2; FIRE_WIND.strength = 0.0; }
-  }
-
   var lastT = performance.now();
   function loop(now) {
     requestAnimationFrame(loop);
     var t = now < VFX.stopUntil ? VFX.frozenAt : now;
     if (now >= VFX.stopUntil) { VFX.frozenAt = now; }
-    var isFire = S.tab === 'fire';
-    var cv = isFire ? fireCv : duelCv;
-    var ctx = isFire ? fireCtx : duelCtx;
+    var cv = duelCv;
+    var ctx = duelCtx;
     if (!cv || !ctx) { return; }
-    var secId = 'sec' + (isFire ? 'Fire' : (S.tab === 'rank' ? 'Rank' : 'Duel'));
+    var secId = 'sec' + (S.tab === 'rank' ? 'Rank' : 'Duel');
     var sec = $(secId);
     if (sec && sec.classList.contains('hidden')) { return; }
     var dim = fit(cv);
     ctx.setTransform(dim.dpr, 0, 0, dim.dpr, 0, 0);
     ctx.clearRect(0, 0, dim.w, dim.h);
-    if (isFire) {
-      drawAmbient(ctx, AMB.fire, dim.w, dim.h, t, true);
-      drawFireWind(ctx, dim.w, dim.h, t);
-      drawEffectsBack(ctx, dim.w, dim.h, t);
-      drawEffects(ctx, dim.w, dim.h, t);
-    } else if (S.tab === 'duel') {
+    if (S.tab === 'duel') {
       drawDuelScene(ctx, dim.w, dim.h, now, t);
     }
-    var st = isFire ? $('fireStage') : duelCv;
+    var st = duelCv;
     if (now < VFX.shakeEnd && VFX.shake > 0.3) {
       var k = (VFX.shakeEnd - now) / 320;
       st.style.transform = 'translate(' + (Math.sin(now * 0.09) * VFX.shake * k).toFixed(1) + 'px,' + (Math.cos(now * 0.13) * VFX.shake * 0.6 * k).toFixed(1) + 'px)';
@@ -16564,30 +15926,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   /* ── [v2.2.0] HUD 초상화 썸네일 — 각 전투원 원화의 머리 부분을 크롭해 그린다 ── */
   var PORTRAIT_INFO = {};
   function portraitInfo(key, img) {
+    /* [v2.4.0] 얼굴 포커스 맵(SPRITE_PORTRAIT_POS) 우선 — 관우·여포 등 무기 날이 아니라 얼굴 중심을 크롭한다 */
     if (PORTRAIT_INFO[key]) { return PORTRAIT_INFO[key]; }
-    var info = { cx: 0.5, top: 0.05 };
-    try {
-      var S0 = 80, c = document.createElement('canvas'); c.width = S0; c.height = S0;
-      var x = c.getContext('2d');
-      var iw = img.naturalWidth, ih = img.naturalHeight;
-      var sc = Math.min(S0 / iw, S0 / ih);
-      var dw = iw * sc, dh = ih * sc, ox = (S0 - dw) / 2, oy = (S0 - dh) / 2;
-      x.drawImage(img, ox, oy, dw, dh);
-      var data = x.getImageData(0, 0, S0, S0).data;
-      var ty = -1, xx, yy;
-      for (yy = 0; yy < S0 && ty < 0; yy++) {
-        for (xx = 0; xx < S0; xx++) { if (data[(yy * S0 + xx) * 4 + 3] > 120) { ty = yy; break; } }
-      }
-      if (ty < 0) { ty = 0; }
-      var yEnd = Math.min(S0, ty + Math.max(4, Math.round(0.20 * dh)));
-      var sumX = 0, cnt = 0;
-      for (yy = ty; yy < yEnd; yy++) {
-        for (xx = 0; xx < S0; xx++) { if (data[(yy * S0 + xx) * 4 + 3] > 120) { sumX += xx; cnt++; } }
-      }
-      var cxSq = cnt ? (sumX / cnt) : (ox + dw * 0.5);
-      info.cx = clamp((cxSq - ox) / dw, 0.08, 0.92);
-      info.top = clamp((ty - oy) / dh, 0.0, 0.6);
-    } catch (e) {}
+    var info = { cx: 0.5, cy: 0.2 };
+    var pp = (typeof SPRITE_PORTRAIT_POS !== 'undefined' && SPRITE_PORTRAIT_POS[key]) ? SPRITE_PORTRAIT_POS[key] : null;
+    if (pp) { info = { cx: pp[0], cy: pp[1] }; }
     PORTRAIT_INFO[key] = info;
     return info;
   }
@@ -16604,9 +15947,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (!img || !img.naturalWidth) { return; }
     var iw = img.naturalWidth, ih = img.naturalHeight;
     var info = portraitInfo(key, img);
-    var half = 0.145 * ih;
+    var half = 0.105 * ih;
     var sx = clamp(info.cx * iw - half, 0, Math.max(0, iw - half * 2));
-    var sy = clamp(info.top * ih - 0.03 * ih, 0, Math.max(0, ih - half * 2));
+    var sy = clamp(info.cy * ih - half, 0, Math.max(0, ih - half * 2));
     try { ctx.drawImage(img, sx, sy, half * 2, half * 2, 0, 0, W, H); } catch (e) {}
   }
   function paintPortraits() {
@@ -16753,37 +16096,6 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     syncRigs();
   }
 
-  function renderFire() {
-    var f = S.state.fire, sc = f.scenario, lr = f.last_result;
-    var chips = '';
-    if (sc) {
-      chips += '<span class="sc wind">풍향 ' + esc(sc.wind) + '</span><span class="sc terrain">지형 ' + esc(sc.terrain) + '</span><span class="sc form">적 진형 ' + esc(sc.formation) + '</span>';
-      if (sc.lured) { chips += '<span class="sc form">협곡 유인됨</span>'; }
-      $('fireBadge').textContent = 'ROUND ' + sc.turn + '/2 — ' + esc(sc.turn === 1 ? '1턴 포석' : '2턴 결행');
-      setFireWind(sc.wind);
-    } else {
-      chips += '<span class="sc">전장 대기 중</span>';
-      $('fireBadge').textContent = '적벽 화계';
-      setFireWind('');
-    }
-    $('fireChips').innerHTML = chips;
-    $('fireT1').classList.toggle('hidden', !(sc && sc.turn === 1));
-    $('fireT2').classList.toggle('hidden', !(sc && sc.turn === 2));
-    $('bFireStart').disabled = !!sc && sc.turn === 2;
-    $('bFireExtra').disabled = f.extra_left <= 0 || f.food < f.extra_food_cost;
-    $('fireInfo').innerHTML = '오늘 남은 화계: <b>' + f.total_left + '회</b> (무료 ' + f.free_left + '/3 · 추가 ' + f.extra_left + '/2) · 보유 군량 ' + f.food + '석 · 승리: 파괴방지권 +' + f.win_tickets + '장 + ' + esc(fmtWon(f.win_gold)) + ' · 패배 위로금 ' + esc(fmtWon(f.consolation_gold)) + ' · 누적 성공 ' + f.solved + '회';
-    var logEl = $('fireLog');
-    if (sc && sc.turn === 1) {
-      logEl.textContent = '🔥 풍향 ' + sc.wind + ' · 지형 ' + sc.terrain + ' · 적 진형 ' + sc.formation + '\\n1턴 포석을 고르십시오: 연환계 / 위장퇴각 / 기우제';
-    } else if (sc && sc.turn === 2) {
-      logEl.textContent = '1턴 포석: ' + sc.prep + '\\n' + (sc.prep_note || '') + '\\n현재 전장: 풍향 ' + sc.wind + ' · 지형 ' + sc.terrain + ' · 적 진형 ' + sc.formation + '\\n2턴 결행을 고르십시오: 화공 / 수공 / 매복';
-    } else if (lr) {
-      logEl.textContent = '직전 결과: ' + lr.my_move + ' — ' + (lr.win ? '대성공!' : '실패…') + '\\n' + lr.narrative;
-    } else if (!logEl.textContent || logEl.textContent.indexOf("'화계 시작'") >= 0) {
-      logEl.textContent = "'화계 시작'으로 전장을 여십시오.";
-    }
-  }
-
   function ratingCardHtml(rw) {
     var r = rw && rw.rating;
     if (!r) { return ''; }
@@ -16828,7 +16140,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var my = lb.my || {};
     var tiers = lb.tiers || [];
     var t = my.tier || {};
-    $('rankHead').innerHTML = '시즌 <b>' + esc(lb.season_key) + ' (S' + lb.season_num + ')</b> · ' + esc(lb.start) + ' ~ ' + esc(lb.end) + ' · 남은 시간 <b>' + esc(lb.remaining_text) + '</b><br>※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)';
+    $('rankHead').innerHTML = '시즌 <b>' + esc(lb.season_key) + ' (S' + lb.season_num + ')</b> · ' + esc(lb.start) + ' ~ ' + esc(lb.end) + ' · <span style="white-space:nowrap">남은 시간 <b>' + esc(lb.remaining_text) + '</b></span><br>※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. <span style="white-space:nowrap">(연습 수련 제외)</span>';
     var mh = '<div class="myRankCard">';
     mh += '<div class="myRankTop"><div><div style="font-size:11px;color:#b9a7a2;font-weight:800">내 관직' + (my.rank ? (' · ' + my.rank + '위') : '') + '</div>';
     if (my.placed) {
@@ -16865,7 +16177,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var rows = '';
     if (!lb.rows.length) { rows = '<div class="emptyState">아직 이번 시즌에 검을 든 주군이 없습니다 — 첫 유저 대결로 1위와 첫 관직에 오르십시오!</div>'; }
     lb.rows.forEach(function (r) {
-      var spr = r.general_sprite ? ('<img src="/img/sprite/' + encodeURIComponent(r.general_sprite) + '.webp" alt="" onerror="this.remove()">') : '';
+      var spr = r.general_sprite ? portraitHtml(r.general_sprite, 's28') : '';
       var isMe = r.is_me || lb.my_rank === r.rank;
       rows += '<div class="rankRow' + (isMe ? ' me' : '') + '">' +
         '<div class="rrRank">' + r.rank + '</div>' +
@@ -16886,9 +16198,10 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     } else {
       var ch = '';
       champs.forEach(function (c) {
+        var _cskey = c.sprite || String(c.sprite_url || '').split('/').pop().replace('.webp', '') || 'wanderer';
         ch += '<div class="champCard" style="border-color:' + esc(c.grade_color || '#4a2523') + '66">' +
           '<div class="ccEl">' + Number(c.rating).toLocaleString() + '</div>' +
-          '<div class="ccTop"><img class="ccSprite" src="' + esc(c.sprite_url || '') + '" alt="" onerror="this.remove()">' +
+          '<div class="ccTop">' + portraitHtml(_cskey, 's46') +
           '<div><div class="ccGen" style="color:' + esc(c.grade_color || '#f3e6e1') + '">' + esc(c.general) + '</div>' +
           '<div class="ccGrade" style="color:' + esc(c.grade_color || '#94a3b8') + '">' + esc(c.grade_icon || '') + ' ' + esc(c.grade) + '</div></div></div>' +
           '<div class="ccChamp">👑 ' + esc(c.name) + ' <small style="color:#c9b6b0">[' + esc(c.faction) + ']</small></div>' +
@@ -16919,11 +16232,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     } else { $('rankLast').textContent = '아직 결산된 시즌이 없습니다. (S1 결산: 2027-01-18 00:00 KST)'; }
     showRankSub(S.rankSub || 'overall');
   }
-  function renderAll() { if (!S.state) { return; } renderHeader(); renderDuel(); renderFire(); renderRank(); renderPvp(); }
+  function renderAll() { if (!S.state) { return; } renderHeader(); renderDuel(); renderRank(); renderPvp(); }
 
   function showTab(tab) {
     S.tab = tab;
-    ['duel', 'fire', 'rank'].forEach(function (t) {
+    ['duel', 'rank'].forEach(function (t) {
       $('sec' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== tab);
       $('tab' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('on', t === tab);
     });
@@ -17605,101 +16918,6 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     else { S.state = d.state; S.base = d.state; renderAll(); }
   }
 
-  /* ── 적벽 화계 애니메이션 ── */
-  function showFireResult(text, color) {
-    var el = $('fireResult'); el.textContent = text; el.style.color = color;
-    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
-  }
-  async function fireAnim(ev) {
-    var w = $('fireStage').clientWidth || 400, h = $('fireStage').clientHeight || 200;
-    if (ev.turn === 1) {
-      var mv = ev.my_move;
-      if (mv === '기우제') {
-        SFX.rain();
-        for (var i = 0; i < 46; i++) { VFX.rain.push({ x: rnd(0, w), y: rnd(0, h), t0: performance.now() + rnd(0, 300), dur: rnd(600, 1100) }); }
-        FIRE_WIND.target = -0.42; FIRE_WIND.strength = 1;
-        addRing(w / 2, h * 0.3, 8, 130, '#7dd3fc', 700, 3);
-        addFlash('#38bdf8', 0.18, 240);
-        await sleep(520);
-      } else if (mv === '연환계') {
-        SFX.clang();
-        for (var k = 0; k < 6; k++) { addRing(w * (0.15 + k * 0.14), h * (0.55 + (k % 2) * 0.08), 4, 44, '#fbbf24', 520 + k * 60, 3); }
-        addSparks(w / 2, h * 0.62, 24, '#fbbf24', 220);
-        await sleep(480);
-      } else {
-        SFX.whoosh();
-        for (var b = 0; b < 5; b++) { addSparks(w * (0.2 + b * 0.16), h * (0.55 + (b % 2) * 0.1), 8, '#a5b4fc', 150); }
-        addFlash('#6366f1', 0.12, 200);
-        await sleep(380);
-      }
-      return;
-    }
-    var eff = ev.effect;
-    if (ev.win && eff === 'fire') {
-      SFX.arrow(); setFireWind('동남풍');
-      for (var a = 0; a < 36; a++) {
-        VFX.arrows.push({
-          x0: w * rnd(-0.3, 0.25), y0: h * rnd(-0.1, 0.2), x1: w * rnd(0.45, 1.02), y1: h * rnd(0.5, 0.98),
-          arc: rnd(60, 150), t0: performance.now() + a * 32, dur: rnd(320, 520), boomed: false
-        });
-      }
-      for (var e2 = 0; e2 < 26; e2++) { addSparks(rnd(w * 0.35, w), rnd(h * 0.5, h), 10, '#fdba74', 200); }
-      for (var r2 = 0; r2 < 5; r2++) { addRing(rnd(w * 0.4, w * 0.95), rnd(h * 0.5, h * 0.95), 6, rnd(70, 150), '#fb923c', 600 + r2 * 120, 4); }
-      addShake(9, 600); addFlash('#f97316', 0.28, 300); SFX.boom();
-      await sleep(1900);
-      showFireResult('파괴방지권 +1장!', '#fde047');
-      if (ev.reward && ev.reward.win) { SFX.win(); }
-    } else if (ev.win && eff === 'water') {
-      SFX.wave(); addFlash('#22d3ee', 0.22, 220);
-      for (var wv = 0; wv < 3; wv++) { VFX.waves.push({ t0: performance.now() + wv * 180, dur: 1100 + wv * 80, dir: 1 }); }
-      for (var sp2 = 0; sp2 < 22; sp2++) { addSparks(rnd(0, w), rnd(h * 0.4, h), 10, '#67e8f9', 220); }
-      addShake(7, 520);
-      await sleep(1400);
-      showFireResult('수공 대성공!', '#67e8f9'); SFX.win();
-    } else if (ev.win && eff === 'ambush') {
-      SFX.ambush();
-      for (var bl = 0; bl < 9; bl++) {
-        VFX.blades.push({ x0: rnd(w * 0.3, w * 0.9), y0: rnd(h * 0.2, h * 0.6), x1: rnd(w * 0.3, w * 0.9), y1: rnd(h * 0.45, h * 0.85), color: bl % 2 ? '#c084fc' : '#f472b6', t0: performance.now() + bl * 70, dur: 480 });
-      }
-      addFlash('#a855f7', 0.2, 200); addShake(6, 380);
-      await sleep(1200);
-      showFireResult('매복 대성공!', '#c084fc'); SFX.win();
-    } else {
-      if (eff === 'fire_back' || eff === 'fire_smoke') { SFX.arrow(); addFlash('#7f1d1d', 0.25, 260); addSparks(w * 0.2, h * 0.6, 14, '#f87171', 140); }
-      else if (eff === 'water_back' || eff === 'water_fail') { SFX.wave(); addFlash('#475569', 0.2, 240); }
-      else if (eff === 'ambush_fail') { addFlash('#334155', 0.2, 200); }
-      else { addFlash('#334155', 0.2, 200); }
-      addShake(4, 260);
-      await sleep(700);
-      showFireResult('실패…', '#94a3b8'); SFX.lose();
-    }
-  }
-  async function doFireStart() {
-    if (S.busy) { return; }
-    S.busy = true; ac();
-    var d = await api('/전장/fire/start', {});
-    S.busy = false;
-    if (!d.ok) { $('fireLog').textContent = d.error || ''; SFX.tick(); return; }
-    S.state = d.state; S.base = d.state; renderAll(); SFX.whoosh();
-  }
-  async function doFireMove(move) {
-    if (S.busy) { return; }
-    S.busy = true; ac();
-    var d = await api('/전장/fire/move', { move: move });
-    S.busy = false;
-    if (!d.ok) { $('fireLog').textContent = d.error || ''; SFX.tick(); return; }
-    await fireAnim(d.event);
-    S.state = d.state; S.base = d.state; renderAll();
-    if (d.event && d.event.log_lines) { $('fireLog').textContent = d.event.log_lines.join('\\n'); }
-  }
-  async function doFireExtra() {
-    if (S.busy) { return; }
-    S.busy = true;
-    var d = await api('/전장/fire/extra', {});
-    S.busy = false;
-    if (!d.ok) { $('fireLog').textContent = d.error || ''; return; }
-    S.state = d.state; S.base = d.state; renderAll(); $('fireLog').textContent = d.message || ''; SFX.tick();
-  }
   async function doSummon() {
     if (S.busy) { return; }
     S.busy = true;
@@ -18096,8 +17314,6 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       if (t) { doDuelStart(t.getAttribute('data-tier'), ''); return; }
       var o = e.target.closest ? e.target.closest('[data-opp]') : null;
       if (o) { doDuelStart('', o.getAttribute('data-opp')); return; }
-      var f = e.target.closest ? e.target.closest('[data-fire]') : null;
-      if (f) { ac(); doFireMove(f.getAttribute('data-fire')); return; }
       var pj = e.target.closest ? e.target.closest('[data-pvpjoin]') : null;
       if (pj) { ac(); pvpJoin(pj.getAttribute('data-pvpjoin')); return; }
       var pb = e.target.closest ? e.target.closest('[data-pvpback]') : null;
@@ -18117,10 +17333,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     setInterval(updatePvpTimer, 200);
     PVP.lobbyPoll = setInterval(pvpLobbyTick, 2500);
     document.addEventListener('visibilitychange', function () { if (!document.hidden && PVP.code && !PVP.playing && !PVP.fetching) { pvpPollTick(); } });
-    $('bFireStart').addEventListener('click', doFireStart);
     var bs = $('bSummon');
     if (bs) { bs.addEventListener('click', doSummon); }
-    $('bFireExtra').addEventListener('click', doFireExtra);
     $('sndBtn').addEventListener('click', function () { S.sound = !S.sound; $('sndBtn').textContent = S.sound ? '🔊' : '🔇'; if (S.sound) { ac(); SFX.tick(); } });
     window.addEventListener('resize', function () { lastCssW = 0; ARENA_BG.cv = null; syncRigs(); });
   }
@@ -18129,17 +17343,12 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     initRigs();
     preloadSprites();
     duelCv = $('duelCanvas'); duelCtx = duelCv.getContext('2d');
-    fireCv = $('fireCanvas'); fireCtx = fireCv.getContext('2d');
-    initAmbient(AMB.fire, 56);
     bind();
     requestAnimationFrame(loop);
     loadState().then(function () {
       if (S.state && S.state.duel && S.state.duel.active) {
         var d = S.state.duel;
         $('duelLog').textContent = (d.enemy_cue || '') + '\\nROUND ' + (d.round || 1) + ' — 무공을 고르십시오.';
-      }
-      if (S.state && S.state.fire && S.state.fire.scenario) {
-        setFireWind(S.state.fire.scenario.wind);
       }
       pvpBootRestore();
     });
@@ -18193,6 +17402,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 </script>
 </body>
 </html>"""
+# [v2.4.0] 얼굴 포커스 초상화 맵을 /전장 템플릿 JS 에 주입 (스프라이트 키 → 얼굴 중심 정규화 좌표)
+ARENA_PAGE_TEMPLATE = ARENA_PAGE_TEMPLATE.replace(
+    "__SPRITE_PORTRAIT_POS_JSON__", json.dumps(SPRITE_PORTRAIT_POS, ensure_ascii=False))
 
 
 def _arena_html_login(msg=None, name_value="", room_value=""):
@@ -18359,7 +17571,7 @@ def arena_duel_start():
 def arena_duel_move():
     def _fn(db, uid, player, now, body):
         move = str(body.get("move") or "").strip()
-        ok, res = duel_round(player, move, now)
+        ok, res = duel_round(player, move, now, db=db)
         if not ok:
             return 200, {"ok": False, "error": res, "csrf": trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, "")), "state": _arena_public_state(db, uid, player, now)}
         return 200, _arena_state_payload(db, uid, player, now, event=res)
@@ -18369,7 +17581,7 @@ def arena_duel_move():
 @app.route(ARENA_PATH + "/duel/forfeit", methods=["POST"])
 def arena_duel_forfeit():
     def _fn(db, uid, player, now, body):
-        ok, res = duel_forfeit(player, now)
+        ok, res = duel_forfeit(player, now, db=db)
         if not ok:
             return 200, {"ok": False, "error": res, "csrf": trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, "")), "state": _arena_public_state(db, uid, player, now)}
         return 200, _arena_state_payload(db, uid, player, now, event=res)
@@ -18509,37 +17721,6 @@ def arena_pvp_rooms():
     return jsonify(payload), 200
 
 
-@app.route(ARENA_PATH + "/fire/start", methods=["POST"])
-def arena_fire_start():
-    def _fn(db, uid, player, now, body):
-        ok, res = fire_start(player, now)
-        if not ok:
-            return 200, {"ok": False, "error": res, "csrf": trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, "")), "state": _arena_public_state(db, uid, player, now)}
-        return 200, _arena_state_payload(db, uid, player, now)
-    return _arena_handle(_fn)
-
-
-@app.route(ARENA_PATH + "/fire/move", methods=["POST"])
-def arena_fire_move():
-    def _fn(db, uid, player, now, body):
-        move = str(body.get("move") or "").strip()
-        ok, res = fire_move(player, move, now)
-        if not ok:
-            return 200, {"ok": False, "error": res, "csrf": trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, "")), "state": _arena_public_state(db, uid, player, now)}
-        return 200, _arena_state_payload(db, uid, player, now, event=res)
-    return _arena_handle(_fn)
-
-
-@app.route(ARENA_PATH + "/fire/extra", methods=["POST"])
-def arena_fire_extra():
-    def _fn(db, uid, player, now, body):
-        ok, msg = fire_buy_extra(player, now)
-        if not ok:
-            return 200, {"ok": False, "error": msg, "csrf": trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, "")), "state": _arena_public_state(db, uid, player, now)}
-        return 200, _arena_state_payload(db, uid, player, now, message=msg)
-    return _arena_handle(_fn)
-
-
 @app.route(ARENA_PATH + "/summon", methods=["POST"])
 def arena_summon():
     def _fn(db, uid, player, now, body):
@@ -18581,11 +17762,68 @@ def img_duel_frame(token):
 
 
 FALLBACK_TEXT = (
-    "주군, 아직 정해지지 않은 군령입니다. '튜토리얼'을 명하시면 천하 경영의 도리를 아뢰겠습니다.\n\n"
-    "주요 군령: 튜토리얼 · 내정보 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 영지목록 · 영지점령 · 영지강화 · 영지쟁탈 · 보급 · 보급로 · 약탈 · 출석 · 의뢰 · 토벌 · 방지권 · 파방 · 둔전 · 군량 · 채굴 · 대장간 · 명장 공방 · 전쟁 · 미션 · 확률표 · 랭킹 · 거래소 · 군령 · /지도"
-    "\n"
-    "신규 군령: 장군(명장 22인) · 장군 소환 · 장군 훈련 · 환생 · 천하비무(천하비무 초급/중급/상급/여포/유저이름) · 천하비무 랭킹 · 화계(적벽 화계) · /전장"
+    "주군, 아직 정해지지 않은 군령입니다. '튜토리얼'을 명하시면 핵심만 짧게 아뢰겠습니다.\n"
+    "주요 군령: 튜토리얼 · 내정보 · 기록 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 병력 · 영지목록 · 영지점령 · 영지강화 · 약탈 · 출석 · 둔전 · 군량 · 채굴 · 대장간 · 명장 공방 · 전쟁 · 미션 · 확률표 · 랭킹 · 거래소 · 군령 · /지도\n"
+    "천하비무: 천하비무 · 천하비무 랭킹 · /전장 · 장군 · 장군 소환 · 장군 훈련 · 환생"
 )
+
+REMOVED_FEATURE_TEXT = "해당 기능은 간소화 업데이트로 정리되었습니다. '도움말' 또는 '튜토리얼'을 확인해 주십시오."
+
+
+def _removed_feature_reply():
+    """[v2.4.0] 정리된 기능(의뢰소·토벌·적벽 화계·철강화/숫돌·군량 환전·보급)을 입력했을 때의 짧은 안내 한 줄."""
+    return kakao_text(REMOVED_FEATURE_TEXT, [qr("튜토리얼"), qr("내정보"), qr("천하비무"), qr("기록")])
+
+
+def _is_removed_feature_cmd(compact: str) -> bool:
+    """[v2.4.0] 간소화로 정리된 명령 계열 판별(공백 제거된 compact 입력)."""
+    ct = compact or ""
+    if not ct:
+        return False
+    if ct in ("연환계", "위장퇴각", "기우제", "수공", "매복", "화공", "화계추가", "화계추가하기", "적벽추가",
+              "군량의뢰", "군량토벌", "군량환전", "무료강화", "연마", "대장간숫돌", "보스", "던전", "토벌메뉴"):
+        return True
+    if ct.startswith(("의뢰", "일일의뢰", "순찰", "수주", "토벌", "화계", "적벽", "군량의뢰", "군량토벌", "군량환전",
+                      "숫돌", "철강화", "현철강화", "철파방강화", "파방철강화", "무료강화", "연마",
+                      "보스", "던전")):
+        return True
+    if ct in ("보급", "일일보급", "군량보급", "군자금", "무료보급", "보급받기"):
+        return True
+    if ct.startswith("보급") and not ct.startswith(("보급로", "보급선")):
+        return True
+    return False
+
+
+def _cmd_record(db: dict, player: dict, now: int):
+    """[v2.4.0] '기록' — 내 최근 5전 전적 + 천하 속보 최신 5줄. 비밀 정보 없음 · 1,000자 이내."""
+    recent = _duel_recent_public(player)
+    feed = _arena_feed_read(db, limit=5)
+    lines = ["📜 [기록 — 최근 전적 · 천하 속보]"]
+    if recent:
+        lines.append("")
+        lines.append("⚔️ 내 최근 5전")
+        for it in recent[:DUEL_RECENT_MAX]:
+            res = "무" if it["draw"] else ("승" if it["won"] else "패")
+            d_txt = f"{it['delta']:+d}" if it["delta"] else "0"
+            tag = " ⚡하극상" if it["is_upset"] else ""
+            when = f" · {it['time_text']}" if it["time_text"] else ""
+            lines.append(f"• {res} vs {it['opp_name']}({it['opp_general']}) {d_txt}{tag}{when}")
+    else:
+        lines.append("")
+        lines.append("⚔️ 아직 유저 대결 기록이 없습니다 — '천하비무'로 첫 대결을 시작하십시오.")
+    lines.append("")
+    lines.append("📰 천하 속보")
+    if feed:
+        for it in feed[:5]:
+            lines.append("• " + str(it.get("text", ""))[:72])
+    else:
+        lines.append("• 아직 천하에 울린 속보가 없습니다.")
+    lines.append("")
+    lines.append("더 보기: '내정보' · '천하비무 랭킹' · '/전장'")
+    text = "\n".join(lines)
+    if len(text) > 1000:
+        text = text[:999] + "…"
+    return kakao_text(text, [qr("내정보"), qr("천하비무 랭킹"), qr("천하비무"), qr("/전장")])
 
 
 def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int):
@@ -18606,11 +17844,15 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
         arg = u[2:].strip()
         return _cmd_gunryeong(db, player, uid, now, arg, True)
 
-    # ── [v1.8.0] ⚔️ 천하비무 · 🔥 적벽 화계 · 👑 명장 · 환생 · 🏆 천하비무 시즌 랭킹 ──
     compact_top = "".join(u.split())
+    # ── [v2.4.0] 간소화 업데이트 — 정리된 기능은 짧은 안내 한 줄(절대 광고하지 않는다) ──
+    if _is_removed_feature_cmd(compact_top):
+        return _removed_feature_reply()
+
+    # ── [v1.8.0] ⚔️ 천하비무 · 👑 명장 · 환생 · 🏆 천하비무 시즌 랭킹 ──
     # 진행 중인 천하비무의 무공 — 대결이 활성일 때만 최우선 처리
     if _duel_active(player.get("duel_session")) and compact_top in ("강격", "방비", "속격", "필살기", "검기"):
-        ok, res = duel_round(player, compact_top, now)
+        ok, res = duel_round(player, compact_top, now, db=db)
         if ok:
             return _duel_status_reply(player, player["duel_session"], res, now)
         return kakao_text(res, _duel_quick_replies(player["duel_session"], False), scene="duel")
@@ -18622,13 +17864,8 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
             return _cmd_duel(db, player, uid, now, u.strip()[len(_prefix):].strip())
     if compact_top in ("무장랭킹", "장군랭킹", "결투랭킹", "천하비무시즌랭킹"):
         return _cmd_duel_ranking(db, player, now)
-    # 🔥 적벽 화계 — 2턴 전술
-    if compact_top in ("화계", "적벽", "적벽화계"):
-        return _cmd_fire(db, player, now, "")
-    if compact_top in ("화계추가", "화계추가하기", "적벽추가"):
-        return _cmd_fire(db, player, now, "추가")
-    if compact_top in ("연환계", "위장퇴각", "기우제", "수공", "매복", "화공"):
-        return _cmd_fire(db, player, now, compact_top)
+    if compact_top in ("기록", "속보", "전장기록", "이력", "활동기록"):
+        return _cmd_record(db, player, now)
     # 👑 명장 22인 — 소환·장착·훈련·환생
     if compact_top in ("장군", "장군목록", "명장", "장군정보"):
         return _cmd_generals(db, player, now)
@@ -18688,9 +17925,6 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
             arg = ""
         return _cmd_upgrade(db, player, now, arg)
 
-    if u in ("보급", "군량보급", "군자금"):
-        return _cmd_supply(db, player, now)
-
     if u in ("보급로", "보급선", "수송로"):
         return _cmd_routes(db, player, now)
 
@@ -18736,12 +17970,6 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
     if compact in ("출석", "출석체크", "출첵", "일일출석"):
         return _cmd_attendance(db, player, now)
 
-    if compact in ("의뢰", "의뢰소", "일일의뢰", "순찰", "순찰의뢰"):
-        return _cmd_patrol(db, player, now, "")
-    for prefix in ("의뢰소", "의뢰", "수주", "순찰"):
-        if compact.startswith(prefix) and len(compact) > len(prefix):
-            return _cmd_patrol(db, player, now, compact[len(prefix):])
-
     # ── v1.1.1 파방 수동 전환: '파방강화'(원할 때만 방어 1회) · '파방' 별칭 ──
     PA_STRENGTHEN_ALIASES = (
         "파방강화", "방지강화", "보호강화", "검강화파방", "검강화방지권", "검강화보호",
@@ -18756,38 +17984,19 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
         return _cmd_food_menu(db, player, now)
     if compact in ("군량병력", "둔전모병"):
         return _cmd_food_troops(db, player, now)
-    if compact == "군량의뢰":
-        return _cmd_food_commission(db, player, now)
-    if compact == "군량토벌":
-        return _cmd_food_raid(db, player, now)
-    if compact == "군량환전":
-        return _cmd_food_exchange(db, player, now)
 
     if compact in ("채굴", "광산", "제련"):
         return _cmd_mine(db, player, now)
     if compact in ("대장간", "현철"):
         return _cmd_smith_menu(db, player, now)
-    if compact in ("철파방강화", "파방철강화"):
-        return _cmd_enhance(db, player, now, use_protection=True, free_with_iron=True)
-    if compact in ("철강화", "현철강화", "무료강화"):
-        return _cmd_enhance(db, player, now, free_with_iron=True)
     if compact in ("파방제작", "방지권제작", "대장간파방"):
         return _cmd_craft_ticket(db, player, now)
-    if compact in ("숫돌", "연마", "대장간숫돌"):
-        return _cmd_whetstone(db, player, now)
 
     if compact in ("방지권", "파괴방지권", "파괴방지", "보호권", "파방"):
         return _cmd_protect(db, player, now, "")
     for prefix in ("파괴방지권", "방지권", "파괴방지", "보호권", "파방"):
         if compact.startswith(prefix) and len(compact) > len(prefix):
             return _cmd_protect(db, player, now, compact[len(prefix):])
-
-    if compact in ("토벌", "보스", "던전", "토벌메뉴"):
-        return _cmd_raid_menu(db, player, now)
-    for prefix in ("토벌", "보스", "던전"):
-        if compact.startswith(prefix) and len(compact) > len(prefix):
-            tier = compact[len(prefix):]
-            return _cmd_raid(db, player, now, tier)
 
     # ── [v1.4.0] 전국옥새 이스터에그 — 비밀 명령은 비보유자에게는 평범한 미지의 군령(폴백)으로 보인다 ──
     #    (옥새 쟁탈/인장 쟁탈을 영지쟁탈보다 먼저 라우팅해야 '쟁탈'과 섞이지 않는다)
