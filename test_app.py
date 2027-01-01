@@ -2319,9 +2319,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -3208,9 +3208,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -4312,7 +4312,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4930,7 +4930,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6305,7 +6305,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6434,7 +6434,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
 
 
 
@@ -6786,7 +6786,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertEqual(h["scenes"], 18)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7578,7 +7578,7 @@ class TestV160Workshop(SamgukTestCase):
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertEqual(h["scenes"], 18)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -8167,7 +8167,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
@@ -8234,9 +8234,9 @@ class TestV181ArenaRig(SamgukTestCase):
 
     # ── 01: 버전 · 파이터 리그 메타(내 편 + 상대) · cue_kind · 0 비밀 누설 ──────
     def test_v181_01_fighter_rig_metadata_and_cue_kind(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
         self._give_general("u1", "여포", stars=2, level=10)
@@ -8395,9 +8395,9 @@ class TestV182SpriteArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.2 · 스프라이트 11종 파일(투명 WebP, 높이 560px, 폴더 < 1.5MB) ──────
     def test_v182_01_version_and_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 11)
         self.assertEqual(set(samguk.SPRITE_IDLE_KEYS), {"lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan",
                                                         "zhouyu", "wei_elite", "shu_elite", "wu_elite", "wanderer"})
@@ -8859,9 +8859,9 @@ class TestV183AttackPoseArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.3 · 공격 포즈 11종 파일(투명 WebP, 높이 560px) · idle 유지 · 폴더 < 2MB ──
     def test_v183_01_version_and_attack_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 11)
         self.assertEqual(len(samguk.SPRITE_ATK_KEYS), 11)
         self.assertEqual(set(samguk.SPRITE_ATK_KEYS), {k + "_atk" for k in samguk.SPRITE_IDLE_KEYS})
@@ -9075,7 +9075,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 01: 버전 · 씬 18종 · 명장 22인 4등급 카탈로그 ─────────────────────────
     def test_v180_01_version_scenes_and_general_catalog(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         self.assertEqual(len(samguk.SCENE_ASSETS), 18)
         for key in ("fire_attack", "general_summon", "duel"):
             self.assertIn(key, samguk.SCENE_ASSETS)
@@ -9086,7 +9086,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             im = Image.open(path)
             self.assertEqual(im.size, (800, 400), key)
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertEqual(h["scenes"], 18)
         # 등급 4단계 + 확률 합 100%
         self.assertEqual(samguk.GENERAL_GRADES, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
@@ -10717,9 +10717,9 @@ class TestV184LivePvPRooms(SamgukTestCase):
 
     # ── 01: 버전 · NON_PLAYER_DB_KEYS · 기본값 · players 불변 ─────────────────
     def test_v184_01_version_non_player_key_and_players_unchanged(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertIn("pvp_rooms", samguk.NON_PLAYER_DB_KEYS)
         self.assertEqual(samguk.PVP_ROOMS_KEY, "pvp_rooms")
         self.assertNotIn("pvp_rooms", [k for k, _ in samguk.player_items({"pvp_rooms": {"ABCD": {}}, "u1": {"name": "가"}})])
@@ -11326,7 +11326,7 @@ class TestV184LivePvPRooms(SamgukTestCase):
                      # v1.8.3 연출 유지 + v1.8.4 큰 휘두르기/줌/거대 검기
                      "SPRITE_ATK_KEYS", "_atk.webp", "drawCrescent", "crescentPath", "addSlash",
                      "addZoom", "VFX.zoom", "addGlint", "addStreaks", "addCracks", "windupFx", "dashFx",
-                     "scale: 1.18", "addZoom(0.088", "addZoom(0.092",
+                     "scale: 1.07", "addZoom(0.060", "addZoom(0.062",
                      # v1.8.5 몸통 기울기 상한(±0.32 rad) · 큰 검기 유지
                      "v1.8.5", "var tiltSum = p.lean + p.tilt + p.rot;", "Math.min(tiltAbs, 0.32)"):
             self.assertIn(must, page, must)
@@ -11404,9 +11404,9 @@ class TestV185SwingPolish(SamgukTestCase):
 
     # ── 01: 버전 1.8.5 · /health ────────────────────────────────────────────────
     def test_v185_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
 
@@ -11418,8 +11418,8 @@ class TestV185SwingPolish(SamgukTestCase):
                      "var tiltAbs = Math.abs(tiltSum);",
                      "if (tiltAbs <= 1.4) { tiltAbs = Math.min(tiltAbs, 0.32); }",
                      "var rot = tiltAbs * (tiltSum < 0 ? -1 : 1) * dir;",
-                     # 회피 구르기 360° 스핀 키프레임은 유지
-                     "rot: -6.283"):
+                     # [v2.1.0] 회피는 360° 구르기 대신 절제된 사이드스텝으로 (rot: -0.10)
+                     "x: sdX(def, DODGE_U), jump: 6, rot: -0.10"):
             self.assertIn(must, page, must)
         # 기존 극단 기울기 값 제거
         for gone in ("rot: -0.58", "rot: 0.58", "rot: 0.56", "rot: -0.56", "rot: -0.54",
@@ -11445,21 +11445,21 @@ class TestV185SwingPolish(SamgukTestCase):
                 self.assertLessEqual(abs(a + b), 0.2801, f"기울기 초과: lean={a} rot={b} :: {line.strip()[:120]}")
         self.assertGreater(checked, 80)
         # 새 완화 각도가 실제로 들어가 있다 (예비 +0.28 / 휘두르기 +0.26)
-        self.assertIn("lean: -0.118", page)
-        self.assertIn("rot: 0.13", page)
+        self.assertIn("lean: -0.10", page)
+        self.assertIn("rot: 0.06", page)
 
     # ── 03: 큰 휘두르기 연출(초승달·줌·스케일 팝) 유지 + 타격 위치 살짝 뒤로 ─────
     def test_v185_03_big_arc_zoom_kept_and_strike_pulled_back(self):
         page = self._page()
         for keep in ("drawCrescent", "crescentPath", 'kind === \'heavy\'', "sH * 0.56 * big", "sH * 0.51 * big", "kind === 'guard' ? 0.02 : 0.20",
-                     "addZoom(0.088", "addZoom(0.092", "scale: 1.18", "scale: 1.17",
+                     "addZoom(0.060", "addZoom(0.062", "scale: 1.07", "scale: 1.08",
                      "pvpApply", "playDuelEvent", "drawFighterSprite"):
             self.assertIn(keep, page, keep)
         # 타격 돌입 위치: 수비수 몸통 깊이(STRIKE_U - 10~-20) → 살짝 뒤(STRIKE_U + 0~+8)
         for gone in ("STRIKE_U - 10", "STRIKE_U - 12", "STRIKE_U - 14", "STRIKE_U - 18", "STRIKE_U - 20"):
             self.assertNotIn(gone, page, gone)
-        for must in ("STRIKE_U + 0", "STRIKE_U + 6", "STRIKE_U + 8", "STRIKE_U + 4", "STRIKE_U + 16",
-                     "CLASH_U + 14", "HOME_U - 56", "HOME_U - 52"):
+        for must in ("STRIKE_U + 16", "STRIKE_U + 14", "STRIKE_U + 12", "STRIKE_U + 8", "STRIKE_U + 10",
+                     "CLASH_U + 14", "HOME_U - 6", "HOME_U - 10"):
             self.assertIn(must, page, must)
         # 승리/패배·기절 연출은 종전 그대로
         for keep in ("function winScript", "function loseScript", "function bowScript", "function addZoom"):
@@ -11512,9 +11512,9 @@ class TestV190SmoothAnim(SamgukTestCase):
 
     # ── 01: 버전 1.9.0 · /health ────────────────────────────────────────────────
     def test_v190_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -11605,7 +11605,7 @@ class TestV190SmoothAnim(SamgukTestCase):
     def test_v190_06_previous_v185_and_backend_untouched(self):
         c, page = self._seed_client_and_page()
         for keep in ("var tiltSum = p.lean + p.tilt + p.rot;", "Math.min(tiltAbs, 0.32)",
-                     "function drawCrescent", "function crescentPath", "addZoom(0.088", "addZoom(0.092",
+                     "function drawCrescent", "function crescentPath", "addZoom(0.060", "addZoom(0.062",
                      "function drawGhosts", "function drawCueAura", "function rigScript",
                      "function playDuelEvent", "pvpApply", "drawFighterSprite"):
             self.assertIn(keep, page, keep)
@@ -11856,9 +11856,9 @@ class TestV191BossTicketCap(SamgukTestCase):
 
     # ── 01: 버전 · 상수 · 기존 여포 스탯 보존 ─────────────────────────────────
     def test_v191_01_version_constant_and_boss_stats_untouched(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertEqual(samguk.DUEL_AI_DAILY_TICKET_CAP, 3)
@@ -12048,7 +12048,7 @@ class TestV191BossTicketCap(SamgukTestCase):
         self.assertEqual(r.status_code, 302)
         page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
         self.assertIn("파방 1장(첫 승) + ' + (t.boss_ticket_rate || 35) + '% 추가 (하루 최대 ' + (t.boss_ticket_cap || 3) + '장)", page)
-        self.assertIn("삼국의 서막 v2.0.0", page)
+        self.assertIn("삼국의 서막 v2.1.0", page)
         # /전장/state — boss_tickets_today / boss_ticket_cap 노출
         st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
         self.assertTrue(st.get("ok"))
@@ -12124,9 +12124,9 @@ class TestV200SkillVfx(SamgukTestCase):
 
     # ── 01: 버전 2.0.0 · /health ────────────────────────────────────────────────
     def test_v200_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.0.0")
+        self.assertEqual(h["version"], "2.1.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -12147,24 +12147,31 @@ class TestV200SkillVfx(SamgukTestCase):
                      "'뇌정 반격파': { main: '#22d3ee', hi: '#fde047', lite: '#f0fdff', glow: '#38bdf8', acc: '#facc15' }",
                      "'태양 삼연광': { main: '#fbbf24', hi: '#fde68a', lite: '#fffbeb', glow: '#f59e0b', acc: '#fff7d6' }",
                      "function skillPal(name)", "function skillFxType(name)", "function weaponSkillOf(side)",
-                     # 청룡 파천참 — 이중 나선 용 파동 + 청록 번개 아크 + 비늘 불티
+                     # [v2.1.0] 유화풍 VFX 오버레이 스프라이트 — 8종 목록 + screen 합성 + preload/back/front 패스
+                     "var VFX_SPRITE_LIST = ['dragon_wave', 'serpent_thrust', 'meteor_impact', 'thunder_bolt', 'solar_rays', 'lubu_moon_slash', 'fire_wall', 'silver_whirlwind'];",
+                     "im.src = '/img/vfx/' + k + '.webp';", "function preloadVfxSprites()", "preloadVfxSprites();",
+                     "function drawVfxSprite(ctx, s, now, cfg, pass)", "globalCompositeOperation = 'screen';",
+                     "function drawVfxAccents(ctx, s, now)", "function drawV200Back(ctx, w, h, now)",
+                     "var SIG_LAYER = 'front';", "var SIG_SPRITE = {",
+                     "dragon: { key: 'dragon_wave', layer: 'back', alpha: 0.90", "serpent: { key: 'serpent_thrust', layer: 'front', alpha: 0.84",
+                     "meteor: { key: 'meteor_impact', layer: 'front', alpha: 0.86", "thunder: { key: 'thunder_bolt', layer: 'front', alpha: 0.84",
+                     "solar: { key: 'solar_rays', layer: 'front', alpha: 0.78", "ult_lubu: { key: 'lubu_moon_slash', layer: 'back', alpha: 0.90",
+                     "ult_zhaoyun: { key: 'silver_whirlwind', layer: 'back', alpha: 0.86", "ult_zhouyu: { key: 'fire_wall', layer: 'back', alpha: 0.90",
+                     "ult_guanyu: { key: 'dragon_wave', layer: 'back', alpha: 0.88", "ult_halo: { key: '', layer: 'back' }",
+                     # 스프라이트 미로드 시 폴백 — 얇고 절제된 캔버스 광채
                      "function drawSigDragon(ctx, s, now)", "for (var f = 0; f < 2; f++) {",
-                     "var phs = qa * 16 - el * 0.022 + f * Math.PI;", "ctx.strokeStyle = pal.acc; ctx.shadowColor = pal.acc;",
-                     # 흑사 연환돌 — 3연속 지그재그 관통 창기류 + 독사 휘감기
-                     "function drawSigSerpent(ctx, s, now)", "var offs = [-0.17, 0.12, -0.04];",
-                     "var pi = (el - i * 150) / 330;", "var zz = Math.sin(q * 26 + i * 1.9) * 9 * (1 - q * 0.4) * dir;",
-                     "ctx.ellipse(s.dx, yy, rr, rr * 0.24, -0.32 * dir, st, st + 3.6);",
-                     # 화극 파쇄격 — 유성 낙하 궤적 + 용암 지면 균열 + 마그마 기둥 + 잿불 파편
-                     "function drawSigMeteor(ctx, s, now)", "var impact = s.impactMs || 300;",
-                     "for (var c = 0; c < 9; c++) {", "var mg = ctx.createLinearGradient(0, gy2 - hgt, 0, gy2);",
-                     "ctx.fillStyle = '#3b1008'; ctx.strokeStyle = '#fb923c';",
-                     # 뇌정 반격파 — 하늘에서 내리꽂는 갈라진 뇌전 + 바닥 전기 충격 링 + 정전기 아크
-                     "function drawSigThunder(ctx, s, now)", "var strokeBolt = function (pts, lw, col, alpha, blur)",
-                     "var xTop = dx + (prand(seed) - 0.5) * sH * 0.36;",
-                     "ctx.ellipse(dx, gy + 1, rr, rr * 0.3, 0, 0, 6.283);",
-                     # 태양 삼연광 — 3연속 대각선 황금 광선 + 렌즈플레어 + 금빛 티끌
+                     "var y = cy + sgn * sH * (0.20 * Math.sin(Math.PI * q) + 0.04 * Math.sin(q * 9 - el * 0.006));",
+                     "function drawSigSerpent(ctx, s, now)", "var offs = [-0.15, 0.10, -0.03];",
+                     "var pi = (el - i * 150) / 330;",
+                     "ctx.strokeStyle = pal.hi; ctx.shadowBlur = 0; ctx.globalAlpha = fade * 0.85; ctx.lineWidth = 1.4;",
+                     "function drawSigMeteor(ctx, s, now)", "var gy = s.gy, impact = s.impactMs || 300;",
+                     "var lg = ctx.createLinearGradient(gx0, gy0, hpx, hpy);",
+                     "ctx.globalAlpha = (1 - bp) * 0.5; ctx.strokeStyle = '#fdba74'; ctx.lineWidth = 2.2;",
+                     "function drawSigThunder(ctx, s, now)", "var strokeThin = function (arr, lw, col, alpha, blur)",
+                     "strokeThin(pts, 0.8, '#ffffff', 0.95 * env, 2);",
+                     "ctx.beginPath(); ctx.ellipse(dx, gy + 1, rr, rr * 0.3, 0, 0, 6.283); ctx.stroke();",
                      "function drawSigSolar(ctx, s, now)", "var angles = [-0.62, 0.56, -0.06];",
-                     "var pi = (el - i * 120) / 330;", "beamRibbon(ctx, px0, py0, nx2, ny2, sH * 0.085, qT, qH, 0.75); ctx.fill();"):
+                     "beamRibbon(ctx, px0, py0, nx2, ny2, sH * 0.005, Math.max(qT, qH - 0.5), qH, 0.75); ctx.fill();"):
             self.assertIn(must, page, must)
         # 다섯 종류가 drawSigVfx 에서 서로 다른 핸들러로 분기된다
         for k in ("if (s.kind === 'dragon')", "else if (s.kind === 'serpent')", "else if (s.kind === 'meteor')",
@@ -12181,19 +12188,19 @@ class TestV200SkillVfx(SamgukTestCase):
                      "'단기구주': { main: '#93c5fd', hi: '#e2e8f0', lite: '#ffffff', glow: '#60a5fa', acc: '#bae6fd' }",
                      "'적벽화검': { main: '#ef4444', hi: '#fb923c', lite: '#fff1d0', glow: '#f97316', acc: '#fde047' }",
                      "'청룡언월참': { main: '#10b981', hi: '#6ee7b7', lite: '#ecfdf5', glow: '#34d399', acc: '#a7f3d0' }",
-                     # 여포 천하무쌍격 — 핏빛 보름달 + 거대 X 참격 + 암흑 충격파 + 진홍·금 파편
+                     # 여포 천하무쌍격 — 핏빛 보름달 + X 참격(유화 스프라이트 + 얇은 폴백)
                      "function drawUltLubu(ctx, s, now)", "var angs = [0.72, -0.72];",
-                     "mg.addColorStop(0, 'rgba(127,29,29,'", "ctx.globalAlpha = (1 - rp) * 0.7; ctx.strokeStyle = '#450a0a';",
-                     # 조운 단기구주 — 은빛 회오리 토네이도 + 3연속 잔상 돌진 참격
+                     "mg.addColorStop(0, 'rgba(127,29,29,'", "beamRibbon(ctx, p0x, p0y, p1x, p1y, sH * 0.020, qT, qH, 0.7); ctx.fill();",
+                     # 조운 단기구주 — 은빛 회오리 + 3연속 관통 창기류
                      "function drawUltZhaoyun(ctx, s, now)", "for (var d2 = 0; d2 < 3; d2++) {",
-                     "var ang = (d2 % 2 === 0 ? -0.34 : 0.3) * s.dir + (d2 === 2 ? 0.06 : 0);",
-                     "var ang = q * 10.5 + el * 0.020 + j * (Math.PI * 2 / 5);",
-                     # 주유 적벽화검 — 적군 진영을 가로지르는 거대한 불길 장벽 + 소용돌이 재
-                     "function drawUltZhouyu(ctx, s, now)", "var cx = s.dx - s.dir * sH * 0.34;",
-                     "var nT = 11, wallW = sH * 1.05;", "ctx.fillStyle = j % 3 === 0 ? '#fb923c' : (j % 3 === 1 ? '#fde68a' : '#4b5563');",
-                     # 관우 청룡언월참 — 거대한 청록 초승달 용아크 + 청록 바람잎
+                     "var ang2 = (d2 % 2 === 0 ? -0.30 : 0.26) * s.dir + (d2 === 2 ? 0.05 : 0);",
+                     "var ang = q * 9.5 + el * 0.018 + j * (Math.PI * 2 / 4);",
+                     # 주유 적벽화검 — 적군 진영 뒤 불길 장벽 + 떠오르는 재·불티
+                     "function drawUltZhouyu(ctx, s, now)", "var cx = s.dx - s.dir * sH * 0.20;",
+                     "var nT = 9, wallW = sH * 1.0;", "g2.addColorStop(0.8, 'rgba(249,115,22,' + (0.44 * env).toFixed(3) + ')');",
+                     # 관우 청룡언월참 — 청록 초승달 용아크(유화 dragon_wave + 얇은 폴백)
                      "function drawUltGuanyu(ctx, s, now)", "var cx = s.dx - s.dir * sH * 0.78, cy = s.dy;",
-                     "if (crescentPath(ctx, R, a0, a1, uT, uH, thick)) { ctx.globalAlpha = fade * 0.95; ctx.fillStyle = pal.main; ctx.fill(); }",
+                     "if (crescentPath(ctx, R, a0, a1, uT, uH, thick)) { ctx.globalAlpha = fade * 0.66; ctx.fillStyle = pal.main; ctx.fill(); }",
                      # 그 외 장군 — 등급 색 오라 링
                      "function drawUltHalo(ctx, s, now)", "GRADE_AURA[rg.meta.general_grade || '']",
                      "if (s.kind === 'ult_lubu') { drawUltLubu(ctx, s, now); }",
@@ -12214,36 +12221,32 @@ class TestV200SkillVfx(SamgukTestCase):
                      "var padX = fxFreeX ? 10 : maxW * 0.28;",
                      "var lFirst = RIG.L.px <= RIG.R.px;",
                      "var lFrontZ = (RIG.L._zFrontUntil || 0) > t, rFrontZ = (RIG.R._zFrontUntil || 0) > t;",
-                     # 청룡 파천참 — 스키드 대시 활공 → 중앙 너머 → 백스텝 귀환
-                     "} else if (type === 'dragon') {", "x: mir(0.42), jump: 16, crouch: 0.22, lean: 0.15", "x: mir(0.56), jump: 0, crouch: 0.36",
-                     # 흑사 연환돌 — 3연속 지그재그 대시-블링크 관통 → 공중 백호프
-                     "} else if (type === 'serpent') {", "x: mir(0.6), jump: 8, crouch: 0.2", "x: mir(0.7), jump: 0, crouch: 0.5",
-                     "x: mir(0.9), jump: 20, crouch: 0.18", "x: mir(0.52), jump: 44, crouch: 0.12", "choreoZFront(side, now + 900);",
-                     # 화극 파쇄격 — 포물선 공중 도약 → 정점 체공 실루엣 → 수직 유성 급강하 → 반동 후퇴
-                     "} else if (type === 'meteor') {", "x: mir(0.4), jump: 68, crouch: 0.12", "x: mir(0.55), jump: 84, crouch: 0.05",
-                     "x: mir(0.58), jump: 80, crouch: 0.08", "x: mir(0.62), jump: 20, crouch: 0.3", "x: mir(0.63), jump: 0, crouch: 0.64",
-                     # 뇌정 반격파 — 백스텝 자세 → 번개 플래시 스텝(적 측면) → 귀환 대시
-                     "} else if (type === 'thunder') {", "x: mir(0.72), jump: 10, crouch: 0.22, lean: 0.16", "x: mir(0.74), jump: 0, crouch: 0.36",
-                     # 태양 삼연광 — 3연속 다각도 플래시 대시(좌상 → 고공 우측 → 정면 버스트) → 소프트 착지
-                     "} else if (type === 'solar') {", "x: mir(0.5), jump: 62, crouch: 0.12", "x: mir(0.68), jump: 80, crouch: 0.08",
-                     "x: mir(0.86), jump: 66, crouch: 0.1", "x: mir(0.6), jump: 12, crouch: 0.3",
-                     # 격돌 — 양측 중앙 격돌 안무
-                     "if (opt.clash) {", "x: mir(0.46), jump: 30, crouch: 0.2, lean: 0.16",
-                     # 필살기 안무 4종 + 등급 오라
-                     "if (kind === 'ult_lubu') {", "x: mir(0.44), jump: 70, crouch: 0.06", "x: mir(0.5), jump: 84, crouch: 0.04",
-                     "x: mir(0.6), jump: 24, crouch: 0.24", "x: mir(0.62), jump: 0, crouch: 0.66",
-                     "} else if (kind === 'ult_zhaoyun') {", "x: mir(0.5), jump: 14, crouch: 0.16", "x: mir(0.92), jump: 30, crouch: 0.12",
-                     "x: mir(0.92), jump: 4, crouch: 0.4, lean: -0.14",
-                     "} else if (kind === 'ult_zhouyu') {", "x: mir(0.42), jump: 14, crouch: 0.16", "x: mir(0.3), jump: 46, crouch: 0.1",
-                     "x: mir(0.16), jump: 22, crouch: 0.2",
-                     "} else if (kind === 'ult_guanyu') {", "x: mir(0.46), jump: 12, crouch: 0.24", "x: mir(0.64), jump: 0, crouch: 0.36",
-                     "x: mir(0.54), jump: 22, crouch: 0.14",
+                     # [v2.1.0] 한 걸음 전진 → 낮은 자세로 휘두름 → 제자리 복귀 (절제된 무게중심 이동)
+                     "} else if (type === 'dragon') {", "x: mir(0.30), jump: 0, crouch: 0.34, lean: -0.08, rot: -0.03, charge: 0.5, aura: 0.5, ghost: 0, atk: 0, scale: 1 }",
+                     "x: mir(0.335), jump: 3, crouch: 0.18, lean: 0.12, rot: 0.05, charge: 0.25, aura: 0.6, ghost: 0.3, atk: 1, scale: 1.04",
+                     "} else if (type === 'serpent') {", "x: mir(0.345), jump: 2, crouch: 0.16, lean: 0.13, rot: 0.06, charge: 0.25, aura: 0.6, ghost: 0.35, atk: 1, scale: 1.05",
+                     "x: mir(0.375), jump: 3, crouch: 0.14, lean: 0.13, rot: 0.05, ghost: 0.4, atk: 1, scale: 1.06",
+                     "} else if (type === 'meteor') {", "x: mir(0.32), jump: 10, crouch: 0.12, lean: 0.06, rot: 0.03, charge: 0.85, aura: 0.7, ghost: 0.15, atk: 1, scale: 1.05",
+                     "x: mir(0.35), jump: 0, crouch: 0.52, lean: 0.12, rot: 0.08, charge: 0, aura: 0.6, ghost: 0.35, atk: 1, scale: 1.05",
+                     "} else if (type === 'thunder') {", "x: mir(0.335), jump: 2, crouch: 0.20, lean: 0.13, rot: 0.06, charge: 0.3, aura: 0.7, ghost: 0.3, atk: 1, scale: 1.04",
+                     "} else if (type === 'solar') {", "x: mir(0.335), jump: 2, crouch: 0.18, lean: 0.12, rot: 0.05, charge: 0.25, aura: 0.6, ghost: 0.3, atk: 1, scale: 1.04",
+                     "x: mir(0.36), jump: 0, crouch: 0.28, lean: 0.12, rot: 0.05, charge: 0, aura: 0.55, ghost: 0.25, atk: 1",
+                     "if (opt.clash) {", "x: mir(0.385), jump: 4, crouch: 0.16, lean: 0.13, rot: 0.06, charge: 0.30, aura: 0.6, ghost: 0.35, atk: 1, scale: 1.05",
+                     "if (kind === 'ult_lubu') {", "x: mir(0.32), jump: 12, crouch: 0.10, lean: 0.05, rot: 0.03, charge: 1, aura: 0.85, ghost: 0.2, atk: 1, scale: 1.05",
+                     "x: mir(0.35), jump: 0, crouch: 0.50, lean: 0.12, rot: 0.08, charge: 0, aura: 0.7, ghost: 0.35, atk: 1, scale: 1.04",
+                     "} else if (kind === 'ult_zhaoyun') {", "x: mir(0.36), jump: 3, crouch: 0.16, lean: 0.14, rot: 0.06, charge: 0.25, aura: 0.8, ghost: 0.4, atk: 1, scale: 1.05",
+                     "} else if (kind === 'ult_zhouyu') {", "x: mir(0.27), jump: 2, crouch: 0.12, lean: -0.10, rot: -0.05, charge: 0.45, aura: 0.7, ghost: 0.3, atk: 0",
+                     "} else if (kind === 'ult_guanyu') {", "x: mir(0.35), jump: 3, crouch: 0.18, lean: 0.13, rot: 0.06, charge: 0.4, aura: 0.75, ghost: 0.3, atk: 1, scale: 1.05",
                      # 모든 안무는 홈으로 복귀한다
                      "[980, { x: home, jump: 0, crouch: 0.08", "[1070, { x: home, jump: 0, crouch: 0.08",
                      "[1120, { x: home, jump: 0, crouch: 0.08", "[840, { x: home, jump: 0, crouch: 0.08",
                      "[860, { x: home, jump: 0, crouch: 0.08", "[920, { x: home, jump: 0, crouch: 0.08",
-                     "[900, { x: home, jump: 0, crouch: 0.08"):
+                     "[900, { x: home, jump: 0, crouch: 0.08", "[780, { x: home, jump: 0, crouch: 0.08"):
             self.assertIn(must, page, must)
+        # 종이 인형처럼 나는 도약·화면 밖 활공·360° 구르기는 넣지 않는다 (v2.1.0 절제 안무)
+        for gone in ("jump: 84", "jump: 86", "jump: 68", "jump: 62", "jump: 58", "jump: 54",
+                     "jump: 46", "jump: 44", "jump: 36", "jump: 34", "jump: 30", "rot: -6.283"):
+            self.assertNotIn(gone, page, gone)
         # 자동 유기적 미세 발놀림(호흡 스웨이) — 수동 조작 없이도 무대가 살아 있다
         self.assertIn("p.x = rg.home + Math.sin(t * 0.8 + ph * 1.4) * 0.007 + Math.sin(t * 0.33 + ph) * 0.004;", page)
 
@@ -12280,7 +12283,7 @@ class TestV200SkillVfx(SamgukTestCase):
                      "ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = fl.alpha * (1 - p3) * 0.85; ctx.fillStyle = fl.color; ctx.fillRect(0, 0, w, h); ctx.restore();",
                      '<div class="skillPill" id="skillPill"></div>', "#duelStage .skillPill {", "@keyframes skillPillPop",
                      "function showSkillPill(name, color, icon)",
-                     "setTimeout(function () { addStar(dPx, rec.dy, pal.lite, 20, 230); addRing(dPx, rec.dy, 10, sH * 0.66, pal.main, 560, 3.4);",
+                     "setTimeout(function () { addStar(dPx, rec.dy, pal.lite, 12, 200); addRing(dPx, rec.dy, 8, sH * 0.40, pal.main, 420, 2.2);",
                      "SFX.dragon", "SFX.serpent", "SFX.meteor", "SFX.thunder", "SFX.solar"):
             self.assertIn(must, page, must)
 
@@ -12341,11 +12344,144 @@ class TestV200SkillVfx(SamgukTestCase):
         _c, page = self._client_and_page()
         for keep in ("var STRIP_N = 18;", "var STRIP_OVL = 1.0;", "function drawStripBody(ctx, img, ax, sW, sH, def, overlap)",
                      "function drawPoseSmear(ctx, rg, now, imgAtk, ax, sW, sH)", "poseBlend: 0, atkOn: false",
-                     "Math.min(tiltAbs, 0.32)", "function drawCrescent", "function crescentPath", "addZoom(0.088",
+                     "Math.min(tiltAbs, 0.32)", "function drawCrescent", "function crescentPath", "function addZoom(amp, xPct, yPct, dur)",
                      "function playDuelEvent", "pvpApply", "drawFighterSprite", "연습 수련", "pvpPanel"):
             self.assertIn(keep, page, keep)
         self.assertNotIn(", 'lin']", page)
         # 규칙 상수 그대로
+        self.assertEqual(samguk.DUEL_AI_DAILY_TICKET_CAP, 3)
+        self.assertEqual(samguk.GENERAL_GRADE_INFO["천하무쌍"]["power"], 5000)
+        self.assertEqual(samguk.GENERAL_GRADE_INFO["일품 명장"]["power"], 3000)
+        self.assertEqual(samguk.GENERAL_GRADE_INFO["절세 맹장"]["power"], 2000)
+        self.assertEqual(samguk.GENERAL_GRADE_INFO["선봉 무장"]["power"], 1200)
+
+
+class TestV210PaintedVfx(SamgukTestCase):
+    """[v2.1.0] 유화풍 VFX 오버레이 스프라이트 8종 + screen 합성(back/front 레이어) + 절제된 무게중심 안무."""
+
+    ARENA = "/%EC%A0%84%EC%9E%A5"
+    VFX_KEYS = ("dragon_wave", "serpent_thrust", "meteor_impact", "thunder_bolt",
+                "solar_rays", "lubu_moon_slash", "fire_wall", "silver_whirlwind")
+
+    def setUp(self):
+        super().setUp()
+        samguk.reset_trade_rate_limits()
+        samguk.reset_duel_frame_cache()
+        self.now = self.ts(2027, 1, 1, 14, 0, 0)
+        samguk.now_ts = lambda: self.now
+        samguk._rng = lambda: 0.5
+
+    def _client_and_page(self, uid="u1", name="관운장", pw="pw-2100"):
+        self.post("내정보", uid)
+        self.post("군령 " + pw, uid)
+
+        def _mut(db):
+            p = db[uid]
+            p["name"] = name
+            p["faction"] = "촉(蜀)"
+            p["weapon"] = "청룡신월도"
+            p["tier"] = 2
+            p["enhance_level"] = 18
+            p["generals"] = {"관우": {"stars": 2, "level": 9, "xp": 0}, "여포": {"stars": 2, "level": 9, "xp": 0}}
+            p["active_general"] = "관우"
+        self.edit_db(_mut)
+        c = samguk.app.test_client()
+        r = c.post(self.ARENA + "/login", data={"name": name, "password": pw}, headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 302)
+        page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
+        return c, page
+
+    # ── 01: 버전 2.1.0 · /health ────────────────────────────────────────────
+    def test_v210_01_version_and_health(self):
+        self.assertEqual(samguk.APP_VERSION, "2.1.0")
+        h = self.client.get("/health", headers=BASE_HEADERS).get_json()
+        self.assertEqual(h["version"], "2.1.0")
+        self.assertTrue(h.get("storage_ok"))
+        self.assertIsNone(h.get("storage_error"))
+        self.assertIn("players", h)
+
+    # ── 02: 유화 VFX 스프라이트 8종 — 화이트리스트 200 · 미등록/경로이탈 404 ──
+    def test_v210_02_vfx_sprite_route_and_whitelist(self):
+        self.assertEqual(tuple(samguk.VFX_SPRITE_KEYS), self.VFX_KEYS)
+        total = 0
+        for k in self.VFX_KEYS:
+            r = self.client.get("/img/vfx/%s.webp" % k, headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 200, k)
+            self.assertEqual(r.mimetype, "image/webp", k)
+            self.assertEqual(r.data[:4], b"RIFF", k)
+            self.assertEqual(r.data[8:12], b"WEBP", k)
+            self.assertGreater(len(r.data), 5000, k)
+            total += len(r.data)
+        self.assertLess(total, 1500 * 1024, "VFX WebP 총 용량 1.5MB 미만")
+        # 미등록 키·경로 이탈·확장자 변조는 모두 404
+        for bad in ("evil", "dragon", "DRAGON_WAVE", "..%2Fapp", "dragon_wave.png", "sprite"):
+            r = self.client.get("/img/vfx/%s.webp" % bad, headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 404, bad)
+        self.assertEqual(self.client.get("/img/vfx/dragon_wave.jpg", headers=BASE_HEADERS).status_code, 404)
+
+    # ── 03: /전장 페이지 — 8종 참조 · screen 합성 · BACK/FRONT 레이어 순서 ───
+    def test_v210_03_arena_screen_compositing_and_layer_order(self):
+        _c, page = self._client_and_page()
+        self.assertIn("삼국의 서막 v2.1.0", page)
+        self.assertIn("v2.1.0", page)
+        # 8종 프리로드 참조 + SIG_SPRITE 매핑
+        for k in self.VFX_KEYS:
+            self.assertIn("'%s'" % k, page, k)
+        self.assertIn("im.src = '/img/vfx/' + k + '.webp';", page)
+        self.assertIn("function preloadVfxSprites()", page)
+        self.assertIn("preloadVfxSprites();", page)
+        # screen 합성 + 페이드/스케일/드리프트
+        self.assertIn("globalCompositeOperation = 'screen';", page)
+        self.assertIn("var inP = ease(clamp(el / 180, 0, 1), 'out');", page)
+        self.assertIn("var outP = ease(clamp((el - dur * 0.58) / (dur * 0.42), 0, 1), 'inc');", page)
+        self.assertIn("function drawVfxSprite(ctx, s, now, cfg, pass)", page)
+        # BACK 레이어(캐릭터 뒤) — drawEffectsBack → drawV200Back → drawSigVfx 가 전투원 렌더보다 먼저
+        self.assertIn("function drawEffectsBack(ctx, w, h, now)", page)
+        self.assertIn("function drawV200Back(ctx, w, h, now)", page)
+        self.assertIn("drawEffectsBack(ctx, w, h, t);", page)
+        self.assertLess(page.index("drawEffectsBack(ctx, w, h, t);"),
+                        page.index("drawFighterSprite(ctx, 'L', ft, w, h);"))
+        # 대기형(뒤) vs 명중형(앞) 레이어 배정
+        for back_key in ("dragon: { key: 'dragon_wave', layer: 'back'", "ult_lubu: { key: 'lubu_moon_slash', layer: 'back'",
+                         "ult_zhaoyun: { key: 'silver_whirlwind', layer: 'back'", "ult_zhouyu: { key: 'fire_wall', layer: 'back'",
+                         "ult_guanyu: { key: 'dragon_wave', layer: 'back'"):
+            self.assertIn(back_key, page, back_key)
+        for front_key in ("serpent: { key: 'serpent_thrust', layer: 'front'", "meteor: { key: 'meteor_impact', layer: 'front'",
+                          "thunder: { key: 'thunder_bolt', layer: 'front'", "solar: { key: 'solar_rays', layer: 'front'"):
+            self.assertIn(front_key, page, front_key)
+        # 미로드 폴백 + 미세 마무리 입자 + QA 훅
+        self.assertIn("if (!painted) {", page)
+        self.assertIn("if (SIG_LAYER === 'front') { drawVfxAccents(ctx, s, now); }", page)
+        self.assertIn("function drawVfxAccents(ctx, s, now)", page)
+        self.assertIn("window.__arenaV210 = {", page)
+
+    # ── 04: /전장 인라인 JS esprima 구문 검증 ────────────────────────────────
+    def test_v210_04_inline_js_esprima_syntax_ok(self):
+        try:
+            import esprima
+        except Exception as e:  # pragma: no cover
+            self.skipTest("esprima 미설치: %s" % e)
+        import re
+        _c, page = self._client_and_page()
+        scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", page, re.S)
+        parsed = 0
+        for sc in scripts:
+            if not sc.strip():
+                continue
+            esprima.parseScript(sc)
+            parsed += 1
+        self.assertGreaterEqual(parsed, 1)
+
+    # ── 05: 절제된 무게중심 안무 + 기존 규칙/기능 불변 ──────────────────────
+    def test_v210_05_dignified_stance_and_rules_intact(self):
+        _c, page = self._client_and_page()
+        for gone in ("jump: 84", "jump: 86", "jump: 68", "jump: 62", "jump: 58", "jump: 54",
+                     "jump: 46", "jump: 44", "jump: 36", "jump: 34", "jump: 30", "rot: -6.283"):
+            self.assertNotIn(gone, page, gone)
+        for keep in ("function playDuelEvent", "function choreoSkill(side, type, opt)", "function choreoUlt(side, kind, opt)",
+                     "var STRIP_N = 18;", "function drawStripBody", "function poseAt(rg, now, mutateIdle)",
+                     "연습 수련", "pvpPanel", "function showSkillPill(name, color, icon)"):
+            self.assertIn(keep, page, keep)
         self.assertEqual(samguk.DUEL_AI_DAILY_TICKET_CAP, 3)
         self.assertEqual(samguk.GENERAL_GRADE_INFO["천하무쌍"]["power"], 5000)
         self.assertEqual(samguk.GENERAL_GRADE_INFO["일품 명장"]["power"], 3000)
