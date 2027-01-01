@@ -136,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.8.4"
+APP_VERSION = "1.8.5"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -12416,7 +12416,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var sH = (rg && rg.sH) ? rg.sH : H * SPRITE_SCALE;
     var px = (rg && rg.px) ? rg.px : (side === 'L' ? W * 0.34 : W * 0.66);
     var py = (rg && rg.py) ? rg.py : G.groundY;
-    var cx0 = px + dir * sH * (kind === 'ult' ? 0.10 : 0.02) + (opt.dx || 0);
+    // [v1.8.5] 아크 중심을 칼끝 쪽(공격자 앞)으로 당기고 반경을 무대 안에 맞춰 — 거대 초승달이 화면 밖으로 잘리지 않고 상대 앞을 가로지른다
+    var cx0 = px + dir * sH * (kind === 'guard' ? 0.02 : 0.20) + (opt.dx || 0);
     var cy0 = py - sH * 0.44;
     var t0 = performance.now();
     var col = color || '#22d3ee';
@@ -12426,26 +12427,27 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     function push(o) {
       VFX.arcs.push(Object.assign({ side: side, dir: dir, cx: cx0, cy: cy0, rot: 0, r: sH * 0.58, a0: -1.5, a1: 0.7, thick: 0.16, color: col, lite: lite, t0: t0, dur: 420, seed: seed }, o));
     }
-    /* [v1.8.4] '휘두르는 모션 크게' — 반경 1.35배 · 200°~250° 광폭 스윕 · 궤적 유지 1.25배 */
+    /* [v1.8.4] '휘두르는 모션 크게' — 200°~250° 광폭 스윕 · 궤적 유지 1.25배 */
+    /* [v1.8.5] 반경은 무대 안에 들어오게(0.51~0.68 sH) + 중심을 공격자 앞으로 — 초승달이 상대 앞을 가로질러 선명하게 보인다 */
     if (kind === 'quick') {
-      push({ r: sH * 0.70 * big, a0: -1.62, a1: 1.00, thick: 0.12, dur: 410, t0: t0, cx: cx0 + dir * sH * 0.04 });
-      push({ r: sH * 0.64 * big, a0: -1.28, a1: 1.06, thick: 0.10, dur: 380, t0: t0 + 95, seed: seed + 7, lite: '#e0f2fe', cx: cx0 + dir * sH * 0.05 });
-      push({ r: sH * 0.67 * big, a0: 1.26, a1: -0.96, thick: 0.10, dur: 360, t0: t0 + 185, seed: seed + 13, color: opt.color2 || col, lite: '#fef9c3', cx: cx0 + dir * sH * 0.04 });
+      push({ r: sH * 0.56 * big, a0: -1.62, a1: 1.00, thick: 0.13, dur: 410, t0: t0, cx: cx0 + dir * sH * 0.04 });
+      push({ r: sH * 0.51 * big, a0: -1.28, a1: 1.06, thick: 0.11, dur: 380, t0: t0 + 95, seed: seed + 7, lite: '#e0f2fe', cx: cx0 + dir * sH * 0.05 });
+      push({ r: sH * 0.53 * big, a0: 1.26, a1: -0.96, thick: 0.11, dur: 360, t0: t0 + 185, seed: seed + 13, color: opt.color2 || col, lite: '#fef9c3', cx: cx0 + dir * sH * 0.04 });
     } else if (kind === 'heavy') {
-      push({ r: sH * 0.78 * big, a0: -2.50, a1: 1.38, thick: 0.17, dur: 590, t0: t0, cx: cx0 + dir * sH * 0.08, cy: cy0 - sH * 0.04 });
-      push({ r: sH * 0.71 * big, a0: -2.16, a1: 1.16, thick: 0.10, dur: 530, t0: t0 + 40, seed: seed + 5, color: '#fecdd3', lite: '#fff1f2', cx: cx0 + dir * sH * 0.09, cy: cy0 - sH * 0.03 });
+      push({ r: sH * 0.56 * big, a0: -2.50, a1: 1.38, thick: 0.18, dur: 590, t0: t0, cx: cx0 + dir * sH * 0.06, cy: cy0 - sH * 0.04 });
+      push({ r: sH * 0.51 * big, a0: -2.16, a1: 1.16, thick: 0.11, dur: 530, t0: t0 + 40, seed: seed + 5, color: '#fecdd3', lite: '#fff1f2', cx: cx0 + dir * sH * 0.07, cy: cy0 - sH * 0.03 });
     } else if (kind === 'guard') {
       push({ r: sH * 0.66 * big, a0: -1.55, a1: 1.55, thick: 0.11, dur: 520, t0: t0, lite: '#dbeafe' });
       push({ r: sH * 0.73 * big, a0: -1.28, a1: 1.28, thick: 0.065, dur: 470, t0: t0 + 40, seed: seed + 3 });
     } else if (kind === 'thrust') {
-      push({ r: sH * 0.70 * big, a0: -1.00, a1: 0.90, thick: 0.11, dur: 430, t0: t0, cx: cx0 + dir * sH * 0.06 });
-      push({ r: sH * 0.77 * big, a0: -0.78, a1: 0.72, thick: 0.065, dur: 400, t0: t0 + 30, seed: seed + 4, lite: '#e0f2fe', cx: cx0 + dir * sH * 0.06 });
+      push({ r: sH * 0.56 * big, a0: -1.00, a1: 0.90, thick: 0.12, dur: 430, t0: t0, cx: cx0 + dir * sH * 0.04 });
+      push({ r: sH * 0.61 * big, a0: -0.78, a1: 0.72, thick: 0.07, dur: 400, t0: t0 + 30, seed: seed + 4, lite: '#e0f2fe', cx: cx0 + dir * sH * 0.04 });
     } else if (kind === 'ult') {
-      push({ r: sH * 0.86 * big, a0: -2.40, a1: 1.36, thick: 0.18, dur: 760, t0: t0, cx: cx0 + dir * sH * 0.08, cy: cy0 + sH * 0.02 });
-      push({ r: sH * 0.80 * big, a0: 1.96, a1: -1.36, thick: 0.15, dur: 720, t0: t0 + 110, seed: seed + 9, color: opt.color2 || '#fb7185', lite: '#fde68a', cx: cx0 + dir * sH * 0.10, cy: cy0 - sH * 0.02 });
-      push({ r: sH * 0.94 * big, a0: -1.86, a1: 1.16, thick: 0.085, dur: 600, t0: t0 + 60, seed: seed + 21, color: '#fde047', lite: '#fff7d6', cx: cx0 + dir * sH * 0.09, cy: cy0 - sH * 0.02 });
+      push({ r: sH * 0.62 * big, a0: -2.40, a1: 1.36, thick: 0.19, dur: 760, t0: t0, cx: cx0 + dir * sH * 0.06, cy: cy0 + sH * 0.02 });
+      push({ r: sH * 0.58 * big, a0: 1.96, a1: -1.36, thick: 0.16, dur: 720, t0: t0 + 110, seed: seed + 9, color: opt.color2 || '#fb7185', lite: '#fde68a', cx: cx0 + dir * sH * 0.07, cy: cy0 - sH * 0.02 });
+      push({ r: sH * 0.68 * big, a0: -1.86, a1: 1.16, thick: 0.09, dur: 600, t0: t0 + 60, seed: seed + 21, color: '#fde047', lite: '#fff7d6', cx: cx0 + dir * sH * 0.06, cy: cy0 - sH * 0.02 });
     } else {
-      push({ r: sH * 0.74 * big, a0: -1.96, a1: 1.10, thick: 0.14, dur: 520, t0: t0, cx: cx0 + dir * sH * 0.06 });
+      push({ r: sH * 0.56 * big, a0: -1.96, a1: 1.10, thick: 0.15, dur: 520, t0: t0, cx: cx0 + dir * sH * 0.04 });
     }
     if (enh >= 15) { addSparks(px + dir * sH * 0.30, cy0, 16, col, 260); }
   }
@@ -13286,7 +13288,12 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       px += Math.sin(now * 0.29) * rg.tremorAmp * k * 0.9;
     }
     var footY = G.groundY - jumpPx + 4 * k * crouch + 3 * k * kneel;
-    var rot = (p.lean + p.tilt) * dir + p.rot * dir;
+    // [v1.8.5] 몸통 기울기 상한 — 큰 휘두르기에서도 전사가 옆으로 눕지 않게 lean+tilt+rot 합을 ±0.32 rad(약 18°)로 제한
+    // (회피 구르기 360° 스핀 |합|>1.4 는 그대로 허용)
+    var tiltSum = p.lean + p.tilt + p.rot;
+    var tiltAbs = Math.abs(tiltSum);
+    if (tiltAbs <= 1.4) { tiltAbs = Math.min(tiltAbs, 0.32); }
+    var rot = tiltAbs * (tiltSum < 0 ? -1 : 1) * dir;
     // [v1.8.3] 이동 속도 추정 — 대시 중 그림자가 가로로 늘어나고, 도약 중에는 작아지고 옅어진다
     var dt = Math.max(1, now - (rg.lastT == null ? now : rg.lastT));
     if (rg.lastPx != null && dt < 90) {
@@ -13938,12 +13945,12 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         ['L', 'R'].forEach(function (sd) {
           rigScript(sd, [
             [0, {}],
-            [140, { x: sdX(sd, HOME_U + 18), crouch: 0.6, lean: -0.3, rot: -0.48, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'out'],
-            [470, { x: sdX(sd, HOME_U + 26), crouch: 0.72, lean: -0.36, rot: -0.58, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.06 }, 'inout'],
-            [560, { x: sdX(sd, HOME_U - 18), jump: 54, crouch: 0.14, lean: 0.42, rot: 0.34, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.12 }, 'out'],
-            [660, { x: sdX(sd, 14), jump: 4, crouch: 0.36, lean: 0.52, rot: 0.56, charge: 0, aura: 0.95, ghost: 0.6, atk: 1, scale: 1.17 }, 'lin'],
-            [820, { x: sdX(sd, 6), jump: 0, crouch: 0.44, lean: 0.36, rot: 0.5, aura: 0.7, ghost: 0.3, atk: 1, scale: 1.08 }, 'out'],
-            [1010, { x: sdX(sd, HOME_U + 46), jump: 8, crouch: 0.44, lean: -0.52, rot: -0.48, ghost: 0.65, aura: 0.3, atk: 1, flash: 0.4 }, 'out'],
+            [140, { x: sdX(sd, HOME_U + 18), crouch: 0.6, lean: -0.108, rot: -0.172, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'out'],
+            [470, { x: sdX(sd, HOME_U + 26), crouch: 0.72, lean: -0.107, rot: -0.173, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.06 }, 'inout'],
+            [560, { x: sdX(sd, HOME_U - 18), jump: 54, crouch: 0.14, lean: 0.144, rot: 0.116, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.12 }, 'out'],
+            [660, { x: sdX(sd, 26), jump: 4, crouch: 0.36, lean: 0.125, rot: 0.135, charge: 0, aura: 0.95, ghost: 0.6, atk: 1, scale: 1.17 }, 'lin'],
+            [820, { x: sdX(sd, 18), jump: 0, crouch: 0.44, lean: 0.109, rot: 0.151, aura: 0.7, ghost: 0.3, atk: 1, scale: 1.08 }, 'out'],
+            [1010, { x: sdX(sd, HOME_U + 46), jump: 8, crouch: 0.44, lean: -0.146, rot: -0.134, ghost: 0.65, aura: 0.3, atk: 1, flash: 0.4 }, 'out'],
             [1060, { flash: 0 }, 'lin'],
             [1280, { x: sdX(sd, HOME_U + 38), jump: 0, crouch: 0.3, lean: -0.12, rot: -0.1, ghost: 0, atk: 0 }, 'out'],
             [1650, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
@@ -13979,12 +13986,12 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var uCol = myUlt ? myColor : enColor, uEnh = myUlt ? myEnh : enEnh;
       rigScript(us, [
         [0, {}],
-        [140, { x: sdX(us, HOME_U + 18), crouch: 0.6, lean: -0.3, rot: -0.5, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'out'],
-        [470, { x: sdX(us, HOME_U + 28), crouch: 0.72, lean: -0.36, rot: -0.58, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.06 }, 'inout'],
-        [560, { x: sdX(us, HOME_U - 4), jump: 50, crouch: 0.12, lean: 0.42, rot: 0.3, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.1 }, 'out'],
-        [650, { x: sdX(us, STRIKE_U - 20), jump: 12, crouch: 0.28, lean: 0.54, rot: 0.56, charge: 0, aura: 0.95, ghost: 1, atk: 1, scale: 1.17 }, 'lin'],
-        [720, { x: sdX(us, STRIKE_U - 14), jump: 0, crouch: 0.44, lean: 0.46, rot: 0.58, aura: 0.75, ghost: 0.5, atk: 1, scale: 1.1 }, 'out'],
-        [1000, { crouch: 0.28, lean: 0.16, rot: 0.12, aura: 0.3, atk: 1, scale: 1.02 }, 'inout'],
+        [140, { x: sdX(us, HOME_U + 18), crouch: 0.6, lean: -0.105, rot: -0.175, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'out'],
+        [470, { x: sdX(us, HOME_U + 28), crouch: 0.72, lean: -0.107, rot: -0.173, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.06 }, 'inout'],
+        [560, { x: sdX(us, HOME_U - 4), jump: 50, crouch: 0.12, lean: 0.152, rot: 0.108, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.1 }, 'out'],
+        [650, { x: sdX(us, STRIKE_U - 2), jump: 12, crouch: 0.28, lean: 0.128, rot: 0.132, charge: 0, aura: 0.95, ghost: 1, atk: 1, scale: 1.17 }, 'lin'],
+        [720, { x: sdX(us, STRIKE_U + 4), jump: 0, crouch: 0.44, lean: 0.115, rot: 0.145, aura: 0.75, ghost: 0.5, atk: 1, scale: 1.1 }, 'out'],
+        [1000, { crouch: 0.28, lean: 0.149, rot: 0.111, aura: 0.3, atk: 1, scale: 1.02 }, 'inout'],
         [1440, { x: sdX(us, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
       ]);
       var defGuard = (us === 'L' ? enMove === '방비' : myMove === '방비');
@@ -13993,9 +14000,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         [160, { x: sdX(vs, HOME_U), crouch: 0.32, lean: 0.04, guard: defGuard ? 1 : 0.42, charge: 0, ghost: 0, atk: 0 }, 'out'],
         [500, { crouch: 0.44, lean: 0.0, guard: defGuard ? 1 : 0.78, atk: 0 }, 'inout'],
         [655, { x: sdX(vs, HOME_U + 6), crouch: 0.36, lean: 0.02, guard: defGuard ? 0.9 : 0.5, atk: 0 }, 'out'],
-        [730, { x: sdX(vs, HOME_U + 58), jump: 16, crouch: 0.5, lean: -0.54, rot: -0.5, guard: 0.05, ghost: 0.25, flash: 1, atk: 0 }, 'out'],
-        [770, { flash: 0.35, lean: -0.52 }, 'lin'],
-        [910, { x: sdX(vs, KNOCK_U + 44), jump: 0, crouch: 0.42, lean: -0.36, rot: -0.56, guard: 0, ghost: 0.6, flash: 0.25, atk: 0 }, 'out'],
+        [730, { x: sdX(vs, HOME_U + 58), jump: 16, crouch: 0.5, lean: -0.145, rot: -0.135, guard: 0.05, ghost: 0.25, flash: 1, atk: 0 }, 'out'],
+        [770, { flash: 0.35, lean: -0.28 }, 'lin'],
+        [910, { x: sdX(vs, KNOCK_U + 44), jump: 0, crouch: 0.42, lean: -0.11, rot: -0.17, guard: 0, ghost: 0.6, flash: 0.25, atk: 0 }, 'out'],
         [1220, { x: sdX(vs, KNOCK_U + 26), crouch: 0.3, lean: -0.10, rot: -0.14, ghost: 0, flash: 0, atk: 0 }, 'out'],
         [1560, { x: sdX(vs, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, ghost: 0, aura: 0.16, flash: 0, atk: 0 }, 'inout']
       ]);
@@ -14036,13 +14043,13 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         var back = sd === 'L' ? lBack : rBack;
         rigScript(sd, [
           [0, {}],
-          [130, { x: sdX(sd, HOME_U + 18), crouch: 0.58, lean: -0.3, charge: 0.55, aura: 0.45, ghost: 0, jump: 0, atk: 0, scale: 1.05, rot: -0.44 }, 'out'],
-          [240, { x: sdX(sd, HOME_U + 28), crouch: 0.68, lean: -0.36, charge: 0.62, aura: 0.5, ghost: 0, jump: 0, atk: 0, scale: 1.08, rot: -0.54 }, 'inout'],
-          [360, { x: sdX(sd, CLASH_U + 2), crouch: 0.22, lean: 0.48, charge: 0.2, aura: 0.55, ghost: 1, jump: 8, atk: 1, scale: 1.13, rot: 0.5 }, 'lin'],
-          [420, { x: sdX(sd, CLASH_U + 10), crouch: 0.32, lean: 0.34, rot: 0.54, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.08, jump: 0 }, 'out'],
+          [130, { x: sdX(sd, HOME_U + 18), crouch: 0.58, lean: -0.114, charge: 0.55, aura: 0.45, ghost: 0, jump: 0, atk: 0, scale: 1.05, rot: -0.166 }, 'out'],
+          [240, { x: sdX(sd, HOME_U + 28), crouch: 0.68, lean: -0.112, charge: 0.62, aura: 0.5, ghost: 0, jump: 0, atk: 0, scale: 1.08, rot: -0.168 }, 'inout'],
+          [360, { x: sdX(sd, CLASH_U + 6), crouch: 0.22, lean: 0.127, charge: 0.2, aura: 0.55, ghost: 1, jump: 8, atk: 1, scale: 1.13, rot: 0.133 }, 'lin'],
+          [420, { x: sdX(sd, CLASH_U + 14), crouch: 0.32, lean: 0.1, rot: 0.16, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.08, jump: 0 }, 'out'],
           [480, { flash: 0, atk: 1 }, 'lin'],
-          [740, { x: sdX(sd, CLASH_U + 14), crouch: 0.36, lean: 0.26, rot: 0.46, atk: 1 }, 'inout'],
-          [900, { x: sdX(sd, CLASH_U + 20 + back), crouch: 0.32, lean: -0.44, rot: -0.44, ghost: 0.6, aura: 0, atk: 0, jump: 6 }, 'out'],
+          [740, { x: sdX(sd, CLASH_U + 18), crouch: 0.36, lean: 0.094, rot: 0.166, atk: 1 }, 'inout'],
+          [900, { x: sdX(sd, CLASH_U + 20 + back), crouch: 0.32, lean: -0.14, rot: -0.14, ghost: 0.6, aura: 0, atk: 0, jump: 6 }, 'out'],
           [1100, { x: sdX(sd, CLASH_U + 20 + back + 16), crouch: 0.22, lean: -0.12, rot: -0.12, ghost: 0, jump: 0 }, 'out'],
           [1460, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
         ]);
@@ -14082,18 +14089,18 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (ct === '파쇄') {
       var att = (myMove === '강격') ? 'L' : 'R', def = other(att);
       var aCol = att === 'L' ? myColor : enColor, aEnh = att === 'L' ? myEnh : enEnh;
-      /* [v1.8.4] 깊은 뒤틀림 예비동작(rot -0.58) → 폭발적 전방 휘두르기(rot +0.58 · scale 1.18) → 오버슈트 후 복귀 */
+      /* [v1.8.5] 예비동작(몸통 합계 -0.28 rad) → 전방 휘두르기(+0.26 rad · scale 1.18) → 오버슈트 후 복귀 — 큰 검기는 drawCrescent 가 담당, 몸통은 ±18° 이내 */
       rigScript(att, [
         [0, {}],
-        [150, { x: sdX(att, HOME_U + 20), crouch: 0.62, lean: -0.34, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.46 }, 'out'],
-        [260, { x: sdX(att, HOME_U + 30), crouch: 0.78, lean: -0.42, charge: 0.85, aura: 0.62, jump: 0, atk: 0, scale: 1.1, rot: -0.58 }, 'inout'],
+        [150, { x: sdX(att, HOME_U + 20), crouch: 0.62, lean: -0.119, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.161 }, 'out'],
+        [260, { x: sdX(att, HOME_U + 30), crouch: 0.78, lean: -0.118, charge: 0.85, aura: 0.62, jump: 0, atk: 0, scale: 1.1, rot: -0.162 }, 'inout'],
         [320, { x: sdX(att, HOME_U - 12), jump: 58, crouch: 0.16, lean: 0.28, charge: 0.5, aura: 0.68, ghost: 1, atk: 1, scale: 1.1, rot: -0.12 }, 'out'],
-        [378, { x: sdX(att, STRIKE_U + 4), jump: 86, crouch: 0.1, lean: 0.36, charge: 0.3, aura: 0.72, ghost: 1, atk: 1, scale: 1.14, rot: 0.22 }, 'lin'],
-        [432, { x: sdX(att, STRIKE_U - 12), jump: 34, crouch: 0.24, lean: 0.52, charge: 0, aura: 0.72, ghost: 0.75, atk: 1, scale: 1.18, rot: 0.52 }, 'in'],
-        [482, { x: sdX(att, STRIKE_U - 10), jump: 0, crouch: 0.5, lean: 0.44, aura: 0.6, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.12, rot: 0.58 }, 'in'],
+        [378, { x: sdX(att, STRIKE_U + 4), jump: 86, crouch: 0.1, lean: 0.161, charge: 0.3, aura: 0.72, ghost: 1, atk: 1, scale: 1.14, rot: 0.099 }, 'lin'],
+        [432, { x: sdX(att, STRIKE_U + 2), jump: 34, crouch: 0.24, lean: 0.13, charge: 0, aura: 0.72, ghost: 0.75, atk: 1, scale: 1.18, rot: 0.13 }, 'in'],
+        [482, { x: sdX(att, STRIKE_U + 6), jump: 0, crouch: 0.5, lean: 0.112, aura: 0.6, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.12, rot: 0.148 }, 'in'],
         [542, { flash: 0 }, 'lin'],
-        [620, { crouch: 0.42, lean: 0.2, ghost: 0, aura: 0.3, atk: 1, scale: 1.04, rot: 0.32 }, 'inout'],
-        [980, { x: sdX(att, STRIKE_U + 10), crouch: 0.22, lean: 0.08, ghost: 0, aura: 0, atk: 1, rot: 0.08, scale: 1 }, 'inout'],
+        [620, { crouch: 0.42, lean: 0.1, ghost: 0, aura: 0.3, atk: 1, scale: 1.04, rot: 0.16 }, 'inout'],
+        [980, { x: sdX(att, STRIKE_U + 16), crouch: 0.22, lean: 0.08, ghost: 0, aura: 0, atk: 1, rot: 0.08, scale: 1 }, 'inout'],
         [1380, { x: sdX(att, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
       ]);
       var defHit = (def === 'R') ? dodgeEn : dodgeMe;
@@ -14107,9 +14114,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         dKeys.push([720, { jump: 0, rot: 0, x: sdX(def, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in']);
         dKeys.push([1060, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, ghost: 0, aura: 0.16, atk: 0 }, 'inout']);
       } else {
-        dKeys.push([486, { x: sdX(def, HOME_U + 46), jump: 14, crouch: 0.5, lean: -0.52, rot: -0.48, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out']);
+        dKeys.push([486, { x: sdX(def, HOME_U + 46), jump: 14, crouch: 0.5, lean: -0.146, rot: -0.134, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out']);
         dKeys.push([522, { flash: 0.3 }, 'lin']);
-        dKeys.push([640, { x: sdX(def, HOME_U + 80), jump: 0, crouch: 0.44, lean: -0.34, rot: -0.56, flash: 0.25, ghost: 0.65, guard: 0, atk: 0 }, 'out']);
+        dKeys.push([640, { x: sdX(def, HOME_U + 80), jump: 0, crouch: 0.44, lean: -0.106, rot: -0.174, flash: 0.25, ghost: 0.65, guard: 0, atk: 0 }, 'out']);
         dKeys.push([900, { x: sdX(def, HOME_U + 62), crouch: 0.3, lean: 0.02, rot: -0.12, flash: 0, ghost: 0, atk: 0 }, 'inout']);
         dKeys.push([1280, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, atk: 0 }, 'inout']);
       }
@@ -14154,11 +14161,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var hsHit = (hs === 'R') ? dodgeEn : dodgeMe;
       rigScript(qs, [
         [0, {}],
-        [120, { x: sdX(qs, HOME_U + 18), crouch: 0.64, lean: -0.3, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.44 }, 'out'],
-        [210, { x: sdX(qs, HOME_U + 28), crouch: 0.74, lean: -0.38, charge: 0.8, aura: 0.62, jump: 0, atk: 0, rot: -0.56 }, 'inout'],
-        [300, { x: sdX(qs, STRIKE_U - 18), crouch: 0.26, lean: 0.52, charge: 0.2, aura: 0.72, ghost: 1, jump: 6, atk: 1, scale: 1.14, rot: 0.5 }, 'lin'],
-        [380, { x: sdX(qs, STRIKE_U - 12), crouch: 0.3, lean: 0.46, charge: 0, ghost: 0.8, jump: 0, atk: 1, scale: 1.08, rot: 0.58 }, 'inout'],
-        [520, { x: sdX(qs, STRIKE_U + 8), jump: 16, crouch: 0.42, lean: -0.16, ghost: 0.6, atk: 1, rot: -0.1 }, 'out'],
+        [120, { x: sdX(qs, HOME_U + 18), crouch: 0.64, lean: -0.114, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.166 }, 'out'],
+        [210, { x: sdX(qs, HOME_U + 28), crouch: 0.74, lean: -0.113, charge: 0.8, aura: 0.62, jump: 0, atk: 0, rot: -0.167 }, 'inout'],
+        [300, { x: sdX(qs, STRIKE_U + 0), crouch: 0.26, lean: 0.133, charge: 0.2, aura: 0.72, ghost: 1, jump: 6, atk: 1, scale: 1.14, rot: 0.127 }, 'lin'],
+        [380, { x: sdX(qs, STRIKE_U + 6), crouch: 0.3, lean: 0.115, charge: 0, ghost: 0.8, jump: 0, atk: 1, scale: 1.08, rot: 0.145 }, 'inout'],
+        [520, { x: sdX(qs, STRIKE_U + 14), jump: 16, crouch: 0.42, lean: -0.16, ghost: 0.6, atk: 1, rot: -0.1 }, 'out'],
         [700, { x: sdX(qs, HOME_U - 12), jump: 0, crouch: 0.2, lean: 0.05, ghost: 0, aura: 0, atk: 0, rot: 0 }, 'in'],
         [1060, { x: sdX(qs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, atk: 0, scale: 1, rot: 0 }, 'inout']
       ]);
@@ -14172,9 +14179,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         hKeys.push([615, { jump: 0, rot: 0, x: sdX(hs, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in']);
         hKeys.push([940, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, ghost: 0, atk: 0 }, 'inout']);
       } else {
-        hKeys.push([332, { x: sdX(hs, HOME_U + 8), flash: 1, lean: -0.54, rot: -0.48, crouch: 0.42, charge: 0, jump: 12, ghost: 0.3, atk: 0 }, 'out']);
+        hKeys.push([332, { x: sdX(hs, HOME_U + 8), flash: 1, lean: -0.148, rot: -0.132, crouch: 0.42, charge: 0, jump: 12, ghost: 0.3, atk: 0 }, 'out']);
         hKeys.push([372, { flash: 0.3 }, 'lin']);
-        hKeys.push([436, { x: sdX(hs, HOME_U + 78), jump: 0, lean: -0.4, rot: -0.54, crouch: 0.46, flash: 0.3, ghost: 0.72, atk: 0 }, 'out']);
+        hKeys.push([436, { x: sdX(hs, HOME_U + 78), jump: 0, lean: -0.119, rot: -0.161, crouch: 0.46, flash: 0.3, ghost: 0.72, atk: 0 }, 'out']);
         hKeys.push([720, { x: sdX(hs, HOME_U + 60), crouch: 0.28, lean: 0.04, rot: -0.1, flash: 0, ghost: 0, atk: 0 }, 'inout']);
         hKeys.push([1080, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, aura: 0.16, ghost: 0, charge: 0, atk: 0 }, 'inout']);
       }
@@ -14213,14 +14220,14 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var qaCol = qa === 'L' ? myColor : enColor, qaEnh = qa === 'L' ? myEnh : enEnh;
       rigScript(qa, [
         [0, {}],
-        [120, { x: sdX(qa, HOME_U + 14), crouch: 0.62, lean: -0.26, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.05, rot: -0.44 }, 'out'],
-        [200, { x: sdX(qa, HOME_U + 24), crouch: 0.72, lean: -0.34, charge: 0.8, aura: 0.58, ghost: 0, atk: 0, rot: -0.54 }, 'inout'],
-        [300, { x: sdX(qa, STRIKE_U - 14), crouch: 0.26, lean: 0.52, charge: 0.2, aura: 0.62, ghost: 1, jump: 6, atk: 1, scale: 1.13, rot: 0.5 }, 'lin'],
-        [372, qaDodgedByGuard ? { x: sdX(qa, STRIKE_U + 2), crouch: 0.3, lean: 0.42, charge: 0, ghost: 0.5, jump: 0, atk: 1, rot: 0.54 } : { x: sdX(qa, STRIKE_U + 2), jump: 14, crouch: 0.32, lean: -0.44, rot: -0.46, charge: 0, ghost: 0.5, atk: 1 }, 'out'],
-        [500, { x: sdX(qa, HOME_U + 16), jump: 0, crouch: 0.36, lean: -0.2, rot: -0.1, flash: qaDodgedByGuard ? 0 : 0.5, ghost: 0.3, atk: 0 }, 'out'],
-        [578, { x: sdX(qa, HOME_U + 64), jump: 8, crouch: 0.5, lean: -0.54, rot: -0.52, flash: 1, ghost: 0.45, atk: 0 }, 'out'],
+        [120, { x: sdX(qa, HOME_U + 14), crouch: 0.62, lean: -0.104, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.05, rot: -0.176 }, 'out'],
+        [200, { x: sdX(qa, HOME_U + 24), crouch: 0.72, lean: -0.108, charge: 0.8, aura: 0.58, ghost: 0, atk: 0, rot: -0.172 }, 'inout'],
+        [300, { x: sdX(qa, STRIKE_U + 0), crouch: 0.26, lean: 0.133, charge: 0.2, aura: 0.62, ghost: 1, jump: 6, atk: 1, scale: 1.13, rot: 0.127 }, 'lin'],
+        [372, qaDodgedByGuard ? { x: sdX(qa, STRIKE_U + 8), crouch: 0.3, lean: 0.114, charge: 0, ghost: 0.5, jump: 0, atk: 1, rot: 0.146 } : { x: sdX(qa, STRIKE_U + 8), jump: 14, crouch: 0.32, lean: -0.145, rot: -0.135, charge: 0, ghost: 0.5, atk: 1 }, 'out'],
+        [500, { x: sdX(qa, HOME_U + 16), jump: 0, crouch: 0.36, lean: -0.187, rot: -0.093, flash: qaDodgedByGuard ? 0 : 0.5, ghost: 0.3, atk: 0 }, 'out'],
+        [578, { x: sdX(qa, HOME_U + 64), jump: 8, crouch: 0.5, lean: -0.143, rot: -0.137, flash: 1, ghost: 0.45, atk: 0 }, 'out'],
         [618, { flash: 0.3 }, 'lin'],
-        [730, { x: sdX(qa, HOME_U + 90), jump: 0, crouch: 0.44, lean: -0.34, rot: -0.5, flash: 0.25, ghost: 0.55, atk: 0 }, 'out'],
+        [730, { x: sdX(qa, HOME_U + 90), jump: 0, crouch: 0.44, lean: -0.113, rot: -0.167, flash: 0.25, ghost: 0.55, atk: 0 }, 'out'],
         [1010, { x: sdX(qa, HOME_U + 70), crouch: 0.28, lean: 0.02, rot: -0.08, flash: 0, ghost: 0, atk: 0 }, 'inout'],
         [1380, { x: sdX(qa, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']
       ]);
@@ -14235,11 +14242,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       } else {
         gKeys.push([378, { x: sdX(gsr, HOME_U + 2), crouch: 0.48, lean: -0.1, guard: 0.65, ghost: 0, atk: 0 }, 'out']);
       }
-      gKeys.push([420, { x: sdX(gsr, HOME_U + 20), crouch: 0.62, lean: -0.32, rot: -0.48, charge: 0.6, guard: 0.2, ghost: 0, atk: 0, jump: 0 }, 'out']);
-      gKeys.push([478, { x: sdX(gsr, HOME_U + 28), crouch: 0.72, lean: -0.38, rot: -0.56, charge: 0.7, guard: 0, atk: 0 }, 'inout']);
-      gKeys.push([560, { x: sdX(gsr, HOME_U - 48), jump: 12, crouch: 0.24, lean: 0.52, rot: 0.54, charge: 0.15, guard: 0, ghost: 1, aura: 0.62, atk: 1, scale: 1.16 }, 'lin']);
-      gKeys.push([625, { x: sdX(gsr, HOME_U - 42), jump: 0, crouch: 0.32, lean: 0.38, rot: 0.58, ghost: 0.3, atk: 1, scale: 1.08 }, 'out']);
-      gKeys.push([920, { x: sdX(gsr, HOME_U - 24), crouch: 0.22, lean: 0.08, rot: 0.1, charge: 0, ghost: 0, aura: 0, atk: 1 }, 'inout']);
+      gKeys.push([420, { x: sdX(gsr, HOME_U + 20), crouch: 0.62, lean: -0.112, rot: -0.168, charge: 0.6, guard: 0.2, ghost: 0, atk: 0, jump: 0 }, 'out']);
+      gKeys.push([478, { x: sdX(gsr, HOME_U + 28), crouch: 0.72, lean: -0.113, rot: -0.167, charge: 0.7, guard: 0, atk: 0 }, 'inout']);
+      gKeys.push([560, { x: sdX(gsr, HOME_U - 36), jump: 12, crouch: 0.24, lean: 0.128, rot: 0.132, charge: 0.15, guard: 0, ghost: 1, aura: 0.62, atk: 1, scale: 1.16 }, 'lin']);
+      gKeys.push([625, { x: sdX(gsr, HOME_U - 30), jump: 0, crouch: 0.32, lean: 0.103, rot: 0.157, ghost: 0.3, atk: 1, scale: 1.08 }, 'out']);
+      gKeys.push([920, { x: sdX(gsr, HOME_U - 18), crouch: 0.22, lean: 0.08, rot: 0.1, charge: 0, ghost: 0, aura: 0, atk: 1 }, 'inout']);
       gKeys.push([1320, { x: sdX(gsr, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']);
       rigScript(gsr, gKeys);
 
@@ -14286,11 +14293,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var atkCol = atkSide === 'L' ? myColor : enColor;
     rigScript(atkSide, [
       [0, {}],
-      [130, { x: sdX(atkSide, HOME_U + 18), crouch: 0.56, lean: -0.3, charge: 0.65, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.44 }, 'out'],
-      [240, { x: sdX(atkSide, HOME_U + 26), crouch: 0.68, lean: -0.36, charge: 0.75, aura: 0.58, jump: 0, atk: 0, rot: -0.56 }, 'inout'],
-      [340, { x: sdX(atkSide, STRIKE_U - 14), crouch: 0.3, lean: 0.5, charge: 0, aura: 0.62, jump: 8, ghost: 0.9, atk: 1, scale: 1.14, rot: 0.5 }, 'lin'],
-      [420, { x: sdX(atkSide, STRIKE_U - 10), crouch: 0.34, lean: 0.44, rot: 0.56, jump: 0, ghost: 0.4, atk: 1, scale: 1.08 }, 'out'],
-      [560, { x: sdX(atkSide, STRIKE_U + 4), crouch: 0.4, lean: 0.26, rot: 0.36, ghost: 0.2, atk: 1 }, 'out'],
+      [130, { x: sdX(atkSide, HOME_U + 18), crouch: 0.56, lean: -0.114, charge: 0.65, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.166 }, 'out'],
+      [240, { x: sdX(atkSide, HOME_U + 26), crouch: 0.68, lean: -0.11, charge: 0.75, aura: 0.58, jump: 0, atk: 0, rot: -0.17 }, 'inout'],
+      [340, { x: sdX(atkSide, STRIKE_U + 0), crouch: 0.3, lean: 0.13, charge: 0, aura: 0.62, jump: 8, ghost: 0.9, atk: 1, scale: 1.14, rot: 0.13 }, 'lin'],
+      [420, { x: sdX(atkSide, STRIKE_U + 6), crouch: 0.34, lean: 0.114, rot: 0.146, jump: 0, ghost: 0.4, atk: 1, scale: 1.08 }, 'out'],
+      [560, { x: sdX(atkSide, STRIKE_U + 12), crouch: 0.4, lean: 0.109, rot: 0.151, ghost: 0.2, atk: 1 }, 'out'],
       [840, { x: sdX(atkSide, STRIKE_U + 18), crouch: 0.24, lean: 0.1, rot: 0.08, ghost: 0, aura: 0, atk: 1 }, 'inout'],
       [1220, { x: sdX(atkSide, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
     ]);
@@ -14307,9 +14314,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       rigScript(dSide, [
         [0, {}],
         [250, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0, atk: 0 }, 'out'],
-        [345, { x: sdX(dSide, HOME_U + 8), crouch: 0.46, lean: -0.44, rot: -0.44, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out'],
+        [345, { x: sdX(dSide, HOME_U + 8), crouch: 0.46, lean: -0.14, rot: -0.14, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out'],
         [385, { flash: 0.25 }, 'lin'],
-        [460, { x: sdX(dSide, HOME_U + 74), jump: 0, crouch: 0.42, lean: -0.34, rot: -0.52, flash: 0.25, ghost: 0.55, guard: 0, atk: 0 }, 'out'],
+        [460, { x: sdX(dSide, HOME_U + 74), jump: 0, crouch: 0.42, lean: -0.111, rot: -0.169, flash: 0.25, ghost: 0.55, guard: 0, atk: 0 }, 'out'],
         [740, { x: sdX(dSide, HOME_U + 58), crouch: 0.24, lean: 0.04, rot: -0.1, flash: 0, ghost: 0, atk: 0 }, 'inout'],
         [1060, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, ghost: 0, atk: 0 }, 'inout']
       ]);

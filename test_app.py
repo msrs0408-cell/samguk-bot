@@ -2319,9 +2319,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "1.8.4")
+        self.assertEqual(samguk.APP_VERSION, "1.8.5")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -3208,9 +3208,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.4")
+        self.assertEqual(samguk.APP_VERSION, "1.8.5")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -4312,7 +4312,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4930,7 +4930,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6305,7 +6305,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6434,7 +6434,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
 
 
 
@@ -6786,7 +6786,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertEqual(h["scenes"], 18)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7578,7 +7578,7 @@ class TestV160Workshop(SamgukTestCase):
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertEqual(h["scenes"], 18)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -8167,7 +8167,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
@@ -8234,9 +8234,9 @@ class TestV181ArenaRig(SamgukTestCase):
 
     # ── 01: 버전 · 파이터 리그 메타(내 편 + 상대) · cue_kind · 0 비밀 누설 ──────
     def test_v181_01_fighter_rig_metadata_and_cue_kind(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.4")
+        self.assertEqual(samguk.APP_VERSION, "1.8.5")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
         self._give_general("u1", "여포", stars=2, level=10)
@@ -8395,9 +8395,9 @@ class TestV182SpriteArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.2 · 스프라이트 11종 파일(투명 WebP, 높이 560px, 폴더 < 1.5MB) ──────
     def test_v182_01_version_and_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.4")
+        self.assertEqual(samguk.APP_VERSION, "1.8.5")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 11)
         self.assertEqual(set(samguk.SPRITE_IDLE_KEYS), {"lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan",
                                                         "zhouyu", "wei_elite", "shu_elite", "wu_elite", "wanderer"})
@@ -8859,9 +8859,9 @@ class TestV183AttackPoseArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.3 · 공격 포즈 11종 파일(투명 WebP, 높이 560px) · idle 유지 · 폴더 < 2MB ──
     def test_v183_01_version_and_attack_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.4")
+        self.assertEqual(samguk.APP_VERSION, "1.8.5")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 11)
         self.assertEqual(len(samguk.SPRITE_ATK_KEYS), 11)
         self.assertEqual(set(samguk.SPRITE_ATK_KEYS), {k + "_atk" for k in samguk.SPRITE_IDLE_KEYS})
@@ -9075,7 +9075,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 01: 버전 · 씬 18종 · 명장 22인 4등급 카탈로그 ─────────────────────────
     def test_v180_01_version_scenes_and_general_catalog(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.4")
+        self.assertEqual(samguk.APP_VERSION, "1.8.5")
         self.assertEqual(len(samguk.SCENE_ASSETS), 18)
         for key in ("fire_attack", "general_summon", "duel"):
             self.assertIn(key, samguk.SCENE_ASSETS)
@@ -9086,7 +9086,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             im = Image.open(path)
             self.assertEqual(im.size, (800, 400), key)
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertEqual(h["scenes"], 18)
         # 등급 4단계 + 확률 합 100%
         self.assertEqual(samguk.GENERAL_GRADES, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
@@ -10711,9 +10711,9 @@ class TestV184LivePvPRooms(SamgukTestCase):
 
     # ── 01: 버전 · NON_PLAYER_DB_KEYS · 기본값 · players 불변 ─────────────────
     def test_v184_01_version_non_player_key_and_players_unchanged(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.4")
+        self.assertEqual(samguk.APP_VERSION, "1.8.5")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.4")
+        self.assertEqual(h["version"], "1.8.5")
         self.assertIn("pvp_rooms", samguk.NON_PLAYER_DB_KEYS)
         self.assertEqual(samguk.PVP_ROOMS_KEY, "pvp_rooms")
         self.assertNotIn("pvp_rooms", [k for k, _ in samguk.player_items({"pvp_rooms": {"ABCD": {}}, "u1": {"name": "가"}})])
@@ -11320,7 +11320,9 @@ class TestV184LivePvPRooms(SamgukTestCase):
                      # v1.8.3 연출 유지 + v1.8.4 큰 휘두르기/줌/거대 검기
                      "SPRITE_ATK_KEYS", "_atk.webp", "drawCrescent", "crescentPath", "addSlash",
                      "addZoom", "VFX.zoom", "addGlint", "addStreaks", "addCracks", "windupFx", "dashFx",
-                     "rot: -0.58", "rot: 0.58", "scale: 1.18", "addZoom(0.088", "addZoom(0.092"):
+                     "scale: 1.18", "addZoom(0.088", "addZoom(0.092",
+                     # v1.8.5 몸통 기울기 상한(±0.32 rad) · 큰 검기 유지
+                     "v1.8.5", "var tiltSum = p.lean + p.tilt + p.rot;", "Math.min(tiltAbs, 0.32)"):
             self.assertIn(must, page, must)
         # 기존 유지 (AI 수련 · 스냅샷 유저 대결 · 랭킹 탭 · 스프라이트)
         for keep in ("AI 수련 상대", "유저 대결 — 이름을 누르면 도전", "secFire", "secRank", "tierList",
@@ -11349,3 +11351,110 @@ class TestV184LivePvPRooms(SamgukTestCase):
         r3 = anon.get(self.ARENA + '?room="><script>', headers=BASE_HEADERS)
         self.assertNotIn('<script>alert', r3.get_data(as_text=True))
         self.assertNotIn('value=""><', r3.get_data(as_text=True))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+class TestV185SwingPolish(SamgukTestCase):
+    """[v1.8.5] 스윙 각도·겹침 미세 보정 — 큰 휘두르기 연출은 유지하되 몸통 기울기를 ±0.32 rad(약 18°)로 조인다.
+    · drawFighterSprite: lean+tilt+rot 합을 ±0.32 rad 로 클램프 (회피 구르기 360° 스핀은 예외)
+    · rigScript 키프레임: 예비동작 -0.22~-0.28 rad · 휘두르기 +0.18~+0.26 rad (기존 ±0.58+lean 제거)
+    · 타격 위치를 수비수 몸통 깊이에서 살짝 뒤로 — 실루엣 분리(390×844)
+    · 거대 초승달 검기(drawCrescent)·카메라 줌 펀치·스케일 팝(1.10~1.18)은 그대로 유지
+    """
+
+    ARENA = "/%EC%A0%84%EC%9E%A5"
+
+    def setUp(self):
+        super().setUp()
+        samguk.reset_trade_rate_limits()
+        samguk.reset_duel_frame_cache()
+        self.now = self.ts(2027, 1, 1, 12, 30, 0)
+        samguk.now_ts = lambda: self.now
+        samguk._rng = lambda: 0.5
+
+    def _seed(self, uid="u1", name="관운장", pw="pw-1850", faction="촉(蜀)", weapon="청룡신월도",
+              tier=2, enh=15, general="관우", stars=2, level=8):
+        self.post("내정보", uid)
+        self.post("군령 " + pw, uid)
+
+        def _mut(db):
+            p = db[uid]
+            p["name"] = name
+            p["faction"] = faction
+            p["weapon"] = weapon
+            p["tier"] = tier
+            p["enhance_level"] = enh
+            p["generals"] = ({general: {"stars": stars, "level": level, "xp": 0}} if general else {})
+            p["active_general"] = general or ""
+        self.edit_db(_mut)
+        return name, pw
+
+    def _page(self):
+        n1, pw1 = self._seed()
+        c = samguk.app.test_client()
+        r = c.post(self.ARENA + "/login", data={"name": n1, "password": pw1}, headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 302)
+        return c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
+
+    # ── 01: 버전 1.8.5 · /health ────────────────────────────────────────────────
+    def test_v185_01_version_and_health(self):
+        self.assertEqual(samguk.APP_VERSION, "1.8.5")
+        h = self.client.get("/health", headers=BASE_HEADERS).get_json()
+        self.assertEqual(h["version"], "1.8.5")
+        self.assertTrue(h.get("storage_ok"))
+        self.assertIsNone(h.get("storage_error"))
+
+    # ── 02: 몸통 기울기 클램프 + 키프레임 각도 완화 (HTML/JS) ────────────────────
+    def test_v185_02_body_tilt_clamped_and_keyframes_tuned(self):
+        page = self._page()
+        for must in ("v1.8.5", "function drawFighterSprite",
+                     "var tiltSum = p.lean + p.tilt + p.rot;",
+                     "var tiltAbs = Math.abs(tiltSum);",
+                     "if (tiltAbs <= 1.4) { tiltAbs = Math.min(tiltAbs, 0.32); }",
+                     "var rot = tiltAbs * (tiltSum < 0 ? -1 : 1) * dir;",
+                     # 회피 구르기 360° 스핀 키프레임은 유지
+                     "rot: -6.283"):
+            self.assertIn(must, page, must)
+        # 기존 극단 기울기 값 제거
+        for gone in ("rot: -0.58", "rot: 0.58", "rot: 0.56", "rot: -0.56", "rot: -0.54",
+                     "lean: -0.54", "lean: 0.52", "lean: -0.52"):
+            self.assertNotIn(gone, page, gone)
+        # 플레이 이벤트 키프레임(lean + rot) 합이 모두 ±0.28 rad 이내 (스핀 제외)
+        import re
+        pat_lean = re.compile(r"lean:\s*(-?\d*\.?\d+)")
+        pat_rot = re.compile(r"rot:\s*(-?\d*\.?\d+)")
+        checked = 0
+        for line in page.split("\n"):
+            if "{" not in line or "rot: -6.283" in line:
+                continue
+            le = [float(x) for x in pat_lean.findall(line)]
+            ro = [float(x) for x in pat_rot.findall(line)]
+            if not le and not ro:
+                continue
+            n = max(len(le), len(ro))
+            le += [0.0] * (n - len(le))
+            ro += [0.0] * (n - len(ro))
+            for a, b in zip(le, ro):
+                checked += 1
+                self.assertLessEqual(abs(a + b), 0.2801, f"기울기 초과: lean={a} rot={b} :: {line.strip()[:120]}")
+        self.assertGreater(checked, 80)
+        # 새 완화 각도가 실제로 들어가 있다 (예비 +0.28 / 휘두르기 +0.26)
+        self.assertIn("lean: -0.118", page)
+        self.assertIn("rot: 0.13", page)
+
+    # ── 03: 큰 휘두르기 연출(초승달·줌·스케일 팝) 유지 + 타격 위치 살짝 뒤로 ─────
+    def test_v185_03_big_arc_zoom_kept_and_strike_pulled_back(self):
+        page = self._page()
+        for keep in ("drawCrescent", "crescentPath", 'kind === \'heavy\'', "sH * 0.56 * big", "sH * 0.51 * big", "kind === 'guard' ? 0.02 : 0.20",
+                     "addZoom(0.088", "addZoom(0.092", "scale: 1.18", "scale: 1.17",
+                     "pvpApply", "playDuelEvent", "drawFighterSprite"):
+            self.assertIn(keep, page, keep)
+        # 타격 돌입 위치: 수비수 몸통 깊이(STRIKE_U - 10~-20) → 살짝 뒤(STRIKE_U + 0~+8)
+        for gone in ("STRIKE_U - 10", "STRIKE_U - 12", "STRIKE_U - 14", "STRIKE_U - 18", "STRIKE_U - 20"):
+            self.assertNotIn(gone, page, gone)
+        for must in ("STRIKE_U + 0", "STRIKE_U + 6", "STRIKE_U + 8", "STRIKE_U + 4", "STRIKE_U + 16",
+                     "CLASH_U + 14", "HOME_U - 36"):
+            self.assertIn(must, page, must)
+        # 승리/패배·기절 연출은 종전 그대로
+        for keep in ("function winScript", "function loseScript", "function bowScript", "function addZoom"):
+            self.assertIn(keep, page, keep)
