@@ -14244,9 +14244,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       }
       gKeys.push([420, { x: sdX(gsr, HOME_U + 20), crouch: 0.62, lean: -0.112, rot: -0.168, charge: 0.6, guard: 0.2, ghost: 0, atk: 0, jump: 0 }, 'out']);
       gKeys.push([478, { x: sdX(gsr, HOME_U + 28), crouch: 0.72, lean: -0.113, rot: -0.167, charge: 0.7, guard: 0, atk: 0 }, 'inout']);
-      gKeys.push([560, { x: sdX(gsr, HOME_U - 36), jump: 12, crouch: 0.24, lean: 0.128, rot: 0.132, charge: 0.15, guard: 0, ghost: 1, aura: 0.62, atk: 1, scale: 1.16 }, 'lin']);
-      gKeys.push([625, { x: sdX(gsr, HOME_U - 30), jump: 0, crouch: 0.32, lean: 0.103, rot: 0.157, ghost: 0.3, atk: 1, scale: 1.08 }, 'out']);
-      gKeys.push([920, { x: sdX(gsr, HOME_U - 18), crouch: 0.22, lean: 0.08, rot: 0.1, charge: 0, ghost: 0, aura: 0, atk: 1 }, 'inout']);
+      gKeys.push([560, { x: sdX(gsr, HOME_U - 56), jump: 12, crouch: 0.24, lean: 0.128, rot: 0.132, charge: 0.15, guard: 0, ghost: 1, aura: 0.62, atk: 1, scale: 1.16 }, 'lin']);
+      gKeys.push([625, { x: sdX(gsr, HOME_U - 52), jump: 0, crouch: 0.32, lean: 0.103, rot: 0.157, ghost: 0.3, atk: 1, scale: 1.08 }, 'out']);
+      gKeys.push([920, { x: sdX(gsr, HOME_U - 32), crouch: 0.22, lean: 0.08, rot: 0.1, charge: 0, ghost: 0, aura: 0, atk: 1 }, 'inout']);
       gKeys.push([1320, { x: sdX(gsr, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']);
       rigScript(gsr, gKeys);
 

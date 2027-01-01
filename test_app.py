@@ -11453,7 +11453,7 @@ class TestV185SwingPolish(SamgukTestCase):
         for gone in ("STRIKE_U - 10", "STRIKE_U - 12", "STRIKE_U - 14", "STRIKE_U - 18", "STRIKE_U - 20"):
             self.assertNotIn(gone, page, gone)
         for must in ("STRIKE_U + 0", "STRIKE_U + 6", "STRIKE_U + 8", "STRIKE_U + 4", "STRIKE_U + 16",
-                     "CLASH_U + 14", "HOME_U - 36"):
+                     "CLASH_U + 14", "HOME_U - 56", "HOME_U - 52"):
             self.assertIn(must, page, must)
         # 승리/패배·기절 연출은 종전 그대로
         for keep in ("function winScript", "function loseScript", "function bowScript", "function addZoom"):
