@@ -136,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.8.3"
+APP_VERSION = "1.8.4"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -607,7 +607,8 @@ TERRITORY_SHIELDS_KEY = "territory_shields"  # [v1.4.0] 영지쟁탈 후 1시간
 TRADE_SECRET_KEY = "trade_secret"
 TRADE_OFFERS_KEY = "trade_offers"
 DUEL_RANKING_STATE_KEY = "duel_ranking_state"  # [v1.8.0] 천하비무 시즌 결산 기록 (플레이어 아님)
-NON_PLAYER_DB_KEYS = (IMPERIAL_SEAL_KEY, TERRITORY_SHIELDS_KEY, TRADE_SECRET_KEY, TRADE_OFFERS_KEY, DUEL_RANKING_STATE_KEY)
+PVP_ROOMS_KEY = "pvp_rooms"  # [v1.8.4] ⚡ 실시간 유저 대결 방 (플레이어 아님)
+NON_PLAYER_DB_KEYS = (IMPERIAL_SEAL_KEY, TERRITORY_SHIELDS_KEY, TRADE_SECRET_KEY, TRADE_OFFERS_KEY, DUEL_RANKING_STATE_KEY, PVP_ROOMS_KEY)
 TRADE_CONDITIONS = {
     "1": {"id": "1", "item_type": "dragon_stone", "item_amount": 1, "pay_type": "gold", "pay_amount": 10_000_000, "is_gold": True,
           "label": "용린석 1개 ↔ 1,000만 골드"},
@@ -863,6 +864,19 @@ DUEL_PVP_WIN_STREAK_BONUS = 10      # 연승 1당 +10 (최대 +30)
 DUEL_PVP_WIN_STREAK_CAP = 30
 DUEL_PVP_LOSE_SCORE = 10
 DUEL_FRAME_CACHE_MAX = 120
+
+# ── [v1.8.4] ⚡ 실시간 유저 대결 방 (pvp_rooms) — 방 코드 4자리 · 30초 턴제 수 선택 · 양쪽 제출 시 합 판정 ──
+PVP_ROOM_CODE_LEN = 4
+PVP_ROOM_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+PVP_ROOM_TURN_SECONDS = 30            # 한 합 선택 제한 시간
+PVP_ROOM_WAIT_TTL = 15 * 60           # waiting 방 15분 지나면 자동 삭제
+PVP_ROOM_IDLE_TTL = 10 * 60           # active 방 10분 유휴 → 만료
+PVP_ROOM_FINISHED_TTL = 2 * 3600      # finished/cancelled 방 2시간 뒤 삭제
+PVP_ROOM_MAX_ROUNDS = 30              # 30합 무승부 판정 상한
+PVP_ROOM_TIMEOUT_FORFEIT = 3          # 3연속 시간 초과 → 자동 기권 (AFK 대결도 반드시 끝난다)
+PVP_ROOM_MAX_OPEN_LIST = 20
+PVP_ROOM_MOVES = ("강격", "방비", "속격", "필살기")
+DUEL_MOVE_BEATS = {"강격": "방비", "방비": "속격", "속격": "강격"}  # 강격 > 방비 > 속격 > 강격
 
 # ── 일기토 3주 시즌 랭킹 (영지·국가 주간 점수와 완전 별개) ──
 DUEL_SEASON_ANCHOR_DATE = "2026-12-28"   # 기준 월요일 00:00 KST
@@ -1438,8 +1452,8 @@ def _atomic_write_json(path: str, data) -> None:
         raise
 
 
-def load_db() -> dict:
-    """DB 로드.
+def _load_db_impl() -> dict:
+    """DB 로드 구현부 — 공개 load_db() 가 여기에 pvp_rooms 기본값 {} 를 보장한다.
     - file 모드: 기존처럼 매번 SAVE_FILE을 읽는다(동작 변화 없음).
     - upstash 모드: 첫 호출에 GET 1회 → _db_cache 보관(이후 요청은 GET 없이 캐시 복사본).
       GET이 일시적으로 실패하면 기존 데이터를 빈 DB로 덮어쓰지 않고 직전 캐시(또는 로컬 파일)를
@@ -1477,6 +1491,15 @@ def load_db() -> dict:
         _last_load_failed = False
         _last_storage_error = None
         return copy.deepcopy(db)
+
+
+def load_db() -> dict:
+    """DB 로드 — [v1.8.4] 비플레이어 키 pvp_rooms 기본값 {} 를 항상 보장(플레이어 수 불변).
+    ※ 완전히 빈 DB(세이브 파일 없음)는 기존 계약대로 {} 그대로 돌려준다."""
+    db = _load_db_impl()
+    if db and not isinstance(db.get(PVP_ROOMS_KEY), dict):
+        db[PVP_ROOMS_KEY] = {}
+    return db
 
 
 def save_db(db: dict) -> None:
@@ -10162,6 +10185,8 @@ def _duel_hub_text(db: dict, player: dict, uid: str, now: int) -> str:
 def _cmd_duel(db, player, uid, now, arg: str = ""):
     """'천하비무' 명령 라우터 — 허브 · 도전 · 포기 · 랭킹 · 인듀얼 무공은 handle_utterance에서 직접 처리."""
     arg = (arg or "").strip()
+    if arg in ("방", "비무방", "방목록", "열린방", "실시간"):
+        return _cmd_duel_rooms(db, player, uid, now)
     if arg in ("랭킹", "순위", "시즌랭킹", "시즌 랭킹"):
         return _cmd_duel_ranking(db, player, now)
     if arg in ("포기", "항복", "기권"):
@@ -10701,6 +10726,7 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
     _duel_ensure_day(player, now)
     _fire_ensure_day(player, now)
     _duel_season_reset_check(player, now)
+    _pvp_cleanup_rooms(db, now)  # [v1.8.4] 오래된 실시간 대결 방 자동 정리
     gname = active_general_name(player)
     gen_pub = _general_public(player, gname) if gname else None
     if gen_pub:
@@ -10775,7 +10801,1062 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
         "tiers": tiers,
         "players": players[:40],
         "leaderboard": _arena_leaderboard(db, player, now, uid),
+        # [v1.8.4] ⚡ 실시간 유저 대결 방 — 초기 로드에도 열린 대기방이 바로 보인다
+        "pvp_rooms": _pvp_open_rooms(db, uid, now),
+        "pvp_my_room": _pvp_my_room(db, uid),
     }
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# 11-B. [v1.8.4] ⚡ 실시간 유저 대결 방 (pvp_rooms) — /전장 천하비무 탭
+#   · 방 만들기(waiting) → 코드/초대링크 입장(join) → 30초 턴제 수 선택(move) → 합 판정 → 정산
+#   · 방 상태는 db[PVP_ROOMS_KEY] 에 저장 (NON_PLAYER_DB_KEYS — players 수 불변)
+#   · 수 선택은 상대에게 절대 노출하지 않는다 (양쪽 다 제출 or 30초 만료 시에만 공개·판정)
+#   · 판정 공식은 duel_round 와 동일한 실제 함수(_duel_damage·_duel_guard_value·_duel_mitigate 등)를
+#     재사용하되 좌우 대칭(host/guest)으로 계산해 어느 쪽이 왼쪽이어도 같은 결과가 나온다.
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _pvp_rooms_map(db: dict) -> dict:
+    rooms = db.get(PVP_ROOMS_KEY)
+    if not isinstance(rooms, dict):
+        rooms = {}
+        db[PVP_ROOMS_KEY] = rooms
+    return rooms
+
+
+def _pvp_other(side: str) -> str:
+    return "guest" if side == "host" else "host"
+
+
+def _pvp_role(room: dict, uid: str) -> str:
+    if not isinstance(room, dict) or not uid:
+        return ""
+    if room.get("host_uid") == uid:
+        return "host"
+    if room.get("guest_uid") and room.get("guest_uid") == uid:
+        return "guest"
+    return ""
+
+
+def _pvp_cleanup_rooms(db: dict, now: int) -> int:
+    """오래된 방 정리 — waiting 15분 · active 유휴 10분(만료) · finished/cancelled 2시간."""
+    rooms = _pvp_rooms_map(db)
+    removed = 0
+    for code in list(rooms.keys()):
+        room = rooms.get(code)
+        if not isinstance(room, dict):
+            rooms.pop(code, None)
+            removed += 1
+            continue
+        status = str(room.get("status", ""))
+        created = _safe_int(room.get("created_at", 0), 0)
+        touched = max(_safe_int(room.get("updated_at", 0), 0), _safe_int(room.get("finished_at", 0), 0))
+        if status == "waiting" and now - created > PVP_ROOM_WAIT_TTL:
+            rooms.pop(code, None)
+            removed += 1
+        elif status == "active" and now - touched > PVP_ROOM_IDLE_TTL:
+            rooms.pop(code, None)
+            removed += 1
+        elif status in ("finished", "cancelled") and now - touched > PVP_ROOM_FINISHED_TTL:
+            rooms.pop(code, None)
+            removed += 1
+    return removed
+
+
+def _pvp_new_code(rooms: dict) -> str:
+    """충돌 없는 4자리 대문자/숫자 방 코드."""
+    for _ in range(200):
+        code = "".join(secrets.choice(PVP_ROOM_CODE_ALPHABET) for _ in range(PVP_ROOM_CODE_LEN))
+        if code not in rooms:
+            return code
+    for i in range(10000):
+        code = ("Z" + str(i).zfill(PVP_ROOM_CODE_LEN - 1))[-PVP_ROOM_CODE_LEN:]
+        if code not in rooms:
+            return code
+    raise RuntimeError("pvp_room_code_exhausted")
+
+
+def _pvp_rig(room: dict, side: str) -> dict:
+    """실시간 방 참가자의 /전장 캔버스 무장 메타 — 방에 스냅샷된 실제 능력치 기준."""
+    st = room.get(f"{side}_stats") or {}
+    return _arena_fighter_rig(
+        room.get(f"{side}_faction", ""), st.get("general", ""), st.get("grade", ""),
+        st.get("weapon", ""), st.get("tier", 1), st.get("enhance", 0),
+        name=st.get("name", ""), label=st.get("label", ""),
+        level=st.get("level", 0), stars=st.get("stars", 0),
+        resonance=bool(st.get("resonance")),
+    )
+
+
+def _pvp_open_rooms(db: dict, uid: str, now: int) -> list:
+    """열린 대기방 목록 — 공개 정보만(방장 이름·세력·대표 장군·무기·강화)."""
+    rooms = _pvp_rooms_map(db)
+    out = []
+    for code, room in rooms.items():
+        if not isinstance(room, dict) or room.get("status") != "waiting":
+            continue
+        hs = room.get("host_stats") or {}
+        out.append({
+            "code": str(room.get("code") or code),
+            "host_name": str(hs.get("name", "")),
+            "host_faction": str(room.get("host_faction", "") or ""),
+            "general": str(hs.get("label", "") or "무명 도객"),
+            "general_name": str(hs.get("general", "") or ""),
+            "general_grade": str(hs.get("grade", "") or ""),
+            "weapon": str(hs.get("weapon", "") or ""),
+            "enhance": _safe_int(hs.get("enhance", 0), 0),
+            "tier": _safe_int(hs.get("tier", 1), 1),
+            "created_at": _safe_int(room.get("created_at", 0), 0),
+            "mine": room.get("host_uid") == uid,
+            "invite_url": f"{ARENA_PATH}?room={room.get('code') or code}",
+        })
+    out.sort(key=lambda x: -x["created_at"])
+    return out[:PVP_ROOM_MAX_OPEN_LIST]
+
+
+def _pvp_my_room(db: dict, uid: str):
+    """내가 대기 중/진행 중인 실시간 방 — 새로고침해도 이어서 볼 수 있게."""
+    rooms = _pvp_rooms_map(db)
+    cands = []
+    for code, room in rooms.items():
+        if not isinstance(room, dict) or room.get("status") not in ("waiting", "active"):
+            continue
+        role = _pvp_role(room, uid)
+        if not role:
+            continue
+        touched = max(_safe_int(room.get("updated_at", 0), 0), _safe_int(room.get("created_at", 0), 0))
+        cands.append((touched, str(room.get("code") or code), str(room.get("status")), role))
+    if not cands:
+        return None
+    cands.sort(key=lambda t: -t[0])
+    _t, code, status, role = cands[0]
+    return {"code": code, "status": status, "role": role}
+
+
+def _pvp_room_public(room: dict, uid: str, now: int) -> dict:
+    """방 공개 뷰(내 관점) — 절대 상대의 수(opp_move)를 담지 않는다. 내 수(my_move)만."""
+    code = str(room.get("code", "") or "")
+    role = _pvp_role(room, uid)
+    rnd = int(room.get("round", 1) or 1)
+    status = str(room.get("status", "waiting"))
+    me = role or "host"
+    op = _pvp_other(me)
+    my_sub = bool(role) and bool(room.get(f"{me}_move")) and int(room.get(f"{me}_move_round", 0) or 0) == rnd
+    op_sub = bool(role) and bool(room.get(f"{op}_move")) and int(room.get(f"{op}_move_round", 0) or 0) == rnd
+    deadline = _safe_int(room.get("turn_deadline", 0), 0)
+    return {
+        "code": code,
+        "status": status,
+        "round": rnd,
+        "role": role,
+        "my_role": role,
+        "turn_deadline": deadline,
+        "server_now": now,
+        "turn_remaining": max(0, deadline - now) if status == "active" else 0,
+        "my_submitted": bool(my_sub),
+        "opp_submitted": bool(op_sub),
+        "my_move": (room.get(f"{me}_move") if my_sub else None),
+        "my_timeouts": (_safe_int(room.get(f"{me}_timeouts", 0), 0) if role else 0),
+        "opp_timeouts": (_safe_int(room.get(f"{op}_timeouts", 0), 0) if role else 0),
+        "host_name": str((room.get("host_stats") or {}).get("name", "")),
+        "guest_name": str((room.get("guest_stats") or {}).get("name", "")) if room.get("guest_stats") else "",
+        "created_at": _safe_int(room.get("created_at", 0), 0),
+        "finished_at": _safe_int(room.get("finished_at", 0), 0),
+        "settled": bool(room.get("settled")),
+        "forfeit_by": str(room.get("forfeit_by", "") or ""),
+        "invite_url": f"{ARENA_PATH}?room={code}",
+    }
+
+
+def _pvp_result_for(room: dict, side: str):
+    """내 관점 결과 — 'win' | 'lose' | 'draw' | 'forfeit' | None."""
+    if room.get("status") != "finished":
+        return None
+    me = side
+    op = _pvp_other(side)
+    fb = room.get("forfeit_by", "")
+    if fb:
+        return "forfeit" if fb == me else "win"
+    winner = room.get("winner", "")
+    if winner == me:
+        return "win"
+    if winner == op:
+        return "lose"
+    if winner == "draw":
+        return "draw"
+    return None
+
+
+def _pvp_duel_view(room: dict, side: str):
+    """/전장 프런트엔드가 기존 duel 뷰와 똑같이 그릴 수 있는 실시간 방 대결 뷰(내 시점 · 왼쪽=나)."""
+    if not side:
+        return None
+    me, op = side, _pvp_other(side)
+    ms = room.get(f"{me}_stats") or {}
+    os_ = room.get(f"{op}_stats") or {}
+    if not os_:
+        return None
+    status = str(room.get("status", "waiting"))
+    finished = status == "finished"
+    mws = ms.get("weapon_skill") or {}
+    ows = os_.get("weapon_skill") or {}
+
+    def _wsl(ws):
+        return f"{ws.get('skill', '')} {ws.get('scale_label', '')}".strip()
+
+    return {
+        "active": status == "active",
+        "finished": finished,
+        "result": _pvp_result_for(room, side),
+        "mode": "pvp_live", "ranked": True, "pvp_live": True,
+        "code": str(room.get("code", "") or ""),
+        "tier": "",
+        "round": int(room.get("round", 1) or 1),
+        "opp_name": str(os_.get("name", "") or ""),
+        "opp_label": str(os_.get("label", "무명 도객") or "무명 도객"),
+        "my_label": str(ms.get("label", "무명 도객") or "무명 도객"),
+        "my_name": str(ms.get("name", "") or ""),
+        "my_general": str(ms.get("general", "") or ""),
+        "enemy_general": str(os_.get("general", "") or ""),
+        "my_skill": str(ms.get("skill", "") or ""),
+        "enemy_skill": str(os_.get("skill", "") or ""),
+        "my_weapon": str(ms.get("weapon", "") or ""),
+        "enemy_weapon": str(os_.get("weapon", "") or ""),
+        "my_ws_label": _wsl(mws),
+        "enemy_ws_label": _wsl(ows),
+        "my_ws_skill": str(mws.get("skill", "") or ""),
+        "my_ws_color": str(mws.get("color", "#94a3b8") or "#94a3b8"),
+        "enemy_ws_skill": str(ows.get("skill", "") or ""),
+        "my_color": str(ms.get("color", "#94a3b8") or "#94a3b8"),
+        "enemy_color": str(os_.get("color", "#94a3b8") or "#94a3b8"),
+        "my_enhance": _safe_int(ms.get("enhance", 0), 0),
+        "enemy_enhance": _safe_int(os_.get("enhance", 0), 0),
+        "my_resonance": bool(ms.get("resonance")),
+        "cue_kind": "",
+        "my_hp": max(0, _safe_int(room.get(f"{me}_hp", 0), 0)),
+        "my_max_hp": max(1, _safe_int(room.get(f"{me}_max_hp", 1), 1)),
+        "enemy_hp": max(0, _safe_int(room.get(f"{op}_hp", 0), 0)),
+        "enemy_max_hp": max(1, _safe_int(room.get(f"{op}_max_hp", 1), 1)),
+        "my_qi": max(0, _safe_int(room.get(f"{me}_qi", 0), 0)),
+        "enemy_qi": max(0, _safe_int(room.get(f"{op}_qi", 0), 0)),
+        "enemy_intent": "", "enemy_cue": "",
+        "reward": (room.get(f"reward_{me}") if finished else None),
+        "last_event": None,
+        "frame_url": "",
+        "fighters": {"left": _pvp_rig(room, me), "right": _pvp_rig(room, op)},
+    }
+
+
+def _pvp_event_for(room: dict, side: str):
+    """마지막 합 이벤트를 '내 시점(왼쪽=나)'으로 미러링해 돌려준다. 상대 수는 합 판정 뒤에만 공개된다."""
+    if not side:
+        return None
+    me, op = side, _pvp_other(side)
+    ms = room.get(f"{me}_stats") or {}
+    os_ = room.get(f"{op}_stats") or {}
+    if not os_:
+        return None
+    finished = room.get("status") == "finished"
+    result = _pvp_result_for(room, side)
+    mws = ms.get("weapon_skill") or {}
+
+    def _base():
+        return {
+            "my_skill": str(ms.get("skill", "") or ""),
+            "enemy_skill": str(os_.get("skill", "") or ""),
+            "my_weapon_skill": {"name": str(mws.get("skill", "") or ""),
+                                "color": str(mws.get("color", "#94a3b8") or "#94a3b8"),
+                                "badge": str(mws.get("scale_label", "") or "")},
+            "my_enhance": _safe_int(ms.get("enhance", 0), 0),
+            "enemy_enhance": _safe_int(os_.get("enhance", 0), 0),
+            "my_hp": max(0, _safe_int(room.get(f"{me}_hp", 0), 0)),
+            "my_max_hp": max(1, _safe_int(room.get(f"{me}_max_hp", 1), 1)),
+            "enemy_hp": max(0, _safe_int(room.get(f"{op}_hp", 0), 0)),
+            "enemy_max_hp": max(1, _safe_int(room.get(f"{op}_max_hp", 1), 1)),
+            "my_qi": max(0, _safe_int(room.get(f"{me}_qi", 0), 0)),
+            "enemy_qi": max(0, _safe_int(room.get(f"{op}_qi", 0), 0)),
+            "enemy_intent": "", "enemy_cue": "",
+            "weapon_skill_fx": None, "enemy_weapon_skill_fx": None,
+            "frame_url": "",
+        }
+
+    fb = room.get("forfeit_by", "")
+    if fb:
+        ev = _base()
+        mine = fb == me
+        ev.update({
+            "round": max(1, _safe_int(room.get("round", 1), 1)),
+            "my_move": "포기" if mine else "",
+            "enemy_move": "" if mine else "포기",
+            "clash_type": "포기",
+            "dmg_to_enemy": 0, "dmg_to_me": 0,
+            "crit": False, "enemy_crit": False, "dodge": False, "enemy_dodge": False,
+            "skill_banner": "",
+            "log_lines": ([f"🏳️ 기권 — {os_.get('name', '상대')}에게 검을 거두었습니다. (검·영지·병력 손실 없음)"]
+                          if mine else
+                          [f"🏆 {os_.get('name', '상대')}의 기권으로 승리했습니다!"]),
+            "finished": True,
+            "result": result,
+            "reward": (room.get(f"reward_{me}") if finished else None),
+        })
+        return ev
+
+    ev0 = room.get("last_event")
+    if not isinstance(ev0, dict):
+        return None
+    ev = _base()
+    ws0 = ev0.get("ws_fx") or {}
+    mine_ws = ws0.get(me) if isinstance(ws0, dict) else None
+    theirs_ws = ws0.get(op) if isinstance(ws0, dict) else None
+    if mine_ws:
+        ev["weapon_skill_fx"] = {"name": str(mine_ws.get("name", "") or ""), "color": str(mine_ws.get("color", "#fde68a") or "#fde68a"), "side": "me"}
+    elif theirs_ws:
+        ev["weapon_skill_fx"] = {"name": str(theirs_ws.get("name", "") or ""), "color": str(theirs_ws.get("color", "#fde68a") or "#fde68a"), "side": "enemy"}
+    ev.update({
+        "round": int(ev0.get("round", 1) or 1),
+        "my_move": str(ev0.get(f"{me}_move", "") or ""),
+        "enemy_move": str(ev0.get(f"{op}_move", "") or ""),
+        "clash_type": str(ev0.get("clash_type", "일반") or "일반"),
+        "dmg_to_enemy": max(0, _safe_int(ev0.get(f"dmg_to_{op}", 0), 0)),
+        "dmg_to_me": max(0, _safe_int(ev0.get(f"dmg_to_{me}", 0), 0)),
+        "crit": bool(ev0.get(f"{me}_crit")),
+        "enemy_crit": bool(ev0.get(f"{op}_crit")),
+        "dodge": bool(ev0.get(f"{me}_dodged")),
+        "enemy_dodge": bool(ev0.get(f"{op}_dodged")),
+        "skill_banner": str(ev0.get("skill_banner", "") or ""),
+        "log_lines": [str(x) for x in (ev0.get("log") or [])],
+        "my_hp": max(0, _safe_int(ev0.get(f"{me}_hp", ev["my_hp"]), 0)),
+        "my_max_hp": max(1, _safe_int(ev0.get(f"{me}_max_hp", ev["my_max_hp"]), 1)),
+        "enemy_hp": max(0, _safe_int(ev0.get(f"{op}_hp", ev["enemy_hp"]), 0)),
+        "enemy_max_hp": max(1, _safe_int(ev0.get(f"{op}_max_hp", ev["enemy_max_hp"]), 1)),
+        "my_qi": max(0, _safe_int(ev0.get(f"{me}_qi", ev["my_qi"]), 0)),
+        "enemy_qi": max(0, _safe_int(ev0.get(f"{op}_qi", ev["enemy_qi"]), 0)),
+        "finished": bool(ev0.get("finished")) or finished,
+        "result": result,
+        "reward": (room.get(f"reward_{me}") if finished else None),
+    })
+    return ev
+
+
+def _pvp_create_room(db: dict, uid: str, player: dict, now: int):
+    """방 만들기 — waiting 방 생성, 내 이전 대기방은 취소. 티켓은 아직 소모하지 않는다."""
+    _duel_ensure_day(player, now)
+    _duel_season_reset_check(player, now)
+    _pvp_cleanup_rooms(db, now)
+    rooms = _pvp_rooms_map(db)
+    if duel_remaining(player, now) <= 0:
+        return False, (f"⏳ 오늘의 유저 대결 {DAILY_DUEL_LIMIT}회를 모두 마치셨습니다. "
+                       f"(AI 수련은 별도 {DUEL_AI_DAILY_LIMIT}회 가능) 자정(KST)에 다시 검을 들 수 있습니다."), None
+    for r2 in rooms.values():
+        if not isinstance(r2, dict):
+            continue
+        if r2.get("status") == "active" and _pvp_role(r2, uid):
+            return False, "이미 진행 중인 실시간 대결이 있습니다. 먼저 그 방을 마치거나 기권하십시오.", None
+    # 같은 주군이 열어 둔 이전 대기방은 깔끔하게 취소 (티켓 소모 없음)
+    for r2 in rooms.values():
+        if isinstance(r2, dict) and r2.get("status") == "waiting" and r2.get("host_uid") == uid:
+            r2["status"] = "cancelled"
+            r2["updated_at"] = now
+    stats = copy.deepcopy(duel_player_stats(player))
+    stats["name"] = str(player.get("name", stats.get("name", "무명")) or "무명")
+    fx = stats.get("fx") or {}
+    code = _pvp_new_code(rooms)
+    room = {
+        "code": code, "status": "waiting", "created_at": now, "updated_at": now, "finished_at": 0,
+        "host_uid": uid, "host_faction": str(player.get("faction", "") or ""),
+        "guest_uid": "", "guest_faction": "",
+        "host_stats": stats, "guest_stats": None,
+        "host_hp": int(stats["hp"]), "host_max_hp": int(stats["hp"]), "host_qi": int(fx.get("start_qi", 0) or 0),
+        "guest_hp": 0, "guest_max_hp": 0, "guest_qi": 0,
+        "round": 0, "turn_deadline": 0,
+        "host_move": "", "guest_move": "", "host_move_round": 0, "guest_move_round": 0,
+        "host_timeouts": 0, "guest_timeouts": 0,
+        "last_event": None, "settled": False, "winner": "", "forfeit_by": "",
+        "reward_host": None, "reward_guest": None,
+    }
+    rooms[code] = room
+    return True, room, code
+
+
+def _pvp_join_room(db: dict, uid: str, player: dict, now: int, code: str):
+    """코드 입장 — waiting 방을 active 로 전환. 이 순간 양쪽 하루 유저 대결 1회씩 차감."""
+    code = str(code or "").strip().upper()
+    _duel_ensure_day(player, now)
+    _duel_season_reset_check(player, now)
+    _pvp_cleanup_rooms(db, now)
+    rooms = _pvp_rooms_map(db)
+    room = rooms.get(code)
+    if not isinstance(room, dict):
+        return False, "❌ 그 코드의 방을 찾을 수 없습니다. (오래된 대기방은 15분 뒤 자동 정리됩니다)", "room_not_found"
+    if room.get("status") == "waiting" and room.get("host_uid") == uid:
+        return False, "자기 방에는 입장할 수 없습니다 — 초대 코드를 상대에게 보내십시오.", "self_join"
+    if room.get("status") == "active":
+        if _pvp_role(room, uid):
+            return True, room, ""  # 이미 참가 중 — 재접속
+        return False, "이미 대결이 시작된 방입니다.", "room_active"
+    if room.get("status") != "waiting":
+        return False, "이미 종료된 방입니다.", "room_closed"
+    host_uid = room.get("host_uid", "")
+    host_raw = db.get(host_uid) if host_uid and host_uid not in NON_PLAYER_DB_KEYS else None
+    if not uid or host_uid in NON_PLAYER_DB_KEYS or not _is_player_entry(host_uid, host_raw):
+        room["status"] = "cancelled"
+        room["updated_at"] = now
+        return False, "방장이 없어 방이 닫혔습니다.", "host_missing"
+    host_player = normalize_player(db[host_uid], now)
+    _duel_ensure_day(host_player, now)
+    _duel_season_reset_check(host_player, now)
+    if duel_remaining(player, now) <= 0:
+        return False, (f"⏳ 오늘의 유저 대결 {DAILY_DUEL_LIMIT}회를 모두 마치셨습니다. "
+                       f"(AI 수련은 별도 {DUEL_AI_DAILY_LIMIT}회 가능) 자정(KST)에 다시 검을 들 수 있습니다."), "no_ticket"
+    if duel_remaining(host_player, now) <= 0:
+        return False, "상대 주군의 오늘 유저 대결 횟수가 모두 소진되어 입장할 수 없습니다.", "host_no_ticket"
+    gstats = copy.deepcopy(duel_player_stats(player))
+    gstats["name"] = str(player.get("name", gstats.get("name", "무명")) or "무명")
+    gfx = gstats.get("fx") or {}
+    hfx = (room.get("host_stats") or {}).get("fx") or {}
+    room["guest_uid"] = uid
+    room["guest_faction"] = str(player.get("faction", "") or "")
+    room["guest_stats"] = gstats
+    room["guest_max_hp"] = int(gstats["hp"])
+    room["guest_hp"] = int(gstats["hp"])
+    room["guest_qi"] = int(gfx.get("start_qi", 0) or 0)
+    room["host_hp"] = int(room.get("host_max_hp", 1) or 1)
+    room["host_qi"] = int(hfx.get("start_qi", 0) or 0)
+    room["status"] = "active"
+    room["round"] = 1
+    room["turn_deadline"] = now + PVP_ROOM_TURN_SECONDS
+    room["host_move"] = ""
+    room["guest_move"] = ""
+    room["host_move_round"] = 0
+    room["guest_move_round"] = 0
+    room["host_timeouts"] = 0
+    room["guest_timeouts"] = 0
+    room["last_event"] = None
+    room["settled"] = False
+    room["winner"] = ""
+    room["forfeit_by"] = ""
+    room["reward_host"] = None
+    room["reward_guest"] = None
+    room["updated_at"] = now
+    room["finished_at"] = 0
+    # [v1.8.4] 대결이 실제로 시작(active)될 때만 양쪽 하루 유저 대결 1회 차감 — 취소된 대기방은 티켓을 쓰지 않는다
+    for p in (host_player, player):
+        p["duel_count"] = _safe_int(p.get("duel_count", 0), 0) + 1
+        p["duel_season_plays"] = _safe_int(p.get("duel_season_plays", 0), 0) + 1
+    return True, room, ""
+
+
+def _pvp_cancel_room(db: dict, uid: str, now: int, code: str):
+    """방장이 waiting 방을 취소 — 티켓 소모 0."""
+    code = str(code or "").strip().upper()
+    _pvp_cleanup_rooms(db, now)
+    rooms = _pvp_rooms_map(db)
+    room = rooms.get(code)
+    if not isinstance(room, dict):
+        return False, "그 코드의 방을 찾을 수 없습니다.", "room_not_found"
+    if _pvp_role(room, uid) != "host":
+        return False, "방장만 대기방을 취소할 수 있습니다.", "not_host"
+    if room.get("status") != "waiting":
+        return False, "이미 시작된 대결은 취소할 수 없습니다 — 대결 중에는 기권을 사용하십시오.", "not_waiting"
+    room["status"] = "cancelled"
+    room["updated_at"] = now
+    return True, room, ""
+
+
+def _pvp_room_forfeit_side(room: dict, side: str, now: int, reason: str = "forfeit") -> None:
+    if room.get("status") == "finished":
+        return
+    room["status"] = "finished"
+    room["forfeit_by"] = side
+    room["winner"] = _pvp_other(side)
+    room["reason"] = reason
+    room["finished_at"] = now
+    room["updated_at"] = now
+    room["host_move"] = ""
+    room["guest_move"] = ""
+    room["host_move_round"] = 0
+    room["guest_move_round"] = 0
+
+
+def _pvp_room_settle(db: dict, room: dict, now: int) -> None:
+    """정산 멱등 — settled 플래그로 두 번 지급하지 않는다. 양쪽 모두 PvP 보상·시즌 점수 정산."""
+    if room.get("settled"):
+        return
+    room["settled"] = True
+    winner = room.get("winner", "")
+    fb = room.get("forfeit_by", "")
+    for side in ("host", "guest"):
+        uid = str(room.get(f"{side}_uid", "") or "")
+        raw = db.get(uid) if (uid and uid not in NON_PLAYER_DB_KEYS) else None
+        if not uid or uid in NON_PLAYER_DB_KEYS or not _is_player_entry(uid, raw):
+            room[f"reward_{side}"] = None
+            continue
+        p = normalize_player(db[uid], now)
+        _duel_ensure_day(p, now)
+        _duel_season_reset_check(p, now)
+        opp_name = str(((room.get(f"{_pvp_other(side)}_stats") or {}).get("name", "")) or "")
+        sess = {"mode": "pvp", "opp_name": opp_name, "tier_key": "pvp"}
+        won = (winner == side) and winner in ("host", "guest")
+        rw = _duel_finish(p, sess, won, now)
+        if winner == "draw":
+            rw["draw"] = True
+        if fb == side:
+            rw["forfeit"] = True
+        rw["live"] = True
+        room[f"reward_{side}"] = rw
+    room["updated_at"] = now
+
+
+def _pvp_submit_move(db: dict, uid: str, player: dict, now: int, code: str, move: str):
+    """무공 제출 — 내 선택만 저장. 양쪽 다 제출됐을 때만(또는 30초 마감) 합을 판정한다.
+    반환: (ok, error, status, room). status ∈ 'waiting_opponent'|'already_submitted'|'resolved'|error_code."""
+    code = str(code or "").strip().upper()
+    move = str(move or "").strip()
+    if move == "검기":
+        move = "필살기"
+    _pvp_cleanup_rooms(db, now)
+    rooms = _pvp_rooms_map(db)
+    room = rooms.get(code)
+    if not isinstance(room, dict):
+        return False, "그 코드의 방을 찾을 수 없습니다.", "room_not_found", None
+    role = _pvp_role(room, uid)
+    if not role:
+        return False, "이 방의 참가자가 아닙니다.", "not_participant", room
+    if room.get("status") != "active":
+        return False, "진행 중인 대결이 아닙니다.", "not_active", room
+    if move not in PVP_ROOM_MOVES:
+        return False, "무공은 '강격' · '방비' · '속격' · '필살기' 중에서 고르십시오.", "bad_move", room
+    # 30초 마감이 지났으면 먼저 합을 정리(제출 안 한 쪽은 '방비') — 그 뒤 내 새 제출은 다음 합에 적용
+    if now >= _safe_int(room.get("turn_deadline", 0), 0):
+        _pvp_room_resolve_round(room, now, timed_out=True)
+        if room.get("status") == "finished":
+            _pvp_room_settle(db, room, now)
+            return True, "", "resolved", room
+    rnd = int(room.get("round", 1) or 1)
+    already = bool(room.get(f"{role}_move")) and int(room.get(f"{role}_move_round", 0) or 0) == rnd
+    if already:
+        room["updated_at"] = now
+        return True, "", "already_submitted", room
+    if move == "필살기" and _safe_int(room.get(f"{role}_qi", 0), 0) < DUEL_QI_MAX:
+        return False, (f"검기가 부족합니다 ({_safe_int(room.get(f'{role}_qi', 0), 0)}/{DUEL_QI_MAX}) "
+                       "— 강격·방비로 검기를 모으십시오."), "no_qi", room
+    room[f"{role}_move"] = move
+    room[f"{role}_move_round"] = rnd
+    room["updated_at"] = now
+    op = _pvp_other(role)
+    opp_sub = bool(room.get(f"{op}_move")) and int(room.get(f"{op}_move_round", 0) or 0) == rnd
+    if opp_sub:
+        _pvp_room_resolve_round(room, now, timed_out=False)
+        if room.get("status") == "finished":
+            _pvp_room_settle(db, room, now)
+        return True, "", "resolved", room
+    return True, "", "waiting_opponent", room
+
+
+def _pvp_forfeit_room(db: dict, uid: str, now: int, code: str):
+    """기권 — 기권한 쪽 패배, 상대 승리, 양쪽 보상·시즌 점수 정산(멱등)."""
+    code = str(code or "").strip().upper()
+    _pvp_cleanup_rooms(db, now)
+    rooms = _pvp_rooms_map(db)
+    room = rooms.get(code)
+    if not isinstance(room, dict):
+        return False, "그 코드의 방을 찾을 수 없습니다.", "room_not_found", None
+    role = _pvp_role(room, uid)
+    if not role:
+        return False, "이 방의 참가자가 아닙니다.", "not_participant", room
+    if room.get("status") == "finished":
+        return True, "", "already_finished", room
+    if room.get("status") != "active":
+        return False, "진행 중인 대결이 아닙니다.", "not_active", room
+    _pvp_room_forfeit_side(room, role, now, reason="forfeit")
+    _pvp_room_settle(db, room, now)
+    return True, "", "", room
+
+
+def _pvp_room_resolve_round(room: dict, now: int, timed_out: bool = False) -> dict:
+    """실시간 방 1합 판정 — host/guest 완전 대칭(누가 왼쪽이어도 같은 공식·같은 결과).
+    양쪽 제출 완료 또는 30초 마감(timed_out=True) 시 호출. 제출 안 한 쪽은 '방비'로 기본 처리.
+    3연속 시간 초과 → 자동 기권. 반환: 이번 합의 대칭 결과 dict(last_event 로 저장)."""
+    if room.get("status") != "active":
+        return {}
+    round_no = int(room.get("round", 1) or 1)
+    sides = ("host", "guest")
+    moves = {}
+    for sd in sides:
+        submitted = bool(room.get(f"{sd}_move")) and int(room.get(f"{sd}_move_round", 0) or 0) == round_no
+        if submitted:
+            moves[sd] = str(room.get(f"{sd}_move"))
+            room[f"{sd}_timeouts"] = 0
+        else:
+            moves[sd] = "방비"
+            room[f"{sd}_move"] = "방비"
+            room[f"{sd}_move_round"] = round_no
+            if timed_out:
+                room[f"{sd}_timeouts"] = _safe_int(room.get(f"{sd}_timeouts", 0), 0) + 1
+    for sd in sides:
+        if timed_out and _safe_int(room.get(f"{sd}_timeouts", 0), 0) >= PVP_ROOM_TIMEOUT_FORFEIT:
+            _pvp_room_forfeit_side(room, sd, now, reason="timeout")
+            return {"round": round_no, "finished": True, "winner": room.get("winner", ""),
+                    "forfeit_by": sd, "timeout_forfeit": True}
+
+    C = {}
+    for sd in sides:
+        st = dict(room.get(f"{sd}_stats") or {})
+        fx = dict(st.get("fx") or {})
+        ws = dict(st.get("weapon_skill") or {})
+        mv = moves[sd] if moves[sd] in PVP_ROOM_MOVES else "방비"
+        C[sd] = {
+            "side": sd, "st": st, "fx": fx, "ws": ws, "move": mv,
+            "hp": max(0, int(room.get(f"{sd}_hp", 0) or 0)),
+            "max": max(1, int(room.get(f"{sd}_max_hp", 1) or 1)),
+            "qi": max(0, int(room.get(f"{sd}_qi", 0) or 0)),
+        }
+
+    def nm(sd):
+        return str(C[sd]["st"].get("name", "") or ("주군" if sd == "host" else "상대"))
+
+    def josa(name, a, b):
+        return _josa(name, a, b)
+
+    # 필살기는 검기 3을 소모해야 한다 (부족하면 강격으로 대체)
+    for sd in sides:
+        if C[sd]["move"] == "필살기" and C[sd]["qi"] < DUEL_QI_MAX:
+            C[sd]["move"] = "강격"
+    mh, mg = C["host"]["move"], C["guest"]["move"]
+
+    # 장료 '합비야습' — 첫 합 상대 스킬 억제 (양쪽이 동시에 발동하면 서로 상쇄)
+    sup_h = bool(C["host"]["fx"].get("suppress_enemy")) and round_no == 1
+    sup_g = bool(C["guest"]["fx"].get("suppress_enemy")) and round_no == 1
+    if sup_h and not sup_g:
+        C["guest"]["fx"] = {}
+    elif sup_g and not sup_h:
+        C["host"]["fx"] = {}
+
+    inc = {"host": 0.0, "guest": 0.0}     # 확정 피해 (감소 반영 후)
+    extra = {"host": 0.0, "guest": 0.0}   # 추가타 (2연타·흑사 꿰뚫기 등)
+    burn = {"host": 0, "guest": 0}        # 화상 피해
+    qi_gain = {"host": 0, "guest": 0}
+    crit = {"host": False, "guest": False}
+    dodged = {"host": False, "guest": False}
+    ws_fx = {"host": None, "guest": None}
+    log = []
+    clash_type = "일반"
+    skill_banner = ""
+    banner = {"host": "", "guest": ""}
+
+    ult = {"host": mh == "필살기", "guest": mg == "필살기"}
+    ult_mult = {
+        sd: DUEL_ULT_MULT * (1.0 + float(C[sd]["fx"].get("ult_coeff_pct", 0) or 0) / 100.0)
+        for sd in sides
+    }
+    low_mult = {"host": 1.0, "guest": 1.0}
+    for sd in sides:
+        fx = C[sd]["fx"]
+        if fx.get("low_hp_atk_mult") and C[sd]["hp"] * 100.0 <= C[sd]["max"] * float(fx.get("low_hp_atk_threshold", 45)):
+            low_mult[sd] = float(fx["low_hp_atk_mult"])
+    for sd in sides:
+        if ult[sd]:
+            C[sd]["qi"] = 0
+            qi_gain[sd] = 0
+            gname = str(C[sd]["st"].get("general", "") or "")
+            skill_name = (((GENERALS.get(gname) or {}).get("skill") or "") if C[sd]["fx"] else "") or "필살검기"
+            banner[sd] = skill_name + "!"
+            wsu = C[sd]["ws"]
+            if wsu.get("ult_pct"):
+                ult_mult[sd] *= 1.0 + float(wsu["ult_pct"]) / 100.0
+                ws_fx[sd] = {"name": wsu.get("skill", ""), "color": wsu.get("color", "#eab308")}
+                log.append(f"🌞 태양 삼연광 — {nm(sd)}의 필살기 궤적이 태양처럼 타오릅니다! "
+                           f"(필살기 피해 +{float(wsu['ult_pct']):g}% · {wsu.get('scale_label', '')})")
+    skill_banner = banner["host"] or banner["guest"]
+
+    # 태양 삼연광(삼첨도) — 이번 합 상대 회피 봉쇄
+    seal_dodge = {"host": False, "guest": False}
+    for sd in sides:
+        wsu = C[sd]["ws"]
+        if wsu.get("seal_proc_pct") and _rng() * 100.0 < float(wsu["seal_proc_pct"]):
+            op = _pvp_other(sd)
+            seal_dodge[op] = True
+            ws_fx[sd] = ws_fx[sd] or {"name": wsu.get("skill", ""), "color": wsu.get("color", "#eab308")}
+            log.append(f"🌞 {nm(sd)}의 {wsu.get('skill', '태양 삼연광')} 발동 — {nm(op)}의 그림자가 태양빛에 얼어붙어 "
+                       f"회피할 수 없습니다! ({wsu.get('scale_label', '')})")
+
+    def _roll_crit(sd):
+        return _rng() * 100.0 < float(C[sd]["st"].get("crit", 0) or 0)
+
+    def _dodge_roll(sd):
+        dp = float(C[sd]["fx"].get("dodge_pct", 0) or 0)
+        if dp <= 0:
+            return False
+        return _rng() * 100.0 < dp
+
+    def _apply_hit(att, deff, raw, is_crit, label, is_ult=False, no_dodge=False):
+        if not is_ult and not no_dodge and _dodge_roll(deff):
+            log.append(f"💨 {label} — {nm(deff)}{josa(nm(deff), '이', '가')} 몸을 비틀어 피했습니다! (회피!)")
+            dodged[deff] = True
+            return 0.0, True
+        final = _duel_mitigate(C[deff]["st"], raw, C[deff]["hp"], C[deff]["max"], is_crit)
+        final = int(round(final))
+        dfx = C[deff]["fx"]
+        if C[deff]["hp"] - final <= 0 and dfx.get("crit_survive") and is_crit:
+            final = max(0, C[deff]["hp"] - 1)
+            log.append(f"🔥 {nm(deff)}의 「불굴의 상흔」 발동 — 치명타를 버텨내고 1의 체력으로 서 있습니다!")
+        return float(final), False
+
+    def _dmg(att, deff, mult, ignore=0.0, deff_hp=None, deff_max=None):
+        return _duel_damage(C[att]["st"], C[deff]["st"], mult, ignore,
+                            C[deff]["hp"] if deff_hp is None else deff_hp,
+                            C[deff]["max"] if deff_max is None else deff_max)
+
+    def _crit_dmg(sd):
+        return float(C[sd]["st"].get("crit_dmg", 0.6) or 0.6)
+
+    # ── ① 같은 무공 → 칼날 격돌 ──
+    if mh == mg and mh in DUEL_MOVES:
+        clash_type = "격돌"
+        pow_ = {}
+        for sd in sides:
+            st = C[sd]["st"]
+            fx = C[sd]["fx"]
+            cmult = 1.0 + float(C[sd]["ws"].get("clash_pct", 0) or 0) / 100.0
+            pw = (float(st.get("atk", 50)) + float(st.get("enhance", 0) or 0) * 6.0
+                  + (15.0 if fx.get("first_strike") else 0.0) + float(fx.get("clash_bonus", 0) or 0)) * cmult
+            pow_[sd] = pw * _duel_rng_between(0.9, 1.1)
+        log.append(f"⚔️ 칼날 격돌! 양측의 {mh}{josa(mh, '이', '가')} 정면에서 맞부딪칩니다 — 금속성이 사방으로 튀습니다!")
+        for sd in sides:
+            if C[sd]["ws"].get("clash_pct"):
+                ws_fx[sd] = ws_fx[sd] or {"name": C[sd]["ws"].get("skill", ""), "color": C[sd]["ws"].get("color", "#ef4444")}
+                log.append(f"🔥 {nm(sd)}의 {C[sd]['ws'].get('skill', '화극 파쇄격')} — 격돌 위력 +{float(C[sd]['ws']['clash_pct']):g}%! "
+                           f"({C[sd]['ws'].get('scale_label', '')})")
+        if abs(pow_["host"] - pow_["guest"]) <= max(1.0, (pow_["host"] + pow_["guest"]) * 0.02):
+            inc["host"] += float(int(round(_dmg("guest", "host", DUEL_CLASH_CHIP * 0.5))))
+            inc["guest"] += float(int(round(_dmg("host", "guest", DUEL_CLASH_CHIP * 0.5))))
+            log.append("🔥 팽팽한 힘겨루기 끝에 양측이 동시에 뒤로 밀려납니다!")
+        elif pow_["host"] >= pow_["guest"]:
+            d = float(int(round(_dmg("host", "guest", DUEL_CLASH_CHIP))))
+            inc["guest"] += d
+            log.append(f"💥 {nm('host')}{josa(nm('host'), '이', '가')} 격돌에서 밀어붙여 {nm('guest')}{josa(nm('guest'), '을', '를')} 뒤로 밀어냈습니다! (-{int(d)})")
+        else:
+            d = float(int(round(_duel_mitigate(C["host"]["st"], _dmg("guest", "host", DUEL_CLASH_CHIP),
+                                               C["host"]["hp"], C["host"]["max"], False))))
+            inc["host"] += d
+            log.append(f"💥 {nm('guest')}의 격돌이 무거워 {nm('host')}{josa(nm('host'), '이', '가')} 뒤로 밀렸습니다! (-{int(d)})")
+        if mh == "강격":
+            qi_gain["host"] += 1
+            qi_gain["guest"] += 1
+        elif mh == "방비":
+            for sd in sides:
+                qi_gain[sd] += 1 + int(C[sd]["fx"].get("guard_extra_qi", 0) or 0)
+
+    # ── ② 필살기 (한쪽 또는 양쪽) ──
+    elif ult["host"] or ult["guest"]:
+        ignore = {sd: min(100.0, 40.0 + float(C[sd]["fx"].get("ignore_def_pct", 0) or 0)) for sd in sides}
+        if ult["host"] and ult["guest"]:
+            clash_type = "필살기 격돌"
+            log.append(f"🌋 필살기 격돌! {skill_banner} 양측의 필살기가 충돌해 하늘이 갈라집니다!")
+            if float(C["host"]["st"].get("atk", 50)) * ult_mult["host"] >= float(C["guest"]["st"].get("atk", 50)) * ult_mult["guest"]:
+                win_s, lose_s = "host", "guest"
+            else:
+                win_s, lose_s = "guest", "host"
+            d_l = float(int(round(_dmg(win_s, lose_s, ult_mult[win_s] * 0.7, ignore[win_s]) * low_mult[win_s])))
+            d_w = float(int(round(_duel_mitigate(C[win_s]["st"], _dmg(lose_s, win_s, ult_mult[lose_s] * 0.3, ignore[lose_s]),
+                                                C[win_s]["hp"], C[win_s]["max"], False))))
+            inc[lose_s] += d_l
+            inc[win_s] += d_w
+            log.append(f"🌀 {nm(win_s)}의 {banner[win_s] or '필살기'}이(가) {nm(lose_s)}을(를) 가릅니다! (-{int(d_l)})")
+            log.append(f"🌀 {nm(lose_s)}의 {banner[lose_s] or '필살기'}에 {nm(win_s)}이(가) 밀립니다! (-{int(d_w)})")
+        else:
+            clash_type = "필살기"
+            A = "host" if ult["host"] else "guest"
+            D = _pvp_other(A)
+            raw = _dmg(A, D, ult_mult[A], ignore[A]) * low_mult[A] * (1.0 + float(C[A]["fx"].get("basic_atk_pct", 0) or 0) / 100.0)
+            if round_no == 1 and C[A]["fx"].get("first_clash_mult"):
+                raw *= float(C[A]["fx"]["first_clash_mult"])
+            if C[D]["move"] == "방비":
+                raw *= 0.6
+                log.append(f"🛡️ {nm(D)}{josa(nm(D), '이', '가')} 방비로 필살기를 받아냈지만 충격을 다 흘리지 못합니다!")
+            crit_ok = _roll_crit(A)
+            if crit_ok:
+                crit[A] = True
+                raw *= 1.0 + _crit_dmg(A)
+            dealt, _dodged = _apply_hit(A, D, raw, crit_ok, banner[A] or "필살기", is_ult=True)
+            inc[D] += dealt
+            if crit_ok:
+                log.append(f"✨ 치명타! {banner[A] or '필살기'}")
+            log.append(f"🌀 {nm(A)}의 {banner[A] or '필살기'} 작렬! {nm(D)}에게 -{int(dealt)}의 강타!")
+            if C[A]["fx"].get("burn_pct"):
+                burn[D] += int(round(C[D]["max"] * float(C[A]["fx"]["burn_pct"]) / 100.0))
+                log.append(f"🔥 적벽화검의 화상이 {nm(D)}을 태웁니다! 추가 피해 -{burn[D]}")
+        for sd in sides:
+            if C[sd]["move"] == "방비" and not ult[sd]:
+                qi_gain[sd] = 1 + int(C[sd]["fx"].get("guard_extra_qi", 0) or 0)
+
+    # ── ③ 강격 vs 방비 → 방비 파쇄! ──
+    elif (mh == "강격" and mg == "방비") or (mh == "방비" and mg == "강격"):
+        clash_type = "파쇄"
+        A = "host" if mh == "강격" else "guest"
+        D = _pvp_other(A)
+        fx_a, ws_a = C[A]["fx"], C[A]["ws"]
+        heavy_mult = DUEL_MOVE_DAMAGE["강격"] * DUEL_GUARD_BREAK
+        heavy_mult *= 1.0 + (float(fx_a.get("heavy_pct", 0) or 0) + float(fx_a.get("basic_atk_pct", 0) or 0)) / 100.0
+        heavy_mult *= low_mult[A]
+        if round_no == 1 and fx_a.get("first_clash_mult"):
+            heavy_mult *= float(fx_a["first_clash_mult"])
+        ig = float(fx_a.get("ignore_def_pct", 0) or 0)
+        if ws_a.get("ignore_def_pct"):
+            ig = min(100.0, ig + float(ws_a["ignore_def_pct"]))
+            ws_fx[A] = ws_fx[A] or {"name": ws_a.get("skill", ""), "color": ws_a.get("color", "#22d3ee")}
+            log.append(f"🐉 {nm(A)}의 {ws_a.get('skill', '청룡 파천참')} — 강격이 {nm(D)} 방어의 "
+                       f"{float(ws_a['ignore_def_pct']):g}%를 꿰뚫습니다! ({ws_a.get('scale_label', '')})")
+        raw = _dmg(A, D, heavy_mult, ig)
+        crit_ok = _roll_crit(A)
+        if crit_ok:
+            crit[A] = True
+            raw *= 1.0 + _crit_dmg(A)
+        dealt, _dodged = _apply_hit(A, D, raw, crit_ok, "강격")
+        flame = float(ws_a.get("flame_bonus", 0) or 0)
+        if flame:
+            dealt += flame
+            ws_fx[A] = ws_fx[A] or {"name": ws_a.get("skill", ""), "color": ws_a.get("color", "#ef4444")}
+            log.append(f"🔥 {ws_a.get('skill', '화극 파쇄격')} — 방비를 부순 화염이 추가 피해 +{int(flame)}를 입힙니다! ({ws_a.get('scale_label', '')})")
+        inc[D] += dealt
+        log.append(f"🪓 방비 파쇄!! {nm(A)}의 강격이 {nm(D)}의 방진을 정면으로 부숩니다! -{int(dealt)}")
+        if crit_ok:
+            skill_banner = skill_banner or "치명타!"
+            log.append(f"✨ {nm(A)}의 치명타!")
+        qi_gain[A] = 1
+        qi_gain[D] = 1 + int(C[D]["fx"].get("guard_extra_qi", 0) or 0)
+
+    # ── ④ 속격 vs 강격 → 선수 필중! ──
+    elif (mh == "속격" and mg == "강격") or (mh == "강격" and mg == "속격"):
+        clash_type = "선수"
+        A = "host" if mh == "속격" else "guest"
+        D = _pvp_other(A)
+        fx_a, ws_a = C[A]["fx"], C[A]["ws"]
+        quick_mult = DUEL_MOVE_DAMAGE["속격"] * 1.3
+        quick_mult *= 1.0 + (float(fx_a.get("quick_pct", 0) or 0) + float(fx_a.get("basic_atk_pct", 0) or 0)) / 100.0
+        quick_mult *= low_mult[A]
+        raw = _dmg(A, D, quick_mult, float(fx_a.get("ignore_def_pct", 0) or 0))
+        crit_ok = _roll_crit(A)
+        if crit_ok:
+            crit[A] = True
+            raw *= 1.0 + _crit_dmg(A)
+        dealt, _dodged = _apply_hit(A, D, raw, crit_ok, "속격", no_dodge=seal_dodge[D])
+        inc[D] += dealt
+        if dealt > 0 and ws_a.get("proc_pct") and _rng() * 100.0 < float(ws_a["proc_pct"]):
+            proc = round(dealt * float(ws_a.get("extra_pct", 30)) / 100.0)
+            extra[D] += proc
+            ws_fx[A] = ws_fx[A] or {"name": ws_a.get("skill", ""), "color": ws_a.get("color", "#a855f7")}
+            log.append(f"🟣 {ws_a.get('skill', '흑사 연환돌')} 발동! 흑사가 {nm(D)}을 한 번 더 꿰뚫습니다! "
+                       f"(+{int(proc)} · {ws_a.get('scale_label', '')})")
+        log.append(f"⚡ 선수 필중! {nm(A)}의 속격이 {nm(D)}의 강격 허점을 찔러 꿰뚫습니다! -{int(dealt)}")
+        if crit_ok:
+            skill_banner = skill_banner or "치명타!"
+            log.append(f"✨ {nm(A)}의 치명타!")
+
+    # ── ⑤ 속격 vs 방비 → 반격! ──
+    elif (mh == "속격" and mg == "방비") or (mh == "방비" and mg == "속격"):
+        clash_type = "반격"
+        Q = "host" if mh == "속격" else "guest"
+        D = _pvp_other(Q)
+        fx_q, ws_q = C[Q]["fx"], C[Q]["ws"]
+        g_ws = C[D]["ws"]
+        quick_mult = DUEL_MOVE_DAMAGE["속격"] * 0.4 * (1.0 + float(fx_q.get("quick_pct", 0) or 0) / 100.0)
+        raw = _dmg(Q, D, quick_mult, 0)
+        dealt, _dodged = _apply_hit(Q, D, raw, False, "속격", no_dodge=seal_dodge[D])
+        inc[D] += dealt
+        if dealt > 0 and ws_q.get("proc_pct") and _rng() * 100.0 < float(ws_q["proc_pct"]):
+            proc = round(dealt * float(ws_q.get("extra_pct", 30)) / 100.0)
+            extra[D] += proc
+            ws_fx[Q] = ws_fx[Q] or {"name": ws_q.get("skill", ""), "color": ws_q.get("color", "#a855f7")}
+            log.append(f"🟣 {ws_q.get('skill', '흑사 연환돌')} 발동! (+{int(proc)} · {ws_q.get('scale_label', '')})")
+        counter_mult = DUEL_COUNTER_MULT * (1.0 + float(C[D]["fx"].get("guard_counter_pct", 0) or 0) / 100.0)
+        if g_ws.get("counter_pct"):
+            counter_mult *= 1.0 + float(g_ws["counter_pct"]) / 100.0
+        counter_raw = _dmg(D, Q, counter_mult, float(C[D]["fx"].get("ignore_def_pct", 0) or 0))
+        counter_dmg = float(int(round(counter_raw)))
+        counter_dmg = float(int(round(_duel_mitigate(C[Q]["st"], counter_dmg, C[Q]["hp"], C[Q]["max"], False))))
+        inc[Q] += counter_dmg
+        log.append(f"🛡️ 반격! {nm(D)}{josa(nm(D), '이', '가')} 방비로 {nm(Q)}의 속격을 흘려내고 역으로 베어냅니다! "
+                   f"({nm(Q)} 피해 -{int(counter_dmg)})")
+        if g_ws.get("counter_pct"):
+            ws_fx[D] = ws_fx[D] or {"name": g_ws.get("skill", ""), "color": g_ws.get("color", "#f97316")}
+            log.append(f"⚡ {g_ws.get('skill', '뇌정 반격파')} — 반격 위력 +{float(g_ws['counter_pct']):g}%! ({g_ws.get('scale_label', '')})")
+        if g_ws.get("qi_proc_pct") and _rng() * 100.0 < float(g_ws["qi_proc_pct"]):
+            qi_gain[D] += 1
+            ws_fx[D] = ws_fx[D] or {"name": g_ws.get("skill", ""), "color": g_ws.get("color", "#f97316")}
+            log.append(f"⚡ {g_ws.get('skill', '뇌정 반격파')} — 뇌전이 검기에 번져 {nm(D)} 검기 +1 추가!")
+        qi_gain[D] += 1 + int(C[D]["fx"].get("guard_extra_qi", 0) or 0)
+
+    # ── ⑥ 방비 vs 방비 (또는 안전망 단독 공격) ──
+    else:
+        if mh == "방비" and mg == "방비":
+            log.append(f"🛡️ {nm('host')}와(과) {nm('guest')}가 서로 방비를 굳히며 한 합을 흘려보냅니다.")
+        else:
+            A = "host" if mh in ("강격", "속격") else "guest"
+            D = _pvp_other(A)
+            mult = DUEL_MOVE_DAMAGE.get(C[A]["move"], 1.0)
+            raw = _dmg(A, D, mult, float(C[A]["fx"].get("ignore_def_pct", 0) or 0))
+            dealt, _dodged = _apply_hit(A, D, raw, False, str(C[A]["move"]), no_dodge=seal_dodge[D])
+            inc[D] += dealt
+            if C[A]["move"] == "강격":
+                qi_gain[A] += 1
+            log.append(f"⚔️ {nm(A)}의 {C[A]['move']}{josa(C[A]['move'], '이', '가')} {nm(D)}을 베어냅니다! -{int(dealt)}")
+
+    # ── 태사자 '쌍극연격' — 일반 공격(강격·속격) 30% 확률 2연타 ──
+    for sd in sides:
+        op = _pvp_other(sd)
+        if (C[sd]["move"] in ("강격", "속격") and C[sd]["fx"].get("double_hit_chance") and inc[op] > 0
+                and clash_type in ("일반", "선수", "파쇄", "격돌")):
+            if _rng() * 100.0 < float(C[sd]["fx"]["double_hit_chance"]):
+                ex = round(inc[op] * 0.6)
+                extra[op] += ex
+                log.append(f"🌀 {nm(sd)}의 쌍극연격! 이어지는 두 번째 칼날이 {nm(op)}을 다시 후립니다! (-{int(ex)})")
+
+    # ── 검기 반영 ──
+    qi_after = {sd: (0 if ult[sd] else min(DUEL_QI_MAX, C[sd]["qi"] + qi_gain[sd])) for sd in sides}
+
+    # ── 체력 반영 ──
+    hp_new = {}
+    for sd in sides:
+        dmg_in = int(round(inc[sd])) + int(round(extra[sd])) + int(burn[sd])
+        hp_new[sd] = max(0, C[sd]["hp"] - dmg_in)
+    # 전위 '고래의 쌍극' — 맞고 살아 있으면 35% 확률 반격 (필살기 사용 시 제외)
+    counter_ok = {}
+    for sd in sides:
+        fx = C[sd]["fx"]
+        counter_ok[sd] = bool(inc[sd] > 0 and hp_new[sd] > 0 and fx.get("counter_chance") and not ult[sd]
+                              and _rng() * 100.0 < float(fx["counter_chance"]))
+    for sd in sides:
+        if counter_ok[sd]:
+            op = _pvp_other(sd)
+            c2 = int(round(_dmg(sd, op, 0.5, 0, hp_new[op], C[op]["max"])))
+            hp_new[op] = max(0, hp_new[op] - c2)
+            log.append(f"💢 {nm(sd)}의 고래의 쌍극 — 반격의 일격! (-{c2})")
+
+    # ── 승부 판정 ──
+    finished = False
+    winner = ""
+    if hp_new["host"] <= 0 and hp_new["guest"] <= 0:
+        finished = True
+        winner = "host" if hp_new["host"] > hp_new["guest"] else ("guest" if hp_new["guest"] > hp_new["host"] else "draw")
+    elif hp_new["guest"] <= 0:
+        finished = True
+        winner = "host"
+    elif hp_new["host"] <= 0:
+        finished = True
+        winner = "guest"
+    elif round_no >= PVP_ROOM_MAX_ROUNDS:
+        finished = True
+        hr = hp_new["host"] / float(C["host"]["max"])
+        gr = hp_new["guest"] / float(C["guest"]["max"])
+        winner = "host" if hr > gr else ("guest" if gr > hr else "draw")
+    if finished:
+        if winner == "draw":
+            log.append("🤝 양측이 한계에 이르렀습니다 — 무승부!")
+        else:
+            lose_s = _pvp_other(winner)
+            log.append(f"🏆 {nm(winner)} 승리! {nm(lose_s)}{josa(nm(lose_s), '을', '를')} 쓰러뜨렸습니다!")
+
+    ev = {
+        "round": round_no,
+        "host_move": mh, "guest_move": mg,
+        "clash_type": clash_type,
+        "dmg_to_host": max(0, C["host"]["hp"] - hp_new["host"]),
+        "dmg_to_guest": max(0, C["guest"]["hp"] - hp_new["guest"]),
+        "host_crit": bool(crit["host"]), "guest_crit": bool(crit["guest"]),
+        "host_dodged": bool(dodged["host"]), "guest_dodged": bool(dodged["guest"]),
+        "skill_banner": skill_banner,
+        "ws_fx": ws_fx,
+        "log": log,
+        "host_hp": hp_new["host"], "guest_hp": hp_new["guest"],
+        "host_max_hp": C["host"]["max"], "guest_max_hp": C["guest"]["max"],
+        "host_qi": qi_after["host"], "guest_qi": qi_after["guest"],
+        "finished": finished, "winner": winner,
+    }
+    room["host_hp"] = hp_new["host"]
+    room["guest_hp"] = hp_new["guest"]
+    room["host_qi"] = qi_after["host"]
+    room["guest_qi"] = qi_after["guest"]
+    room["last_event"] = ev
+    room["host_move"] = ""
+    room["guest_move"] = ""
+    room["host_move_round"] = 0
+    room["guest_move_round"] = 0
+    room["updated_at"] = now
+    if finished:
+        room["status"] = "finished"
+        room["winner"] = winner
+        room["finished_at"] = now
+    else:
+        room["round"] = round_no + 1
+        room["turn_deadline"] = now + PVP_ROOM_TURN_SECONDS
+    return ev
+
+
+def _pvp_state_payload(db: dict, uid: str, player: dict, now: int, code: str):
+    """GET /전장/pvp/state?code=XXXX — 내 관점 방 상태 + 마지막 합 이벤트(내 시점 미러)."""
+    code = str(code or "").strip().upper()
+    _pvp_cleanup_rooms(db, now)
+    rooms = _pvp_rooms_map(db)
+    room = rooms.get(code) if code else None
+    if not isinstance(room, dict):
+        return 404, {"ok": False, "error": "room_not_found",
+                     "message": "방을 찾을 수 없습니다. (오래된 대기방은 자동 정리됩니다)",
+                     "rooms": _pvp_open_rooms(db, uid, now)}
+    role = _pvp_role(room, uid)
+    if not role:
+        return 403, {"ok": False, "error": "not_participant", "message": "이 방의 참가자가 아닙니다."}
+    if room.get("status") == "active" and now >= _safe_int(room.get("turn_deadline", 0), 0):
+        _pvp_room_resolve_round(room, now, timed_out=True)
+        if room.get("status") == "finished":
+            _pvp_room_settle(db, room, now)
+    csrf = trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, ""))
+    return 200, {
+        "ok": True, "csrf": csrf,
+        "room": _pvp_room_public(room, uid, now),
+        "duel": _pvp_duel_view(room, role),
+        "event": _pvp_event_for(room, role),
+        "me": {"name": player.get("name", ""), "duel_remaining": duel_remaining(player, now)},
+    }
+
+
+def _pvp_rooms_payload(db: dict, uid: str, player: dict, now: int) -> dict:
+    """GET /전장/pvp/rooms — 열린 대기방 목록(+내 방)."""
+    _pvp_cleanup_rooms(db, now)
+    return {"ok": True, "rooms": _pvp_open_rooms(db, uid, now), "my_room": _pvp_my_room(db, uid),
+            "me": {"name": player.get("name", ""), "duel_remaining": duel_remaining(player, now)}}
+
+
+def _cmd_duel_rooms(db: dict, player: dict, uid: str, now: int):
+    """'비무방' · '천하비무 방' — 열린 실시간 대기방 목록 + /전장 링크 (기존 비동기 도전은 그대로)."""
+    _duel_ensure_day(player, now)
+    _pvp_cleanup_rooms(db, now)
+    rooms = _pvp_open_rooms(db, uid, now)
+    others = [r for r in rooms if not r.get("mine")]
+    base = get_base_url()
+    lines = [f"⚡ 실시간 비무방 — 열린 대기방 {len(others)}개"]
+    if rooms:
+        for r in rooms:
+            lines.append(f"• {r['code']} — {r['host_name']} [{r['host_faction']}] · {r['general']} · "
+                         f"{r['weapon']} +{r['enhance']}강" + (" (내 방)" if r.get("mine") else ""))
+    else:
+        lines.append("• 아직 열린 대기방이 없습니다. /전장에서 '방 만들기'로 첫 방을 열어 보십시오.")
+    lines.append("")
+    lines.append("입장: /전장 → ⚡ 실시간 유저 대결 → 4자리 코드 입력 또는 열린 방 [참가]")
+    lines.append("※ 기존 '천하비무 <유저이름>' 비동기 스냅샷 도전도 그대로 동작합니다.")
+    buttons = []
+    if base.startswith("https://"):
+        buttons.append(link_btn("전장 열기", f"{base}/전장"))
+    else:
+        buttons.append(btn("천하비무", "천하비무"))
+    return kakao_card(
+        title="⚡ 실시간 비무방 — 열린 대기방",
+        description="방 코드를 알려 주거나 열린 대기방 [참가]로 바로 입장하십시오. 양쪽이 무공을 고르면 30초 안에 합이 판정됩니다.",
+        image_url=scene_image_url("duel"),
+        intro_text="\n".join(lines)[:1000],
+        buttons=buttons,
+        quick_replies=[qr("천하비무"), qr("천하비무 랭킹"), qr("내정보"), qr("/전장")],
+    )
 
 
 ARENA_LOGIN_TEMPLATE = """<!DOCTYPE html>
@@ -10829,6 +11910,7 @@ ARENA_LOGIN_TEMPLATE = """<!DOCTYPE html>
     <input id="name" name="name" type="text" placeholder="예: 왕항형주 (가운뎃점 없이 OK)" required maxlength="40" value="{{ name_value }}">
     <label for="password">군령 비밀번호</label>
     <input id="password" name="password" type="password" placeholder="군령 비밀번호 (4~20자)" required maxlength="40">
+    <input id="room" name="room" type="hidden" value="{{ room_value }}">
     <button type="submit">전장으로 출정</button>
     <p class="hint">※ 군령을 잊었다면 카카오톡에서 <b>군령 &lt;새 비밀번호&gt;</b>로 다시 정하면 됩니다.</p>
   </form>
@@ -11004,6 +12086,37 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     #duelStage .cutin[data-side="R"] .cutin-hero { left:3%; }
   }
 
+  /* ══ [v1.8.4] ⚡ 실시간 유저 대결 방 ══ */
+  .pvpPanel { border-color:#3b4a7a; }
+  .pvpH { font-weight:900; font-size:14px; color:#7dd3fc; margin-bottom:7px; }
+  .pvpH small { font-weight:700; font-size:10.5px; color:#94a3b8; }
+  .pvpCodeIn { flex:1; min-width:0; padding:9px 10px; border-radius:10px; background:#0b1020; color:#f8fafc; border:1px solid #334155; font-size:14px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; outline:none; }
+  .pvpCodeIn:focus { border-color:#7dd3fc; }
+  .pvpSub { font-size:11.5px; font-weight:800; color:#cbd5e1; margin:9px 0 5px; }
+  .pvpRooms { display:flex; flex-direction:column; gap:5px; }
+  .pvpRoom { display:flex; align-items:center; gap:7px; background:#0e1730; border:1px solid #2b3554; border-radius:11px; padding:7px 8px; }
+  .pvpRoom .pr-code { font-weight:900; font-size:13px; letter-spacing:.08em; color:#fde68a; background:#231a09; border:1px solid #b45309; border-radius:7px; padding:3px 6px; }
+  .pvpRoom .pr-info { flex:1; min-width:0; font-size:11px; color:#cbd5e1; line-height:1.35; }
+  .pvpRoom .pr-info b { color:#f8fafc; font-size:12px; }
+  .pvpRoom button { border:0; border-radius:8px; padding:7px 10px; font-size:12px; font-weight:900; background:linear-gradient(180deg,#38bdf8,#0284c7); color:#04121f; cursor:pointer; }
+  .pvpRoom .pr-mine { font-size:10.5px; color:#fbbf24; font-weight:800; }
+  .pvpWaitCode { text-align:center; font-size:12px; color:#94a3b8; margin:4px 0 6px; }
+  .pvpWaitCode b { display:inline-block; font-size:30px; letter-spacing:.22em; color:#fde047; margin-left:6px; text-shadow:0 0 18px rgba(251,191,36,.5); }
+  .pvpWaitingInd { text-align:center; font-size:12.5px; font-weight:800; color:#7dd3fc; margin:8px 0 4px; animation:pvpPulse 1.3s ease-in-out infinite; }
+  @keyframes pvpPulse { 0%,100% { opacity:.45; } 50% { opacity:1; } }
+  .pvpLiveTop { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+  .pvpRound { font-size:12px; font-weight:900; color:#fbbf24; }
+  .pvpOppBadge { font-size:11.5px; font-weight:800; padding:3px 8px; border-radius:99px; background:#0e1730; border:1px solid #2b3554; color:#93c5fd; }
+  .pvpOppBadge.ready { background:#0f2a1c; border-color:#22c55e; color:#86efac; }
+  .pvpTimerWrap { height:7px; border-radius:99px; background:#0b1020; border:1px solid #2b3554; overflow:hidden; margin-top:6px; }
+  .pvpTimerBar { height:100%; width:100%; background:linear-gradient(90deg,#22d3ee,#fbbf24,#f87171); transition:width .25s linear; }
+  .pvpTimerTxt { font-size:11px; font-weight:800; color:#cbd5e1; margin-top:3px; text-align:right; }
+  .btn.locked { outline:2px solid #fde047; box-shadow:0 0 14px rgba(253,224,71,.55); filter:brightness(1.15); }
+  .btn[disabled] { opacity:.45; }
+  .pvpEndRow { display:flex; gap:6px; margin-top:8px; }
+  .pvpNearWrap { display:flex; align-items:center; gap:8px; background:#0e1730; border:1px solid #2b3554; border-radius:11px; padding:6px 9px; margin-top:6px; font-size:12px; font-weight:800; color:#cbd5e1; }
+  .pvpNearCol { flex:1; min-width:0; }
+
 </style>
 </head>
 <body>
@@ -11054,6 +12167,41 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       <div class="cutin" id="cutin" data-side="L"><img class="cutin-hero" id="cutinHero" alt=""><div class="cutin-txt"><div class="k" id="cutinK"></div><div class="big" id="cutinBig"></div><div class="sub" id="cutinSub"></div></div></div>
       <div class="resultBanner" id="resultBanner"></div>
       <div class="floatLayer" id="duelFloat"></div>
+    </div>
+    <div class="panel pvpPanel" id="pvpPanel">
+      <div class="pvpH">⚡ 실시간 유저 대결 <small>직접 수 선택 · 30초 타이머 · 하루 10회(대결 시작 시 1회 차감)</small></div>
+      <div id="pvpLobby">
+        <div class="row">
+          <button class="btn go" id="bPvpCreate">➕ 방 만들기</button>
+          <button class="btn ghost" id="bPvpRefresh">🔄 새로고침</button>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <input id="pvpCodeInput" class="pvpCodeIn" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button class="btn quick" id="bPvpJoin" style="flex:0 0 auto;min-width:84px">입장</button>
+        </div>
+        <div class="pvpSub">열린 대기방 <span id="pvpRoomCount"></span></div>
+        <div id="pvpRoomList" class="pvpRooms"><div class="mini">열린 대기방이 없습니다 — 방을 만들어 상대를 기다려 보십시오.</div></div>
+      </div>
+      <div id="pvpWaiting" class="hidden">
+        <div class="pvpWaitCode">방 코드<b id="pvpWaitCodeVal">----</b></div>
+        <div class="row">
+          <button class="btn ghost" id="bPvpCopyCode">📋 코드 복사</button>
+          <button class="btn ghost" id="bPvpCopyLink">🔗 초대 링크 복사</button>
+          <button class="btn ghost" id="bPvpCancel">취소</button>
+        </div>
+        <div class="pvpWaitingInd">상대 주군 입장 대기 중...</div>
+        <div class="mini" id="pvpWaitInfo" style="text-align:center"></div>
+      </div>
+      <div id="pvpLiveInfo" class="hidden">
+        <div class="pvpLiveTop">
+          <span class="pvpRound" id="pvpRoundTxt">ROUND 1</span>
+          <span class="pvpOppBadge" id="pvpOppBadge">상대가 수를 고르는 중...</span>
+        </div>
+        <div class="pvpTimerWrap"><div class="pvpTimerBar" id="pvpTimerBar"></div></div>
+        <div class="pvpTimerTxt" id="pvpTimerTxt">⏱ 30초</div>
+        <div class="pvpNearWrap">⚡ <span class="pvpNearCol" id="pvpNearTxt"></span></div>
+      </div>
+      <div id="pvpEndBox" class="hidden"></div>
     </div>
     <div class="panel">
       <div id="duelPicker">
@@ -11137,7 +12285,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 <script>
 (function () {
   'use strict';
-  var S = { csrf: '', state: null, tab: 'duel', busy: false, sound: true };
+  var S = { csrf: '', state: null, base: null, tab: 'duel', busy: false, sound: true };
   var $ = function (id) { return document.getElementById(id); };
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -11203,7 +12351,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 
   /* ══════════ 캔버스 & VFX 엔진 ══════════ */
   var duelCv, duelCtx, fireCv, fireCtx, lastCssW = 0;
-  var VFX = { sparks: [], rings: [], slashes: [], arcs: [], glints: [], streaks: [], cracks: [], flashes: [], embers: [], rain: [], arrows: [], waves: [], blades: [], dust: [], skids: [], shake: 0, shakeEnd: 0, stopUntil: 0, frozenAt: 0 };
+  var VFX = { sparks: [], rings: [], slashes: [], arcs: [], glints: [], streaks: [], cracks: [], flashes: [], embers: [], rain: [], arrows: [], waves: [], blades: [], dust: [], skids: [], shake: 0, shakeEnd: 0, stopUntil: 0, frozenAt: 0, zoom: null };
   var AMB = { fire: [] };
   function initAmbient(arr, n) { arr.length = 0; for (var i = 0; i < n; i++) { arr.push({ x: Math.random(), y: Math.random(), s: rnd(0.4, 1.6), v: rnd(0.004, 0.016), ph: rnd(0, 6.28), hue: Math.random() }); } }
   function fit(cv) {
@@ -11278,25 +12426,26 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     function push(o) {
       VFX.arcs.push(Object.assign({ side: side, dir: dir, cx: cx0, cy: cy0, rot: 0, r: sH * 0.58, a0: -1.5, a1: 0.7, thick: 0.16, color: col, lite: lite, t0: t0, dur: 420, seed: seed }, o));
     }
+    /* [v1.8.4] '휘두르는 모션 크게' — 반경 1.35배 · 200°~250° 광폭 스윕 · 궤적 유지 1.25배 */
     if (kind === 'quick') {
-      push({ r: sH * 0.50 * big, a0: -1.35, a1: 0.70, thick: 0.11, dur: 330, t0: t0 });
-      push({ r: sH * 0.46 * big, a0: -1.05, a1: 0.80, thick: 0.09, dur: 300, t0: t0 + 95, seed: seed + 7, lite: '#e0f2fe' });
-      push({ r: sH * 0.48 * big, a0: 1.05, a1: -0.65, thick: 0.09, dur: 290, t0: t0 + 185, seed: seed + 13, color: opt.color2 || col, lite: '#fef9c3' });
+      push({ r: sH * 0.70 * big, a0: -1.62, a1: 1.00, thick: 0.12, dur: 410, t0: t0, cx: cx0 + dir * sH * 0.04 });
+      push({ r: sH * 0.64 * big, a0: -1.28, a1: 1.06, thick: 0.10, dur: 380, t0: t0 + 95, seed: seed + 7, lite: '#e0f2fe', cx: cx0 + dir * sH * 0.05 });
+      push({ r: sH * 0.67 * big, a0: 1.26, a1: -0.96, thick: 0.10, dur: 360, t0: t0 + 185, seed: seed + 13, color: opt.color2 || col, lite: '#fef9c3', cx: cx0 + dir * sH * 0.04 });
     } else if (kind === 'heavy') {
-      push({ r: sH * 0.55 * big, a0: -2.15, a1: 1.10, thick: 0.17, dur: 470, t0: t0 });
-      push({ r: sH * 0.50 * big, a0: -1.85, a1: 0.85, thick: 0.09, dur: 430, t0: t0 + 40, seed: seed + 5, color: '#fecdd3', lite: '#fff1f2' });
+      push({ r: sH * 0.78 * big, a0: -2.50, a1: 1.38, thick: 0.17, dur: 590, t0: t0, cx: cx0 + dir * sH * 0.08, cy: cy0 - sH * 0.04 });
+      push({ r: sH * 0.71 * big, a0: -2.16, a1: 1.16, thick: 0.10, dur: 530, t0: t0 + 40, seed: seed + 5, color: '#fecdd3', lite: '#fff1f2', cx: cx0 + dir * sH * 0.09, cy: cy0 - sH * 0.03 });
     } else if (kind === 'guard') {
-      push({ r: sH * 0.52 * big, a0: -1.40, a1: 1.40, thick: 0.10, dur: 440, t0: t0, lite: '#dbeafe' });
-      push({ r: sH * 0.57 * big, a0: -1.15, a1: 1.15, thick: 0.06, dur: 400, t0: t0 + 40, seed: seed + 3 });
+      push({ r: sH * 0.66 * big, a0: -1.55, a1: 1.55, thick: 0.11, dur: 520, t0: t0, lite: '#dbeafe' });
+      push({ r: sH * 0.73 * big, a0: -1.28, a1: 1.28, thick: 0.065, dur: 470, t0: t0 + 40, seed: seed + 3 });
     } else if (kind === 'thrust') {
-      push({ r: sH * 0.50 * big, a0: -0.80, a1: 0.70, thick: 0.10, dur: 360, t0: t0 });
-      push({ r: sH * 0.55 * big, a0: -0.60, a1: 0.55, thick: 0.06, dur: 330, t0: t0 + 30, seed: seed + 4, lite: '#e0f2fe' });
+      push({ r: sH * 0.70 * big, a0: -1.00, a1: 0.90, thick: 0.11, dur: 430, t0: t0, cx: cx0 + dir * sH * 0.06 });
+      push({ r: sH * 0.77 * big, a0: -0.78, a1: 0.72, thick: 0.065, dur: 400, t0: t0 + 30, seed: seed + 4, lite: '#e0f2fe', cx: cx0 + dir * sH * 0.06 });
     } else if (kind === 'ult') {
-      push({ r: sH * 0.60 * big, a0: -2.05, a1: 1.10, thick: 0.18, dur: 620, t0: t0, cx: cx0 + dir * sH * 0.04, cy: cy0 + sH * 0.02 });
-      push({ r: sH * 0.55 * big, a0: 1.70, a1: -1.10, thick: 0.15, dur: 580, t0: t0 + 110, seed: seed + 9, color: opt.color2 || '#fb7185', lite: '#fde68a', cx: cx0 + dir * sH * 0.06, cy: cy0 - sH * 0.02 });
-      push({ r: sH * 0.65 * big, a0: -1.55, a1: 0.95, thick: 0.08, dur: 480, t0: t0 + 60, seed: seed + 21, color: '#fde047', lite: '#fff7d6' });
+      push({ r: sH * 0.86 * big, a0: -2.40, a1: 1.36, thick: 0.18, dur: 760, t0: t0, cx: cx0 + dir * sH * 0.08, cy: cy0 + sH * 0.02 });
+      push({ r: sH * 0.80 * big, a0: 1.96, a1: -1.36, thick: 0.15, dur: 720, t0: t0 + 110, seed: seed + 9, color: opt.color2 || '#fb7185', lite: '#fde68a', cx: cx0 + dir * sH * 0.10, cy: cy0 - sH * 0.02 });
+      push({ r: sH * 0.94 * big, a0: -1.86, a1: 1.16, thick: 0.085, dur: 600, t0: t0 + 60, seed: seed + 21, color: '#fde047', lite: '#fff7d6', cx: cx0 + dir * sH * 0.09, cy: cy0 - sH * 0.02 });
     } else {
-      push({ r: sH * 0.52 * big, a0: -1.70, a1: 0.85, thick: 0.14, dur: 420, t0: t0 });
+      push({ r: sH * 0.74 * big, a0: -1.96, a1: 1.10, thick: 0.14, dur: 520, t0: t0, cx: cx0 + dir * sH * 0.06 });
     }
     if (enh >= 15) { addSparks(px + dir * sH * 0.30, cy0, 16, col, 260); }
   }
@@ -11306,7 +12455,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       VFX.dust.push({ x: x + rnd(-7, 7), y: y + rnd(-2, 2), vx: (dirX || 0) * rnd(10, 70) * (power || 1) + rnd(-24, 24), vy: -rnd(4, 36), r: rnd(4, 9), vr: rnd(8, 26), t0: performance.now(), life: rnd(380, 760), warm: !!warm });
     }
   }
-  function clearVFX() { VFX.sparks.length = 0; VFX.rings.length = 0; VFX.slashes.length = 0; VFX.arcs.length = 0; VFX.glints.length = 0; VFX.streaks.length = 0; VFX.cracks.length = 0; VFX.flashes.length = 0; VFX.arrows.length = 0; VFX.waves.length = 0; VFX.blades.length = 0; VFX.rain.length = 0; VFX.dust.length = 0; VFX.skids.length = 0; }
+  function clearVFX() { VFX.sparks.length = 0; VFX.rings.length = 0; VFX.slashes.length = 0; VFX.arcs.length = 0; VFX.glints.length = 0; VFX.streaks.length = 0; VFX.cracks.length = 0; VFX.flashes.length = 0; VFX.arrows.length = 0; VFX.waves.length = 0; VFX.blades.length = 0; VFX.rain.length = 0; VFX.dust.length = 0; VFX.skids.length = 0; VFX.zoom = null; }
 
   /* ── [v1.8.3] 거대 초승달 검기 궤적 · 글린트 · 스피드라인 · 지면 균열 ── */
   function crescentPath(ctx, R, a0, a1, uT, uH, thick) {
@@ -12128,7 +13277,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var sW = sH * aspect;
     var ax = useAtk ? ((meta.sprite_atk_ax != null && meta.sprite_atk_ax > 0) ? Number(meta.sprite_atk_ax) : 0.45)
                     : ((meta.sprite_ax != null && meta.sprite_ax > 0) ? Number(meta.sprite_ax) : 0.45);
-    var px = clamp(p.x * w, sW * 0.18, w - sW * 0.18);
+    var px = clamp(p.x * w, sW * 0.28, w - sW * 0.28);
     var crouch = clamp(p.crouch, 0, 1.3), kneel = clamp(p.kneel, 0, 1);
     var sx = (1 + 0.145 * crouch) / (1 + 0.06 * crouch);
     var sy = 1 - 0.215 * crouch - 0.11 * kneel;
@@ -12241,6 +13390,18 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var dpr = Math.min(2, window.devicePixelRatio || 1);
       ARENA_BG.cv = buildArenaBg(w, h, dpr); ARENA_BG.w = w; ARENA_BG.h = h; ARENA_BG.dpr = dpr;
     }
+    // [v1.8.4] 카메라 줌 펀치 — 임팩트 순간 1.0 → 1.07~1.09 배로 밀었다가 되돌아온다 (캔버스만, HUD 무관)
+    var zf = 1, zx = w * 0.5, zy = h * 0.55;
+    if (VFX.zoom) {
+      var zel = (now - VFX.zoom.t0) / VFX.zoom.dur;
+      if (zel >= 1 || zel < 0) { VFX.zoom = null; }
+      else {
+        zf = 1 + VFX.zoom.amp * Math.sin(Math.PI * Math.pow(clamp(zel, 0, 1), 0.65));
+        zx = clamp(VFX.zoom.x, 0.2, 0.8) * w; zy = clamp(VFX.zoom.y, 0.2, 0.85) * h;
+      }
+    }
+    ctx.save();
+    if (zf > 1.0005) { ctx.translate(zx, zy); ctx.scale(zf, zf); ctx.translate(-zx, -zy); }
     ctx.drawImage(ARENA_BG.cv, 0, 0, w, h);
     drawArenaAtmos(ctx, w, h, t);
     var hasL = !!RIG.L.meta, hasR = !!RIG.R.meta;
@@ -12252,6 +13413,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     else if (hasR) { drawFighterSprite(ctx, 'R', ft, w, h); }
     drawEffects(ctx, w, h, t);
     drawArenaFore(ctx, w, h, t);
+    ctx.restore();
   }
 
   /* ── 적벽 화계 바람 줄기 ── */
@@ -12323,7 +13485,15 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   function loadState() {
     return fetch('/전장/state', { credentials: 'same-origin' })
       .then(function (r) { if (r.status === 401) { location.reload(); return null; } return r.json(); })
-      .then(function (d) { if (d && d.ok && d.state) { S.csrf = d.csrf || d.state.csrf || S.csrf; S.state = d.state; renderAll(); } return d; });
+      .then(function (d) {
+        if (d && d.ok && d.state) {
+          S.csrf = d.csrf || d.state.csrf || S.csrf;
+          S.base = d.state;
+          if (!PVP.code) { S.state = d.state; renderAll(); }
+          else { if (PVP.duel) { S.base.duel = PVP.duel; } S.state = S.base; renderHeader(); renderPvp(); }
+        }
+        return d;
+      });
   }
 
   /* ══════════ [v1.8.2] 스프라이트 리그 메타 동기화 ══════════ */
@@ -12540,7 +13710,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       $('rankLast').innerHTML = lh;
     } else { $('rankLast').textContent = '아직 결산된 시즌이 없습니다. (S1 결산: 2027-01-18 00:00 KST)'; }
   }
-  function renderAll() { if (!S.state) { return; } renderHeader(); renderDuel(); renderFire(); renderRank(); }
+  function renderAll() { if (!S.state) { return; } renderHeader(); renderDuel(); renderFire(); renderRank(); renderPvp(); }
 
   function showTab(tab) {
     S.tab = tab;
@@ -12637,6 +13807,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     addStreaks(px - dir * 10, G.groundY - sH * 0.5, 7, dir, col || '#dbeafe', 56 * k);
     addDustAt(px, G.groundY + 1, 7, -dir, 1.25);
   }
+  // [v1.8.4] 카메라 줌 펀치 — 캔버스만 순간 확대(HTML HUD 카드는 그대로), 임팩트/타격자 쪽으로 바이어스
+  function addZoom(amp, xPct, yPct, dur) {
+    VFX.zoom = { amp: amp || 0.08, x: (xPct == null ? 0.5 : xPct), y: (yPct == null ? 0.55 : yPct),
+                 t0: performance.now(), dur: dur || 380 };
+  }
 
   function winScript(sd, delay) {
     var d = delay || 0;
@@ -12684,19 +13859,25 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     $('duelLog').innerHTML = (ev.log_lines || []).map(function (l) { return esc(l); }).join('\\n');
   }
 
-  function finishAnim(ev) {
+  function finishAnim(ev, keepPose) {
     var res = ev.result;
-    if (res === 'win') {
+    if (keepPose) {
+      if (res === 'win') { showResultBanner('승리!', '#fde047'); SFX.win(); addFlash('#fde68a', 0.3, 260); }
+      else if (res === 'draw') { showResultBanner('무승부', '#93c5fd'); }
+      else { showResultBanner('패배…', '#f87171'); SFX.lose(); }
+    } else if (res === 'win') {
       winScript('L', 0); loseScript('R', 140);
       showResultBanner('승리!', '#fde047'); SFX.win(); addFlash('#fde68a', 0.3, 260);
     } else if (res === 'forfeit') {
       bowScript('L'); winScript('R', 220);
       showResultBanner('포기', '#94a3b8');
+    } else if (res === 'draw') {
+      showResultBanner('무승부', '#93c5fd'); SFX.tick();
     } else {
       loseScript('L', 140); winScript('R', 0);
       showResultBanner('패배…', '#f87171'); SFX.lose();
     }
-    $('roundBadge').textContent = res === 'win' ? '승리!' : (res === 'forfeit' ? '포기' : '패배…');
+    $('roundBadge').textContent = res === 'win' ? '승리!' : (res === 'forfeit' ? '포기' : (res === 'draw' ? '무승부' : '패배…'));
   }
 
   function setNextCue(ev, newState) {
@@ -12727,10 +13908,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 
     if (ct === '포기' || myMove === '포기') {
       SFX.tick();
-      bowScript('L'); winScript('R', 220);
+      if (myMove === '포기') { bowScript('L'); winScript('R', 220); }
+      else { winScript('L', 0); bowScript('R'); }
       $('duelLog').innerHTML = (ev.log_lines || []).map(esc).join('\\n');
       await waitUntil(T, 460);
-      finishAnim(ev);
+      finishAnim(ev, (ev.result === 'win' && ct === '포기'));
       return;
     }
 
@@ -12756,15 +13938,15 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         ['L', 'R'].forEach(function (sd) {
           rigScript(sd, [
             [0, {}],
-            [140, { x: sdX(sd, HOME_U + 10), crouch: 0.55, lean: -0.22, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
-            [470, { x: sdX(sd, HOME_U + 16), crouch: 0.66, lean: -0.28, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.02 }, 'inout'],
-            [560, { x: sdX(sd, HOME_U - 12), jump: 52, crouch: 0.14, lean: 0.34, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.05 }, 'out'],
-            [660, { x: sdX(sd, 16), jump: 4, crouch: 0.36, lean: 0.46, charge: 0, aura: 0.95, ghost: 0.6, atk: 1, scale: 1.1, rot: 0 }, 'lin'],
-            [820, { x: sdX(sd, 8), jump: 0, crouch: 0.44, lean: 0.36, aura: 0.7, ghost: 0.3, atk: 1, scale: 1.02 }, 'out'],
-            [1010, { x: sdX(sd, HOME_U + 36), jump: 8, crouch: 0.44, lean: -0.46, ghost: 0.65, aura: 0.3, atk: 1, flash: 0.4 }, 'out'],
+            [140, { x: sdX(sd, HOME_U + 18), crouch: 0.6, lean: -0.3, rot: -0.48, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'out'],
+            [470, { x: sdX(sd, HOME_U + 26), crouch: 0.72, lean: -0.36, rot: -0.58, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.06 }, 'inout'],
+            [560, { x: sdX(sd, HOME_U - 18), jump: 54, crouch: 0.14, lean: 0.42, rot: 0.34, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.12 }, 'out'],
+            [660, { x: sdX(sd, 14), jump: 4, crouch: 0.36, lean: 0.52, rot: 0.56, charge: 0, aura: 0.95, ghost: 0.6, atk: 1, scale: 1.17 }, 'lin'],
+            [820, { x: sdX(sd, 6), jump: 0, crouch: 0.44, lean: 0.36, rot: 0.5, aura: 0.7, ghost: 0.3, atk: 1, scale: 1.08 }, 'out'],
+            [1010, { x: sdX(sd, HOME_U + 46), jump: 8, crouch: 0.44, lean: -0.52, rot: -0.48, ghost: 0.65, aura: 0.3, atk: 1, flash: 0.4 }, 'out'],
             [1060, { flash: 0 }, 'lin'],
-            [1280, { x: sdX(sd, HOME_U + 28), jump: 0, crouch: 0.3, lean: -0.12, ghost: 0, atk: 0 }, 'out'],
-            [1650, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
+            [1280, { x: sdX(sd, HOME_U + 38), jump: 0, crouch: 0.3, lean: -0.12, rot: -0.1, ghost: 0, atk: 0 }, 'out'],
+            [1650, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
           ]);
         });
         await waitUntil(T, 150);
@@ -12781,6 +13963,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         addRing(cx, cy, 12, W * 0.46, '#fde047', 640, 4.4); addRing(cx, cy, 6, W * 0.28, '#fff7d6', 520, 2);
         addSparks(cx, cy, 46, '#fde68a', 460, 0, 520); addGlint(cx, cy, '#fff7d6', 300, 32);
         addFlash('#ffe9a8', 0.11, 130);
+        addZoom(0.092, 0.5, 0.5, 480);
         hitStop(95); addShake(16, 620); SFX.clang(); SFX.boom();
         await waitUntil(T, 800);
         applyDuelNumbers(ev, newState);
@@ -12796,13 +13979,13 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var uCol = myUlt ? myColor : enColor, uEnh = myUlt ? myEnh : enEnh;
       rigScript(us, [
         [0, {}],
-        [140, { x: sdX(us, HOME_U + 12), crouch: 0.55, lean: -0.24, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
-        [470, { x: sdX(us, HOME_U + 18), crouch: 0.68, lean: -0.30, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.02 }, 'inout'],
-        [560, { x: sdX(us, HOME_U + 2), jump: 48, crouch: 0.12, lean: 0.36, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.05 }, 'out'],
-        [650, { x: sdX(us, STRIKE_U - 10), jump: 12, crouch: 0.28, lean: 0.48, charge: 0, aura: 0.95, ghost: 1, atk: 1, scale: 1.11, rot: 0 }, 'lin'],
-        [720, { x: sdX(us, STRIKE_U - 4), jump: 0, crouch: 0.44, lean: 0.44, aura: 0.75, ghost: 0.5, atk: 1, scale: 1.03 }, 'out'],
-        [1000, { crouch: 0.28, lean: 0.16, aura: 0.3, atk: 1, scale: 1 }, 'inout'],
-        [1440, { x: sdX(us, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
+        [140, { x: sdX(us, HOME_U + 18), crouch: 0.6, lean: -0.3, rot: -0.5, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'out'],
+        [470, { x: sdX(us, HOME_U + 28), crouch: 0.72, lean: -0.36, rot: -0.58, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.06 }, 'inout'],
+        [560, { x: sdX(us, HOME_U - 4), jump: 50, crouch: 0.12, lean: 0.42, rot: 0.3, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.1 }, 'out'],
+        [650, { x: sdX(us, STRIKE_U - 20), jump: 12, crouch: 0.28, lean: 0.54, rot: 0.56, charge: 0, aura: 0.95, ghost: 1, atk: 1, scale: 1.17 }, 'lin'],
+        [720, { x: sdX(us, STRIKE_U - 14), jump: 0, crouch: 0.44, lean: 0.46, rot: 0.58, aura: 0.75, ghost: 0.5, atk: 1, scale: 1.1 }, 'out'],
+        [1000, { crouch: 0.28, lean: 0.16, rot: 0.12, aura: 0.3, atk: 1, scale: 1.02 }, 'inout'],
+        [1440, { x: sdX(us, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
       ]);
       var defGuard = (us === 'L' ? enMove === '방비' : myMove === '방비');
       rigScript(vs, [
@@ -12810,11 +13993,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         [160, { x: sdX(vs, HOME_U), crouch: 0.32, lean: 0.04, guard: defGuard ? 1 : 0.42, charge: 0, ghost: 0, atk: 0 }, 'out'],
         [500, { crouch: 0.44, lean: 0.0, guard: defGuard ? 1 : 0.78, atk: 0 }, 'inout'],
         [655, { x: sdX(vs, HOME_U + 6), crouch: 0.36, lean: 0.02, guard: defGuard ? 0.9 : 0.5, atk: 0 }, 'out'],
-        [730, { x: sdX(vs, HOME_U + 36), jump: 14, crouch: 0.5, lean: -0.46, guard: 0.05, ghost: 0.25, flash: 1, atk: 0 }, 'out'],
-        [770, { flash: 0.35, lean: -0.44 }, 'lin'],
-        [910, { x: sdX(vs, KNOCK_U + 14), jump: 0, crouch: 0.42, lean: -0.34, guard: 0, ghost: 0.6, flash: 0.25, atk: 0 }, 'out'],
-        [1220, { x: sdX(vs, KNOCK_U + 4), crouch: 0.3, lean: -0.10, ghost: 0, flash: 0, atk: 0 }, 'out'],
-        [1560, { x: sdX(vs, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, ghost: 0, aura: 0.16, flash: 0, atk: 0 }, 'inout']
+        [730, { x: sdX(vs, HOME_U + 58), jump: 16, crouch: 0.5, lean: -0.54, rot: -0.5, guard: 0.05, ghost: 0.25, flash: 1, atk: 0 }, 'out'],
+        [770, { flash: 0.35, lean: -0.52 }, 'lin'],
+        [910, { x: sdX(vs, KNOCK_U + 44), jump: 0, crouch: 0.42, lean: -0.36, rot: -0.56, guard: 0, ghost: 0.6, flash: 0.25, atk: 0 }, 'out'],
+        [1220, { x: sdX(vs, KNOCK_U + 26), crouch: 0.3, lean: -0.10, rot: -0.14, ghost: 0, flash: 0, atk: 0 }, 'out'],
+        [1560, { x: sdX(vs, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, ghost: 0, aura: 0.16, flash: 0, atk: 0 }, 'inout']
       ]);
       await waitUntil(T, 150);
       windupFx(us, uCol, true);
@@ -12833,6 +14016,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       addRing(cp.x, cp.y, 10, W * 0.44, '#fde047', 640, 4.4); addRing(cp.x, cp.y, 6, W * 0.26, '#fff7d6', 520, 2);
       addSparks(cp.x, cp.y, 40, '#fde68a', 450, 0, 520); addGlint(cp.x, cp.y, '#fff7d6', 300, 28);
       addFlash('#ffe9a8', 0.11, 120);
+      addZoom(0.092, cp.x / W, 0.52, 480);
       hitStop(90); addShake(15, 600); SFX.clang(); SFX.boom();
       addDustAt(rigX(vs), G.groundY + 1, 14, vs === 'L' ? -1 : 1, 1.5);
       await waitUntil(T, 800);
@@ -12847,19 +14031,19 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 
     /* ─── 칼날 격돌 (같은 무공) — 쌍방 공격 포즈로 중앙 격돌 → 45Hz 진동 → 밀려남 ─── */
     if (ct === '격돌') {
-      var lBack = ev.dmg_to_me > 0 ? 30 : 12, rBack = ev.dmg_to_enemy > 0 ? 30 : 12;
+      var lBack = ev.dmg_to_me > 0 ? 44 : 18, rBack = ev.dmg_to_enemy > 0 ? 44 : 18;
       ['L', 'R'].forEach(function (sd) {
         var back = sd === 'L' ? lBack : rBack;
         rigScript(sd, [
           [0, {}],
-          [130, { x: sdX(sd, HOME_U + 12), crouch: 0.52, lean: -0.22, charge: 0.55, aura: 0.45, ghost: 0, jump: 0, atk: 0, scale: 1 }, 'out'],
-          [240, { x: sdX(sd, HOME_U + 18), crouch: 0.62, lean: -0.26, charge: 0.6, aura: 0.5, ghost: 0, jump: 0, atk: 0, scale: 1 }, 'inout'],
-          [360, { x: sdX(sd, CLASH_U + 10), crouch: 0.22, lean: 0.4, charge: 0.2, aura: 0.5, ghost: 1, jump: 8, atk: 1, scale: 1.07, rot: 0 }, 'lin'],
-          [420, { x: sdX(sd, CLASH_U + 16), crouch: 0.32, lean: 0.3, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.03, jump: 0 }, 'out'],
+          [130, { x: sdX(sd, HOME_U + 18), crouch: 0.58, lean: -0.3, charge: 0.55, aura: 0.45, ghost: 0, jump: 0, atk: 0, scale: 1.05, rot: -0.44 }, 'out'],
+          [240, { x: sdX(sd, HOME_U + 28), crouch: 0.68, lean: -0.36, charge: 0.62, aura: 0.5, ghost: 0, jump: 0, atk: 0, scale: 1.08, rot: -0.54 }, 'inout'],
+          [360, { x: sdX(sd, CLASH_U + 2), crouch: 0.22, lean: 0.48, charge: 0.2, aura: 0.55, ghost: 1, jump: 8, atk: 1, scale: 1.13, rot: 0.5 }, 'lin'],
+          [420, { x: sdX(sd, CLASH_U + 10), crouch: 0.32, lean: 0.34, rot: 0.54, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.08, jump: 0 }, 'out'],
           [480, { flash: 0, atk: 1 }, 'lin'],
-          [740, { x: sdX(sd, CLASH_U + 18), crouch: 0.36, lean: 0.24, atk: 1 }, 'inout'],
-          [900, { x: sdX(sd, CLASH_U + 20 + back), crouch: 0.32, lean: -0.3, ghost: 0.6, aura: 0, atk: 0, jump: 4 }, 'out'],
-          [1100, { x: sdX(sd, CLASH_U + 20 + back + 8), crouch: 0.22, lean: -0.1, ghost: 0, jump: 0 }, 'out'],
+          [740, { x: sdX(sd, CLASH_U + 14), crouch: 0.36, lean: 0.26, rot: 0.46, atk: 1 }, 'inout'],
+          [900, { x: sdX(sd, CLASH_U + 20 + back), crouch: 0.32, lean: -0.44, rot: -0.44, ghost: 0.6, aura: 0, atk: 0, jump: 6 }, 'out'],
+          [1100, { x: sdX(sd, CLASH_U + 20 + back + 16), crouch: 0.22, lean: -0.12, rot: -0.12, ghost: 0, jump: 0 }, 'out'],
           [1460, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
         ]);
       });
@@ -12872,7 +14056,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       addSlash('R', enKind === 'ult' ? 'heavy' : enKind, enColor, enEnh);
       await waitUntil(T, 420);
       RIG.L.tremorUntil = T + 760; RIG.L.tremorAmp = 1.5; RIG.R.tremorUntil = T + 760; RIG.R.tremorAmp = 1.5;
-      SFX.clang(); hitStop(85); addShake(9, 340);
+      SFX.clang(); hitStop(85); addShake(12, 360);
+      addZoom(0.058, 0.5, 0.55, 360);
       var cpC = { x: cx, y: cy + H * 0.04 };
       addRing(cpC.x, cpC.y, 8, W * 0.30, '#e2e8f0', 440, 3.6); addRing(cpC.x, cpC.y, 5, W * 0.20, '#fde68a', 540, 2.2);
       addSparks(cpC.x, cpC.y, 32, '#f8fafc', 360, 0, 520); addGlint(cpC.x, cpC.y, '#ffffff', 280, 30);
@@ -12897,17 +14082,18 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (ct === '파쇄') {
       var att = (myMove === '강격') ? 'L' : 'R', def = other(att);
       var aCol = att === 'L' ? myColor : enColor, aEnh = att === 'L' ? myEnh : enEnh;
+      /* [v1.8.4] 깊은 뒤틀림 예비동작(rot -0.58) → 폭발적 전방 휘두르기(rot +0.58 · scale 1.18) → 오버슈트 후 복귀 */
       rigScript(att, [
         [0, {}],
-        [150, { x: sdX(att, HOME_U + 12), crouch: 0.56, lean: -0.24, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
-        [260, { x: sdX(att, HOME_U + 18), crouch: 0.7, lean: -0.3, charge: 0.85, aura: 0.6, jump: 0, atk: 0 }, 'inout'],
-        [320, { x: sdX(att, HOME_U - 4), jump: 54, crouch: 0.16, lean: 0.22, charge: 0.5, aura: 0.65, ghost: 1, atk: 1, scale: 1.04 }, 'out'],
-        [378, { x: sdX(att, STRIKE_U + 14), jump: 82, crouch: 0.1, lean: 0.34, charge: 0.3, aura: 0.7, ghost: 1, atk: 1, scale: 1.06 }, 'lin'],
-        [432, { x: sdX(att, STRIKE_U), jump: 34, crouch: 0.26, lean: 0.46, charge: 0, aura: 0.7, ghost: 0.7, atk: 1, scale: 1.1 }, 'in'],
-        [482, { x: sdX(att, STRIKE_U + 2), jump: 0, crouch: 0.52, lean: 0.5, aura: 0.6, ghost: 0.3, flash: 0.45, atk: 1, scale: 1.06, rot: 0 }, 'in'],
+        [150, { x: sdX(att, HOME_U + 20), crouch: 0.62, lean: -0.34, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.46 }, 'out'],
+        [260, { x: sdX(att, HOME_U + 30), crouch: 0.78, lean: -0.42, charge: 0.85, aura: 0.62, jump: 0, atk: 0, scale: 1.1, rot: -0.58 }, 'inout'],
+        [320, { x: sdX(att, HOME_U - 12), jump: 58, crouch: 0.16, lean: 0.28, charge: 0.5, aura: 0.68, ghost: 1, atk: 1, scale: 1.1, rot: -0.12 }, 'out'],
+        [378, { x: sdX(att, STRIKE_U + 4), jump: 86, crouch: 0.1, lean: 0.36, charge: 0.3, aura: 0.72, ghost: 1, atk: 1, scale: 1.14, rot: 0.22 }, 'lin'],
+        [432, { x: sdX(att, STRIKE_U - 12), jump: 34, crouch: 0.24, lean: 0.52, charge: 0, aura: 0.72, ghost: 0.75, atk: 1, scale: 1.18, rot: 0.52 }, 'in'],
+        [482, { x: sdX(att, STRIKE_U - 10), jump: 0, crouch: 0.5, lean: 0.44, aura: 0.6, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.12, rot: 0.58 }, 'in'],
         [542, { flash: 0 }, 'lin'],
-        [620, { crouch: 0.44, lean: 0.32, ghost: 0, aura: 0.3, atk: 1, scale: 1 }, 'inout'],
-        [980, { x: sdX(att, STRIKE_U + 22), crouch: 0.24, lean: 0.1, ghost: 0, aura: 0, atk: 1 }, 'inout'],
+        [620, { crouch: 0.42, lean: 0.2, ghost: 0, aura: 0.3, atk: 1, scale: 1.04, rot: 0.32 }, 'inout'],
+        [980, { x: sdX(att, STRIKE_U + 10), crouch: 0.22, lean: 0.08, ghost: 0, aura: 0, atk: 1, rot: 0.08, scale: 1 }, 'inout'],
         [1380, { x: sdX(att, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
       ]);
       var defHit = (def === 'R') ? dodgeEn : dodgeMe;
@@ -12921,11 +14107,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         dKeys.push([720, { jump: 0, rot: 0, x: sdX(def, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in']);
         dKeys.push([1060, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, ghost: 0, aura: 0.16, atk: 0 }, 'inout']);
       } else {
-        dKeys.push([486, { x: sdX(def, HOME_U + 30), jump: 12, crouch: 0.5, lean: -0.46, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out']);
+        dKeys.push([486, { x: sdX(def, HOME_U + 46), jump: 14, crouch: 0.5, lean: -0.52, rot: -0.48, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out']);
         dKeys.push([522, { flash: 0.3 }, 'lin']);
-        dKeys.push([640, { x: sdX(def, HOME_U + 44), jump: 0, crouch: 0.42, lean: -0.3, flash: 0.25, ghost: 0.6, guard: 0, atk: 0 }, 'out']);
-        dKeys.push([900, { x: sdX(def, HOME_U + 34), crouch: 0.28, lean: 0.02, flash: 0, ghost: 0, atk: 0 }, 'inout']);
-        dKeys.push([1280, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, aura: 0.16, atk: 0 }, 'inout']);
+        dKeys.push([640, { x: sdX(def, HOME_U + 80), jump: 0, crouch: 0.44, lean: -0.34, rot: -0.56, flash: 0.25, ghost: 0.65, guard: 0, atk: 0 }, 'out']);
+        dKeys.push([900, { x: sdX(def, HOME_U + 62), crouch: 0.3, lean: 0.02, rot: -0.12, flash: 0, ghost: 0, atk: 0 }, 'inout']);
+        dKeys.push([1280, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, atk: 0 }, 'inout']);
       }
       rigScript(def, dKeys);
 
@@ -12948,12 +14134,14 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         addSparks(cp1.x, cp1.y, 40, '#fbbf24', 460, 0, 640);
         addDustAt(cp1.x, gy, 16, 0, 1.6); addDustAt(cp1.x - 26 * k, gy, 10, -0.8, 1.4); addDustAt(cp1.x + 26 * k, gy, 10, 0.8, 1.4);
         addGlint(cp1.x, cp1.y, '#fff7d6', 280, 26);
-        addFlash('#f97316', 0.12, 100); hitStop(95); addShake(13, 420);
+        addFlash('#f97316', 0.12, 100); hitStop(95); addShake(15, 440);
+        addZoom(0.088, cp1.x / W, 0.55, 430);
         SFX.clang(); SFX.hit(); SFX.boom(); floatText('방비 파쇄!', 50, 34, 'crit');
       }
       await waitUntil(T, 570); applyDuelNumbers(ev, newState);
-      await waitUntil(T, 720); addDustAt(rigX(def), G.groundY + 1, 8, def === 'L' ? -1 : 1, 1.1);
-      await waitUntil(T, 1080);
+      await waitUntil(T, 700); addDustAt(rigX(def), G.groundY + 1, 14, def === 'L' ? -1 : 1, 1.4);
+      await waitUntil(T, 820); addDustAt(rigX(def), G.groundY + 1, 9, def === 'L' ? -1 : 1, 1.1);
+      await waitUntil(T, 1120);
       if (finished) { finishAnim(ev); await waitUntil(T, 1580); }
       else { setNextCue(ev, newState); }
       return;
@@ -12966,13 +14154,13 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var hsHit = (hs === 'R') ? dodgeEn : dodgeMe;
       rigScript(qs, [
         [0, {}],
-        [120, { x: sdX(qs, HOME_U + 10), crouch: 0.6, lean: -0.2, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
-        [210, { x: sdX(qs, HOME_U + 16), crouch: 0.68, lean: -0.26, charge: 0.8, aura: 0.6, jump: 0, atk: 0 }, 'inout'],
-        [300, { x: sdX(qs, STRIKE_U - 6), crouch: 0.26, lean: 0.46, charge: 0.2, aura: 0.7, ghost: 1, jump: 6, atk: 1, scale: 1.08 }, 'lin'],
-        [380, { x: sdX(qs, STRIKE_U - 8), crouch: 0.3, lean: 0.42, charge: 0, ghost: 0.8, jump: 0, atk: 1, scale: 1.04 }, 'inout'],
-        [520, { x: sdX(qs, STRIKE_U + 12), jump: 16, crouch: 0.42, lean: -0.14, ghost: 0.6, atk: 1 }, 'out'],
-        [700, { x: sdX(qs, HOME_U - 12), jump: 0, crouch: 0.2, lean: 0.05, ghost: 0, aura: 0, atk: 0 }, 'in'],
-        [1060, { x: sdX(qs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']
+        [120, { x: sdX(qs, HOME_U + 18), crouch: 0.64, lean: -0.3, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.44 }, 'out'],
+        [210, { x: sdX(qs, HOME_U + 28), crouch: 0.74, lean: -0.38, charge: 0.8, aura: 0.62, jump: 0, atk: 0, rot: -0.56 }, 'inout'],
+        [300, { x: sdX(qs, STRIKE_U - 18), crouch: 0.26, lean: 0.52, charge: 0.2, aura: 0.72, ghost: 1, jump: 6, atk: 1, scale: 1.14, rot: 0.5 }, 'lin'],
+        [380, { x: sdX(qs, STRIKE_U - 12), crouch: 0.3, lean: 0.46, charge: 0, ghost: 0.8, jump: 0, atk: 1, scale: 1.08, rot: 0.58 }, 'inout'],
+        [520, { x: sdX(qs, STRIKE_U + 8), jump: 16, crouch: 0.42, lean: -0.16, ghost: 0.6, atk: 1, rot: -0.1 }, 'out'],
+        [700, { x: sdX(qs, HOME_U - 12), jump: 0, crouch: 0.2, lean: 0.05, ghost: 0, aura: 0, atk: 0, rot: 0 }, 'in'],
+        [1060, { x: sdX(qs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, atk: 0, scale: 1, rot: 0 }, 'inout']
       ]);
       var hKeys = [
         [0, {}],
@@ -12984,11 +14172,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         hKeys.push([615, { jump: 0, rot: 0, x: sdX(hs, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in']);
         hKeys.push([940, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, ghost: 0, atk: 0 }, 'inout']);
       } else {
-        hKeys.push([332, { x: sdX(hs, HOME_U + 4), flash: 1, lean: -0.46, crouch: 0.42, charge: 0, jump: 10, ghost: 0.3, atk: 0 }, 'out']);
+        hKeys.push([332, { x: sdX(hs, HOME_U + 8), flash: 1, lean: -0.54, rot: -0.48, crouch: 0.42, charge: 0, jump: 12, ghost: 0.3, atk: 0 }, 'out']);
         hKeys.push([372, { flash: 0.3 }, 'lin']);
-        hKeys.push([436, { x: sdX(hs, HOME_U + 36), jump: 0, lean: -0.36, crouch: 0.46, flash: 0.3, ghost: 0.7, atk: 0 }, 'out']);
-        hKeys.push([720, { x: sdX(hs, HOME_U + 28), crouch: 0.28, lean: 0.04, flash: 0, ghost: 0, atk: 0 }, 'inout']);
-        hKeys.push([1080, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, charge: 0, atk: 0 }, 'inout']);
+        hKeys.push([436, { x: sdX(hs, HOME_U + 78), jump: 0, lean: -0.4, rot: -0.54, crouch: 0.46, flash: 0.3, ghost: 0.72, atk: 0 }, 'out']);
+        hKeys.push([720, { x: sdX(hs, HOME_U + 60), crouch: 0.28, lean: 0.04, rot: -0.1, flash: 0, ghost: 0, atk: 0 }, 'inout']);
+        hKeys.push([1080, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, aura: 0.16, ghost: 0, charge: 0, atk: 0 }, 'inout']);
       }
       rigScript(hs, hKeys);
 
@@ -13004,12 +14192,13 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         addSparks(cp2.x, cp2.y, 28, '#67e8f9', 360, 0, 520); addSparks(cp2.x, cp2.y, 10, '#ffffff', 300, 0, 480);
         addRing(cp2.x, cp2.y, 5, 92 * k, '#67e8f9', 340, 3.4);
         addGlint(cp2.x, cp2.y, '#a5f3fc', 220, 18);
-        hitStop(75); addShake(8, 280); addFlash('#ffffff', 0.17, 90);
+        hitStop(75); addShake(10, 300); addFlash('#ffffff', 0.17, 90);
+        addZoom(0.064, cp2.x / W, 0.55, 340);
         SFX.hit(); SFX.clang(); floatText('선수 필중!', 50, 34, 'crit');
-        addDustAt(rigX(hs), G.groundY + 1, 9, hs === 'L' ? -1 : 1, 1.2);
+        addDustAt(rigX(hs), G.groundY + 1, 13, hs === 'L' ? -1 : 1, 1.35);
       }
       await waitUntil(T, 420); applyDuelNumbers(ev, newState);
-      await waitUntil(T, 560); addDustAt(rigX(hs), G.groundY + 1, 6, hs === 'L' ? -1 : 1, 1.0);
+      await waitUntil(T, 560); addDustAt(rigX(hs), G.groundY + 1, 8, hs === 'L' ? -1 : 1, 1.05);
       await waitUntil(T, 1000);
       if (finished) { finishAnim(ev); await waitUntil(T, 1540); }
       else { setNextCue(ev, newState); }
@@ -13024,16 +14213,16 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var qaCol = qa === 'L' ? myColor : enColor, qaEnh = qa === 'L' ? myEnh : enEnh;
       rigScript(qa, [
         [0, {}],
-        [120, { x: sdX(qa, HOME_U + 8), crouch: 0.58, lean: -0.18, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1 }, 'out'],
-        [200, { x: sdX(qa, HOME_U + 14), crouch: 0.66, lean: -0.24, charge: 0.8, aura: 0.55, ghost: 0, atk: 0 }, 'inout'],
-        [300, { x: sdX(qa, STRIKE_U - 2), crouch: 0.26, lean: 0.46, charge: 0.2, aura: 0.6, ghost: 1, jump: 6, atk: 1, scale: 1.08 }, 'lin'],
-        [372, qaDodgedByGuard ? { x: sdX(qa, STRIKE_U + 8), crouch: 0.3, lean: 0.4, charge: 0, ghost: 0.5, jump: 0, atk: 1 } : { x: sdX(qa, STRIKE_U + 10), jump: 12, crouch: 0.32, lean: -0.36, charge: 0, ghost: 0.5, atk: 1 }, 'out'],
-        [500, { x: sdX(qa, HOME_U + 16), jump: 0, crouch: 0.36, lean: -0.2, flash: qaDodgedByGuard ? 0 : 0.5, ghost: 0.3, atk: 0 }, 'out'],
-        [578, { x: sdX(qa, HOME_U + 40), jump: 6, crouch: 0.5, lean: -0.46, flash: 1, ghost: 0.4, atk: 0 }, 'out'],
+        [120, { x: sdX(qa, HOME_U + 14), crouch: 0.62, lean: -0.26, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.05, rot: -0.44 }, 'out'],
+        [200, { x: sdX(qa, HOME_U + 24), crouch: 0.72, lean: -0.34, charge: 0.8, aura: 0.58, ghost: 0, atk: 0, rot: -0.54 }, 'inout'],
+        [300, { x: sdX(qa, STRIKE_U - 14), crouch: 0.26, lean: 0.52, charge: 0.2, aura: 0.62, ghost: 1, jump: 6, atk: 1, scale: 1.13, rot: 0.5 }, 'lin'],
+        [372, qaDodgedByGuard ? { x: sdX(qa, STRIKE_U + 2), crouch: 0.3, lean: 0.42, charge: 0, ghost: 0.5, jump: 0, atk: 1, rot: 0.54 } : { x: sdX(qa, STRIKE_U + 2), jump: 14, crouch: 0.32, lean: -0.44, rot: -0.46, charge: 0, ghost: 0.5, atk: 1 }, 'out'],
+        [500, { x: sdX(qa, HOME_U + 16), jump: 0, crouch: 0.36, lean: -0.2, rot: -0.1, flash: qaDodgedByGuard ? 0 : 0.5, ghost: 0.3, atk: 0 }, 'out'],
+        [578, { x: sdX(qa, HOME_U + 64), jump: 8, crouch: 0.5, lean: -0.54, rot: -0.52, flash: 1, ghost: 0.45, atk: 0 }, 'out'],
         [618, { flash: 0.3 }, 'lin'],
-        [730, { x: sdX(qa, HOME_U + 46), jump: 0, crouch: 0.42, lean: -0.3, flash: 0.25, ghost: 0.5, atk: 0 }, 'out'],
-        [1010, { x: sdX(qa, HOME_U + 36), crouch: 0.28, lean: 0.02, flash: 0, ghost: 0, atk: 0 }, 'inout'],
-        [1380, { x: sdX(qa, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']
+        [730, { x: sdX(qa, HOME_U + 90), jump: 0, crouch: 0.44, lean: -0.34, rot: -0.5, flash: 0.25, ghost: 0.55, atk: 0 }, 'out'],
+        [1010, { x: sdX(qa, HOME_U + 70), crouch: 0.28, lean: 0.02, rot: -0.08, flash: 0, ghost: 0, atk: 0 }, 'inout'],
+        [1380, { x: sdX(qa, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']
       ]);
       var gKeys = [
         [0, {}],
@@ -13046,12 +14235,12 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       } else {
         gKeys.push([378, { x: sdX(gsr, HOME_U + 2), crouch: 0.48, lean: -0.1, guard: 0.65, ghost: 0, atk: 0 }, 'out']);
       }
-      gKeys.push([420, { x: sdX(gsr, HOME_U + 16), crouch: 0.58, lean: -0.26, charge: 0.6, guard: 0.2, ghost: 0, atk: 0, jump: 0 }, 'out']);
-      gKeys.push([478, { x: sdX(gsr, HOME_U + 20), crouch: 0.66, lean: -0.3, charge: 0.7, guard: 0, atk: 0 }, 'inout']);
-      gKeys.push([560, { x: sdX(gsr, HOME_U - 36), jump: 12, crouch: 0.24, lean: 0.46, charge: 0.15, guard: 0, ghost: 1, aura: 0.6, atk: 1, scale: 1.08 }, 'lin']);
-      gKeys.push([625, { x: sdX(gsr, HOME_U - 34), jump: 0, crouch: 0.32, lean: 0.36, ghost: 0.3, atk: 1, scale: 1.02 }, 'out']);
-      gKeys.push([920, { x: sdX(gsr, HOME_U - 24), crouch: 0.22, lean: 0.08, charge: 0, ghost: 0, aura: 0, atk: 1 }, 'inout']);
-      gKeys.push([1320, { x: sdX(gsr, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']);
+      gKeys.push([420, { x: sdX(gsr, HOME_U + 20), crouch: 0.62, lean: -0.32, rot: -0.48, charge: 0.6, guard: 0.2, ghost: 0, atk: 0, jump: 0 }, 'out']);
+      gKeys.push([478, { x: sdX(gsr, HOME_U + 28), crouch: 0.72, lean: -0.38, rot: -0.56, charge: 0.7, guard: 0, atk: 0 }, 'inout']);
+      gKeys.push([560, { x: sdX(gsr, HOME_U - 48), jump: 12, crouch: 0.24, lean: 0.52, rot: 0.54, charge: 0.15, guard: 0, ghost: 1, aura: 0.62, atk: 1, scale: 1.16 }, 'lin']);
+      gKeys.push([625, { x: sdX(gsr, HOME_U - 42), jump: 0, crouch: 0.32, lean: 0.38, rot: 0.58, ghost: 0.3, atk: 1, scale: 1.08 }, 'out']);
+      gKeys.push([920, { x: sdX(gsr, HOME_U - 24), crouch: 0.22, lean: 0.08, rot: 0.1, charge: 0, ghost: 0, aura: 0, atk: 1 }, 'inout']);
+      gKeys.push([1320, { x: sdX(gsr, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']);
       rigScript(gsr, gKeys);
 
       await waitUntil(T, 120); windupFx(qa, qaCol, false);
@@ -13077,13 +14266,15 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var cp4 = contactPoint(qa, gsr);
       addSparks(cp4.x, cp4.y, 26, '#bfdbfe', 360, 0, 520); addSparks(cp4.x, cp4.y, 10, '#ffffff', 320, 0, 460);
       addRing(cp4.x, cp4.y, 5, 100 * k, '#93c5fd', 380, 3.4);
-      SFX.clang(); SFX.hit(); hitStop(80); addShake(9, 300); addFlash('#93c5fd', 0.16, 110);
+      SFX.clang(); SFX.hit(); hitStop(80); addShake(11, 320); addFlash('#93c5fd', 0.16, 110);
+      addZoom(0.082, cp4.x / W, 0.52, 410);
       floatText('반격!', 50, 34, 'skill');
-      addDustAt(rigX(qa), G.groundY + 1, 10, qa === 'L' ? -1 : 1, 1.25);
+      addDustAt(rigX(qa), G.groundY + 1, 14, qa === 'L' ? -1 : 1, 1.4);
       await waitUntil(T, 660);
       applyDuelNumbers(ev, newState);
-      await waitUntil(T, 760); addDustAt(rigX(qa), G.groundY + 1, 7, qa === 'L' ? -1 : 1, 1.0);
-      await waitUntil(T, 1140);
+      await waitUntil(T, 780); addDustAt(rigX(qa), G.groundY + 1, 10, qa === 'L' ? -1 : 1, 1.15);
+      await waitUntil(T, 820); addDustAt(rigX(qa), G.groundY + 1, 7, qa === 'L' ? -1 : 1, 0.95);
+      await waitUntil(T, 1180);
       if (finished) { finishAnim(ev); await waitUntil(T, 1600); }
       else { setNextCue(ev, newState); }
       return;
@@ -13095,13 +14286,13 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var atkCol = atkSide === 'L' ? myColor : enColor;
     rigScript(atkSide, [
       [0, {}],
-      [130, { x: sdX(atkSide, HOME_U + 10), crouch: 0.5, lean: -0.22, charge: 0.65, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
-      [240, { x: sdX(atkSide, HOME_U + 16), crouch: 0.62, lean: -0.26, charge: 0.75, aura: 0.55, jump: 0, atk: 0 }, 'inout'],
-      [340, { x: sdX(atkSide, STRIKE_U), crouch: 0.3, lean: 0.46, charge: 0, aura: 0.6, jump: 8, ghost: 0.9, atk: 1, scale: 1.08 }, 'lin'],
-      [420, { crouch: 0.34, lean: 0.42, jump: 0, ghost: 0.4, atk: 1, scale: 1.04 }, 'out'],
-      [560, { x: sdX(atkSide, STRIKE_U + 10), crouch: 0.4, lean: 0.26, ghost: 0.2, atk: 1 }, 'out'],
-      [840, { x: sdX(atkSide, STRIKE_U + 22), crouch: 0.24, lean: 0.1, ghost: 0, aura: 0, atk: 1 }, 'inout'],
-      [1220, { x: sdX(atkSide, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
+      [130, { x: sdX(atkSide, HOME_U + 18), crouch: 0.56, lean: -0.3, charge: 0.65, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.44 }, 'out'],
+      [240, { x: sdX(atkSide, HOME_U + 26), crouch: 0.68, lean: -0.36, charge: 0.75, aura: 0.58, jump: 0, atk: 0, rot: -0.56 }, 'inout'],
+      [340, { x: sdX(atkSide, STRIKE_U - 14), crouch: 0.3, lean: 0.5, charge: 0, aura: 0.62, jump: 8, ghost: 0.9, atk: 1, scale: 1.14, rot: 0.5 }, 'lin'],
+      [420, { x: sdX(atkSide, STRIKE_U - 10), crouch: 0.34, lean: 0.44, rot: 0.56, jump: 0, ghost: 0.4, atk: 1, scale: 1.08 }, 'out'],
+      [560, { x: sdX(atkSide, STRIKE_U + 4), crouch: 0.4, lean: 0.26, rot: 0.36, ghost: 0.2, atk: 1 }, 'out'],
+      [840, { x: sdX(atkSide, STRIKE_U + 18), crouch: 0.24, lean: 0.1, rot: 0.08, ghost: 0, aura: 0, atk: 1 }, 'inout'],
+      [1220, { x: sdX(atkSide, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
     ]);
     var dodgeDef2 = (dSide === 'R') ? dodgeEn : dodgeMe;
     if (dodgeDef2) {
@@ -13116,11 +14307,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       rigScript(dSide, [
         [0, {}],
         [250, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0, atk: 0 }, 'out'],
-        [345, { x: sdX(dSide, HOME_U + 6), crouch: 0.46, lean: -0.34, guard: 0.1, flash: 1, ghost: 0, rot: 0, atk: 0 }, 'out'],
+        [345, { x: sdX(dSide, HOME_U + 8), crouch: 0.46, lean: -0.44, rot: -0.44, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out'],
         [385, { flash: 0.25 }, 'lin'],
-        [460, { x: sdX(dSide, HOME_U + 34), jump: 0, crouch: 0.4, lean: -0.24, flash: 0.25, ghost: 0.5, guard: 0, atk: 0 }, 'out'],
-        [740, { x: sdX(dSide, HOME_U + 26), crouch: 0.24, lean: 0.04, flash: 0, ghost: 0, atk: 0 }, 'inout'],
-        [1060, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, aura: 0.16, ghost: 0, atk: 0 }, 'inout']
+        [460, { x: sdX(dSide, HOME_U + 74), jump: 0, crouch: 0.42, lean: -0.34, rot: -0.52, flash: 0.25, ghost: 0.55, guard: 0, atk: 0 }, 'out'],
+        [740, { x: sdX(dSide, HOME_U + 58), crouch: 0.24, lean: 0.04, rot: -0.1, flash: 0, ghost: 0, atk: 0 }, 'inout'],
+        [1060, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, ghost: 0, atk: 0 }, 'inout']
       ]);
     }
     await waitUntil(T, 130); windupFx(atkSide, atkCol, true);
@@ -13131,8 +14322,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     else {
       var cp5 = contactPoint(dSide, atkSide);
       addSparks(cp5.x, cp5.y, 28, '#fca5a5', 360, 0, 520); addRing(cp5.x, cp5.y, 5, 90 * k, '#fca5a5', 340, 3);
-      hitStop(75); addShake(8, 280); addFlash('#ffffff', 0.17, 90); SFX.hit(); SFX.clang();
-      addDustAt(rigX(dSide), G.groundY + 1, 9, dSide === 'L' ? -1 : 1, 1.15);
+      hitStop(75); addShake(10, 300); addFlash('#ffffff', 0.17, 90); addZoom(0.07, cp5.x / W, 0.55, 380); SFX.hit(); SFX.clang();
+      addDustAt(rigX(dSide), G.groundY + 1, 12, dSide === 'L' ? -1 : 1, 1.3);
     }
     await waitUntil(T, 430); applyDuelNumbers(ev, newState);
     await waitUntil(T, 1020);
@@ -13146,7 +14337,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var d = await api('/전장/duel/start', { tier: tier || '', opponent: opponent || '' });
     S.busy = false;
     if (!d.ok) { $('duelLog').textContent = d.error || '도전할 수 없습니다.'; SFX.tick(); return; }
-    S.state = d.state; clearVFX(); resetRigsForNewDuel(); renderAll();
+    S.state = d.state; S.base = d.state; clearVFX(); resetRigsForNewDuel(); renderAll();
     $('duelLog').textContent = (d.state.duel.enemy_cue || '적이 검을 뽑아 들었습니다…') + '\\n무공을 고르십시오: 강격 / 방비 / 속격';
     $('duelEnd').classList.add('hidden');
     var G = geom(Wpx(), Hpx());
@@ -13172,8 +14363,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var d = await api('/전장/duel/forfeit', {});
     S.busy = false;
     if (!d.ok) { $('duelLog').textContent = d.error || ''; return; }
-    if (d.event) { await playDuelEvent(d.event, d.state); renderAll(); }
-    else { S.state = d.state; renderAll(); }
+    if (d.event) { await playDuelEvent(d.event, d.state); S.base = d.state; renderAll(); }
+    else { S.state = d.state; S.base = d.state; renderAll(); }
   }
 
   /* ── 적벽 화계 애니메이션 ── */
@@ -13251,7 +14442,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var d = await api('/전장/fire/start', {});
     S.busy = false;
     if (!d.ok) { $('fireLog').textContent = d.error || ''; SFX.tick(); return; }
-    S.state = d.state; renderAll(); SFX.whoosh();
+    S.state = d.state; S.base = d.state; renderAll(); SFX.whoosh();
   }
   async function doFireMove(move) {
     if (S.busy) { return; }
@@ -13260,7 +14451,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     S.busy = false;
     if (!d.ok) { $('fireLog').textContent = d.error || ''; SFX.tick(); return; }
     await fireAnim(d.event);
-    S.state = d.state; renderAll();
+    S.state = d.state; S.base = d.state; renderAll();
     if (d.event && d.event.log_lines) { $('fireLog').textContent = d.event.log_lines.join('\\n'); }
   }
   async function doFireExtra() {
@@ -13269,7 +14460,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var d = await api('/전장/fire/extra', {});
     S.busy = false;
     if (!d.ok) { $('fireLog').textContent = d.error || ''; return; }
-    S.state = d.state; renderAll(); $('fireLog').textContent = d.message || ''; SFX.tick();
+    S.state = d.state; S.base = d.state; renderAll(); $('fireLog').textContent = d.message || ''; SFX.tick();
   }
   async function doSummon() {
     if (S.busy) { return; }
@@ -13277,19 +14468,389 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var d = await api('/전장/summon', {});
     S.busy = false;
     if (!d.ok) { $('duelLog').textContent = d.error || ''; return; }
-    S.state = d.state; renderAll(); $('duelLog').textContent = d.message || '';
+    S.state = d.state; S.base = d.state; renderAll(); $('duelLog').textContent = d.message || '';
     SFX.win(); addFlash('#fde68a', 0.35, 400);
+  }
+
+
+  /* ══════════ [v1.8.4] ⚡ 실시간 유저 대결 방 — 생성/입장/수 제출/1.2s 폴링/30초 타이머 ══════════ */
+  var PVP = { code: null, room: null, duel: null, phase: 'lobby', lastPlayedRound: 0, playing: false,
+              fetching: false, busy: false, lockedMove: null, timerEnd: 0, poll: null, lobbyPoll: null,
+              oppName: '' };
+
+  function pvpLive() { return !!PVP.code && !!PVP.room && PVP.room.status === 'active'; }
+
+  function buildPvpView(d) {
+    var vs = {};
+    if (S.base) { for (var k in S.base) { vs[k] = S.base[k]; } }
+    vs.duel = d || {};
+    if (!vs.me && S.state && S.state.me) { vs.me = S.state.me; }
+    return vs;
+  }
+
+  function pvpStopPoll() { if (PVP.poll) { clearInterval(PVP.poll); PVP.poll = null; } }
+  function pvpStartPoll() { pvpStopPoll(); PVP.poll = setInterval(pvpPollTick, 1200); }
+
+  function pvpPollTick() {
+    if (!PVP.code || document.hidden || PVP.playing || PVP.fetching || PVP.busy) { return; }
+    if (PVP.room && PVP.room.status === 'finished') { return; }
+    PVP.fetching = true;
+    fetch('/전장/pvp/state?code=' + encodeURIComponent(PVP.code), { credentials: 'same-origin' })
+      .then(function (r) { if (r.status === 401) { location.reload(); return null; } return r.json().catch(function () { return { ok: false, error: 'bad_json' }; }); })
+      .then(function (d) { PVP.fetching = false; if (d) { return pvpApply(d); } })
+      .catch(function () { PVP.fetching = false; });
+  }
+
+  async function pvpApply(d) {
+    if (!d || !d.ok) {
+      if (d && (d.error === 'room_not_found' || d.error === 'not_participant')) {
+        $('duelLog').textContent = d.message || '방이 종료되었습니다.';
+        pvpLeaveRoom();
+      }
+      return;
+    }
+    if (d.csrf) { S.csrf = d.csrf; }
+    if (d.state) { S.base = d.state; }
+    var prevStatus = PVP.room ? PVP.room.status : '';
+    var rm = d.room || null;
+    PVP.room = rm;
+    if (rm && rm.status === 'waiting') {
+      PVP.phase = 'waiting';
+      PVP.duel = null;
+      if (S.base) { S.state = S.base; renderHeader(); }
+      renderPvp();
+      return;
+    }
+    PVP.phase = (rm && rm.status === 'finished') ? 'finished' : 'live';
+    if (d.duel) { PVP.duel = d.duel; }
+    if (PVP.duel) { S.state = buildPvpView(PVP.duel); if (S.base) { S.base.duel = PVP.duel; } }
+    if (PVP.duel && PVP.duel.opp_name) { PVP.oppName = PVP.duel.opp_name; }
+    if ((prevStatus === 'waiting' || !prevStatus) && rm && rm.status === 'active') {
+      // 대결 시작 순간 — 리그 초기화 + 시작 연출 (호스트 대기 → 게스트 입장 감지 포함)
+      resetRigsForNewDuel();
+      syncRigs();
+      PVP.lastPlayedRound = Math.max(0, (rm.round || 1) - 1);
+      var G0 = geom(Wpx(), Hpx());
+      SFX.whoosh();
+      addRing(G0.w * 0.5, G0.groundY - Hpx() * 0.2, 10, Hpx() * 0.32, '#38bdf8', 560, 3);
+      addDustAt(rigX('L'), G0.groundY + 1, 6, 1, 0.8);
+      addDustAt(rigX('R'), G0.groundY + 1, 6, -1, 0.8);
+    } else {
+      syncRigs();
+    }
+    if (rm) { PVP.timerEnd = performance.now() + Math.max(0, Math.round((rm.turn_remaining || 0) * 1000)); }
+    if (S.base) { renderHeader(); }
+    var ev = d.event;
+    if (ev && ev.round != null && ev.round > PVP.lastPlayedRound && !PVP.playing) {
+      PVP.playing = true;
+      PVP.lastPlayedRound = ev.round;
+      if (PVP.duel) { S.state = buildPvpView(PVP.duel); }
+      try { await playDuelEvent(ev, S.state); } catch (e) {}
+      PVP.playing = false;
+      PVP.lockedMove = null;
+      if (PVP.room && PVP.room.status === 'finished') { PVP.phase = 'finished'; }
+    }
+    renderPvp();
+    if (PVP.room && PVP.room.status === 'finished') { pvpStopPoll(); }
+    else if (PVP.room && PVP.room.status === 'active') { if (!PVP.poll) { pvpStartPoll(); } }
+  }
+
+  function pvpTimerText(rm) {
+    var left = Math.max(0, (PVP.timerEnd - performance.now()) / 1000);
+    return { left: left, text: '⏱ ' + Math.ceil(left) + '초' + (rm.my_submitted ? ' · 선택 완료' : '') };
+  }
+
+  function updatePvpTimer() {
+    var rm = PVP.room;
+    if (!rm || rm.status !== 'active') {
+      if ($('pvpTimerBar')) { $('pvpTimerBar').style.width = '0%'; }
+      if ($('pvpTimerTxt')) { $('pvpTimerTxt').textContent = ''; }
+      return;
+    }
+    var tt = pvpTimerText(rm);
+    $('pvpTimerBar').style.width = clamp(tt.left / 30 * 100, 0, 100).toFixed(1) + '%';
+    $('pvpTimerTxt').textContent = tt.text;
+  }
+
+  function renderPvpLobby() {
+    var rooms = (S.base && S.base.pvp_rooms) || [];
+    var countEl = $('pvpRoomCount');
+    if (countEl) { countEl.textContent = rooms.length ? '(' + rooms.length + ')' : ''; }
+    var listEl = $('pvpRoomList');
+    if (!listEl) { return; }
+    if (!rooms.length) {
+      listEl.innerHTML = '<div class="mini">열린 대기방이 없습니다 — 방을 만들어 상대를 기다려 보십시오.</div>';
+      return;
+    }
+    var h = '';
+    rooms.forEach(function (r) {
+      h += '<div class="pvpRoom">' +
+        '<span class="pr-code">' + esc(r.code) + '</span>' +
+        '<span class="pr-info"><b>' + esc(r.host_name) + '</b> <small>[' + esc(r.host_faction || '') + ']</small><br>' +
+        esc(r.general) + ' · ' + esc(r.weapon) + ' +' + (r.enhance || 0) + '강</span>' +
+        (r.mine ? '<span class="pr-mine">내 방</span>' : '<button data-pvpjoin="' + esc(r.code) + '">참가</button>') +
+        '</div>';
+    });
+    listEl.innerHTML = h;
+  }
+
+  function applyPvpCards(d, rm) {
+    setHp('l', d.my_hp || 0, d.my_max_hp || 1);
+    setHp('r', d.enemy_hp || 0, d.enemy_max_hp || 1);
+    $('lQi').innerHTML = orbHtml(d.my_qi || 0, 3);
+    $('rQi').innerHTML = orbHtml(d.enemy_qi || 0, 3);
+    $('lName').textContent = d.my_name || '';
+    $('rName').textContent = d.opp_name || '적장';
+    $('lGen').textContent = String(d.my_label || '무명 도객').replace(/ Lv\\.[0-9]+/, '').replace(' ⭐공명', ' ⭐');
+    $('lGen').style.color = d.my_color || '#86efac';
+    $('lGen').title = d.my_label || '';
+    $('rGen').textContent = String(d.opp_label || '무명 도객').replace(/ Lv\\.[0-9]+/, '').replace(' ⭐공명', ' ⭐');
+    $('rGen').style.color = d.enemy_color || '#fca5a5';
+    $('rGen').title = d.opp_label || '';
+    $('lWeapon').textContent = (d.my_weapon || '') + ' +' + (d.my_enhance || 0) + '강';
+    $('rWeapon').textContent = (d.enemy_weapon || '') + ' +' + (d.enemy_enhance || 0) + '강';
+    $('lSkill').textContent = '🗡 ' + (d.my_ws_skill || '') + (d.my_skill ? ' · 👑 ' + d.my_skill : '');
+    $('lSkill').style.color = d.my_ws_color || '#93c5fd';
+    $('rSkill').textContent = (d.enemy_ws_skill ? '🗡 ' + d.enemy_ws_skill + ' · ' : '') + (d.enemy_skill ? '👑 ' + d.enemy_skill : '');
+    $('rSkill').style.color = '#fca5a5';
+  }
+
+  function renderPvpEnd(d, rm) {
+    var res = d.result;
+    var title = res === 'win' ? '🏆 승리!' : (res === 'forfeit' ? '🏳️ 기권' : (res === 'draw' ? '🤝 무승부' : '💀 패배…'));
+    var rw = d.reward || {};
+    var html = '<div class="endBox"><b>' + title + '</b> — ' + esc(d.opp_name || '') + '와의 실시간 대결';
+    if (res === 'forfeit') { html += ' · (기권 — 검·영지·병력 손실 없음)'; }
+    if (rw.gold) { html += ' · +' + esc(fmtWon(rw.gold)); }
+    if (rw.xp) { html += '<br>장군 XP +' + rw.xp + (rw.level_ups ? ' · 레벨업 +' + rw.level_ups : ''); }
+    if (rw.week_score) { html += ' · 주간 3국 점수 +' + rw.week_score; }
+    if (rw.season_score) { html += ' · 시즌 점수 +' + rw.season_score; }
+    html += '<div class="pvpEndRow">' +
+      '<button class="btn go" data-pvpback="1">↩️ 대기실로</button>' +
+      '<button class="btn ghost" data-pvprematch="1">🔁 같은 상대 한 판 더</button></div></div>';
+    $('pvpEndBox').innerHTML = html;
+    $('duelLog').textContent = (res === 'win' ? '🏆 승리! ' : (res === 'draw' ? '🤝 무승부. ' : (res === 'forfeit' ? '🏳️ 기권. ' : '💀 패배… '))) +
+      (d.opp_name || '') + '와의 실시간 대결이 끝났습니다.';
+  }
+
+  function renderPvp() {
+    if (!$('pvpPanel')) { return; }
+    var inRoom = !!PVP.code && !!PVP.room;
+    if (!inRoom) {
+      $('pvpLobby').classList.remove('hidden');
+      $('pvpWaiting').classList.add('hidden');
+      $('pvpLiveInfo').classList.add('hidden');
+      $('pvpEndBox').classList.add('hidden');
+      $('pvpEndBox').innerHTML = '';
+      renderPvpLobby();
+      return;
+    }
+    var rm = PVP.room, d = PVP.duel || {};
+    var st = rm.status;
+    $('pvpLobby').classList.add('hidden');
+    $('pvpWaiting').classList.toggle('hidden', st !== 'waiting');
+    $('pvpLiveInfo').classList.toggle('hidden', st === 'waiting' || st === 'finished');
+    $('pvpEndBox').classList.toggle('hidden', st !== 'finished');
+    if (st === 'waiting') {
+      $('pvpWaitCodeVal').textContent = rm.code;
+      $('pvpWaitInfo').textContent = '코드를 상대에게 알려 주거나 초대 링크를 보내십시오. 상대가 입장하면 바로 시작됩니다. (하루 10회는 대결 시작 시 1회 차감)';
+      $('duelLog').textContent = '⏳ 방 ' + rm.code + ' — 상대 주군 입장 대기 중...';
+      $('duelPicker').classList.add('hidden');
+      $('duelControls').classList.add('hidden');
+      $('duelEnd').classList.add('hidden');
+      return;
+    }
+    if (!PVP.duel) { return; }
+    $('duelPicker').classList.add('hidden');
+    var active = st === 'active';
+    $('duelControls').classList.toggle('hidden', !active);
+    $('duelEnd').classList.add('hidden');
+    applyPvpCards(d, rm);
+    updatePvpTimer();
+    if (active) {
+      var locked = !!rm.my_submitted || PVP.playing;
+      var qi = d.my_qi || 0;
+      $('bHeavy').disabled = locked; $('bGuard').disabled = locked; $('bQuick').disabled = locked;
+      $('bUlt').disabled = locked || qi < 3;
+      $('bUlt').classList.toggle('ready', !locked && qi >= 3);
+      ['bHeavy', 'bGuard', 'bQuick', 'bUlt'].forEach(function (id) { $(id).classList.remove('locked'); });
+      if (rm.my_submitted && rm.my_move) {
+        var mid = rm.my_move === '강격' ? 'bHeavy' : (rm.my_move === '방비' ? 'bGuard' : (rm.my_move === '속격' ? 'bQuick' : 'bUlt'));
+        $(mid).classList.add('locked');
+      }
+      $('pvpRoundTxt').textContent = 'ROUND ' + (rm.round || 1);
+      var badge = $('pvpOppBadge');
+      if (rm.opp_submitted) { badge.textContent = '상대 선택 완료!'; badge.classList.add('ready'); }
+      else { badge.textContent = '상대가 수를 고르는 중...'; badge.classList.remove('ready'); }
+      $('cueBox').textContent = rm.my_submitted ? ('선택 완료: ' + (rm.my_move || '') + ' — 상대를 기다리는 중...') : '무공을 고르십시오 — 양쪽 선택이 끝나면 합이 판정됩니다.';
+      $('cueBox').className = 'cueBox';
+      $('roundBadge').textContent = 'ROUND ' + (rm.round || 1);
+      $('pvpNearTxt').innerHTML = '실시간 대결 중 · <b>' + esc(d.my_name || '') + '</b> vs <b>' + esc(d.opp_name || '') + '</b> · 코드 <b>' + esc(rm.code) + '</b>';
+    } else if (st === 'finished') {
+      $('cueBox').textContent = '';
+      $('roundBadge').textContent = d.result === 'win' ? '승리!' : (d.result === 'forfeit' ? '기권' : (d.result === 'draw' ? '무승부' : '패배…'));
+      renderPvpEnd(d, rm);
+    }
+  }
+
+  function pvpLobbyTick() {
+    if (PVP.code || document.hidden || S.tab !== 'duel' || PVP.busy) { return; }
+    fetch('/전장/pvp/rooms', { credentials: 'same-origin' })
+      .then(function (r) { if (r.status === 401) { return null; } return r.json().catch(function () { return null; }); })
+      .then(function (d) {
+        if (d && d.ok && S.base && !PVP.code) {
+          S.base.pvp_rooms = d.rooms || [];
+          S.base.pvp_my_room = d.my_room || null;
+          renderPvpLobby();
+        }
+      }).catch(function () {});
+  }
+
+  function pvpCopyFallback(text) {
+    try {
+      var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    } catch (e) {}
+  }
+  function pvpCopy(text, msg) {
+    if (!text) { return; }
+    var done = function () { $('duelLog').textContent = '📋 ' + msg + (msg.indexOf(text) >= 0 ? '' : ' ' + text); SFX.tick(); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(function () { pvpCopyFallback(text); done(); });
+        return;
+      }
+    } catch (e) {}
+    pvpCopyFallback(text); done();
+  }
+
+  function pvpEnterRoom(code) {
+    PVP.code = code; PVP.phase = 'waiting'; PVP.lockedMove = null; PVP.lastPlayedRound = 0;
+    PVP.room = null; PVP.duel = null;
+    PVP.fetching = true;
+    fetch('/전장/pvp/state?code=' + encodeURIComponent(code), { credentials: 'same-origin' })
+      .then(function (r) { if (r.status === 401) { location.reload(); return null; } return r.json().catch(function () { return { ok: false, error: 'bad_json' }; }); })
+      .then(function (d) { PVP.fetching = false; if (d) { return pvpApply(d); } })
+      .catch(function () { PVP.fetching = false; });
+    pvpStartPoll();
+  }
+
+  function pvpLeaveRoom() {
+    pvpStopPoll();
+    PVP.code = null; PVP.room = null; PVP.duel = null; PVP.phase = 'lobby';
+    PVP.lockedMove = null; PVP.lastPlayedRound = 0; PVP.timerEnd = 0;
+    $('pvpEndBox').classList.add('hidden');
+    $('pvpEndBox').innerHTML = '';
+    $('duelLog').textContent = '대결을 시작하십시오.';
+    loadState();
+  }
+
+  async function pvpCreate() {
+    if (PVP.busy) { return; }
+    PVP.busy = true; ac();
+    var d = await api('/전장/pvp/create', {});
+    PVP.busy = false;
+    if (!d.ok) { $('duelLog').textContent = d.error || '방을 만들 수 없습니다.'; SFX.tick(); return; }
+    if (d.csrf) { S.csrf = d.csrf; }
+    if (d.state) { S.base = d.state; S.state = S.base; renderHeader(); }
+    PVP.code = d.room.code; PVP.room = null; PVP.duel = null; PVP.phase = 'waiting';
+    PVP.lastPlayedRound = 0; PVP.lockedMove = null;
+    await pvpApply(d);
+    pvpStartPoll();
+  }
+
+  async function pvpJoin(code) {
+    code = String(code || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{4}$/.test(code)) { $('duelLog').textContent = '방 코드는 영문 대문자/숫자 4자리입니다.'; SFX.tick(); return; }
+    if (PVP.busy) { return; }
+    PVP.busy = true; ac();
+    var d = await api('/전장/pvp/join', { code: code });
+    PVP.busy = false;
+    if (!d.ok) {
+      if (d.reason === 'self_join') { pvpEnterRoom(code); return; }
+      $('duelLog').textContent = d.error || '입장할 수 없습니다.'; SFX.tick(); return;
+    }
+    if (d.csrf) { S.csrf = d.csrf; }
+    if (d.state) { S.base = d.state; }
+    PVP.code = d.room.code; PVP.room = null; PVP.duel = null; PVP.phase = 'live';
+    PVP.lastPlayedRound = 0; PVP.lockedMove = null;
+    pvpStopPoll();
+    await pvpApply(d);
+    pvpStartPoll();
+  }
+
+  async function pvpCancel() {
+    if (!PVP.code || PVP.busy) { return; }
+    PVP.busy = true;
+    var d = await api('/전장/pvp/cancel', { code: PVP.code });
+    PVP.busy = false;
+    if (!d.ok) { $('duelLog').textContent = d.error || ''; return; }
+    if (d.csrf) { S.csrf = d.csrf; }
+    if (d.state) { S.base = d.state; }
+    pvpLeaveRoom();
+  }
+
+  async function pvpMove(move) {
+    if (!PVP.code || PVP.busy || PVP.playing) { return; }
+    if (!PVP.room || PVP.room.status !== 'active' || PVP.room.my_submitted) { return; }
+    PVP.busy = true; ac();
+    var d = await api('/전장/pvp/move', { code: PVP.code, move: move });
+    PVP.busy = false;
+    if (!d.ok) { $('duelLog').textContent = d.error || '지금은 쓸 수 없습니다.'; SFX.tick(); return; }
+    if (d.csrf) { S.csrf = d.csrf; }
+    if (d.state) { S.base = d.state; }
+    PVP.lockedMove = move;
+    await pvpApply(d);
+  }
+
+  async function pvpForfeit() {
+    if (!PVP.code || PVP.busy) { return; }
+    PVP.busy = true;
+    var d = await api('/전장/pvp/forfeit', { code: PVP.code });
+    PVP.busy = false;
+    if (!d.ok) { $('duelLog').textContent = d.error || ''; return; }
+    await pvpApply(d);
+  }
+
+  function pvpRematch() {
+    var opp = PVP.oppName || '';
+    PVP.oppName = opp;
+    pvpLeaveRoom();
+    setTimeout(function () {
+      var rooms = (S.base && S.base.pvp_rooms) || [];
+      var target = '';
+      for (var i = 0; i < rooms.length; i++) { if (rooms[i].host_name === opp && !rooms[i].mine) { target = rooms[i].code; break; } }
+      if (target) { pvpJoin(target); } else { pvpCreate(); }
+    }, 350);
+  }
+
+  function pvpBootRestore() {
+    try { var pin = $('pvpCodeInput'); if (pin) { pin.setAttribute('place' + 'hol' + 'der', '방 코드 4자리'); } } catch (e) {}
+    var q = '';
+    try { q = (new URLSearchParams(location.search).get('room') || '').trim().toUpperCase(); } catch (e) { q = ''; }
+    if (!/^[A-Z0-9]{4}$/.test(q)) { q = ''; }
+    var my = (S.base && S.base.pvp_my_room) || null;
+    if (q) {
+      $('pvpCodeInput').value = q;
+      if (my && my.code === q) { pvpEnterRoom(q); return; }
+      pvpJoin(q);
+      return;
+    }
+    if (my && my.code) { pvpEnterRoom(my.code); }
   }
 
   /* ── 이벤트 바인딩 ── */
   function bind() {
     document.querySelectorAll('.tab').forEach(function (t) { t.addEventListener('click', function () { showTab(t.getAttribute('data-tab')); }); });
-    $('bHeavy').addEventListener('click', function () { doDuelMove('강격'); });
-    $('bGuard').addEventListener('click', function () { doDuelMove('방비'); });
-    $('bQuick').addEventListener('click', function () { doDuelMove('속격'); });
-    $('bUlt').addEventListener('click', function () { doDuelMove('필살기'); });
-    $('bForfeit').addEventListener('click', doDuelForfeit);
-    $('bNewDuel').addEventListener('click', function () { $('duelPicker').classList.remove('hidden'); $('duelControls').classList.add('hidden'); });
+    $('bHeavy').addEventListener('click', function () { if (pvpLive()) { pvpMove('강격'); } else { doDuelMove('강격'); } });
+    $('bGuard').addEventListener('click', function () { if (pvpLive()) { pvpMove('방비'); } else { doDuelMove('방비'); } });
+    $('bQuick').addEventListener('click', function () { if (pvpLive()) { pvpMove('속격'); } else { doDuelMove('속격'); } });
+    $('bUlt').addEventListener('click', function () { if (pvpLive()) { pvpMove('필살기'); } else { doDuelMove('필살기'); } });
+    $('bForfeit').addEventListener('click', function () { if (pvpLive()) { pvpForfeit(); } else { doDuelForfeit(); } });
+    $('bNewDuel').addEventListener('click', function () {
+      if (PVP.code) { pvpLeaveRoom(); return; }
+      $('duelPicker').classList.remove('hidden'); $('duelControls').classList.add('hidden');
+    });
     document.addEventListener('click', function (e) {
       var t = e.target.closest ? e.target.closest('[data-tier]') : null;
       if (t) { doDuelStart(t.getAttribute('data-tier'), ''); return; }
@@ -13297,7 +14858,25 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       if (o) { doDuelStart('', o.getAttribute('data-opp')); return; }
       var f = e.target.closest ? e.target.closest('[data-fire]') : null;
       if (f) { ac(); doFireMove(f.getAttribute('data-fire')); return; }
+      var pj = e.target.closest ? e.target.closest('[data-pvpjoin]') : null;
+      if (pj) { ac(); pvpJoin(pj.getAttribute('data-pvpjoin')); return; }
+      var pb = e.target.closest ? e.target.closest('[data-pvpback]') : null;
+      if (pb) { pvpLeaveRoom(); return; }
+      var pr = e.target.closest ? e.target.closest('[data-pvprematch]') : null;
+      if (pr) { pvpRematch(); return; }
     });
+    if ($('bPvpCreate')) {
+      $('bPvpCreate').addEventListener('click', pvpCreate);
+      $('bPvpRefresh').addEventListener('click', function () { renderPvpLobby(); loadState(); });
+      $('bPvpJoin').addEventListener('click', function () { pvpJoin($('pvpCodeInput').value); });
+      $('pvpCodeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); pvpJoin($('pvpCodeInput').value); } });
+      $('bPvpCopyCode').addEventListener('click', function () { if (PVP.room) { pvpCopy(PVP.room.code, '방 코드를 복사했습니다:'); } });
+      $('bPvpCopyLink').addEventListener('click', function () { if (PVP.room) { pvpCopy(location.origin + PVP.room.invite_url, '초대 링크를 복사했습니다.'); } });
+      $('bPvpCancel').addEventListener('click', pvpCancel);
+    }
+    setInterval(updatePvpTimer, 200);
+    PVP.lobbyPoll = setInterval(pvpLobbyTick, 2500);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && PVP.code && !PVP.playing && !PVP.fetching) { pvpPollTick(); } });
     $('bFireStart').addEventListener('click', doFireStart);
     var bs = $('bSummon');
     if (bs) { bs.addEventListener('click', doSummon); }
@@ -13322,6 +14901,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       if (S.state && S.state.fire && S.state.fire.scenario) {
         setFireWind(S.state.fire.scenario.wind);
       }
+      pvpBootRestore();
     });
   }
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', boot); } else { boot(); }
@@ -13332,7 +14912,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 </html>"""
 
 
-def _arena_html_login(msg=None, name_value=""):
+def _arena_html_login(msg=None, name_value="", room_value=""):
     html_text = ARENA_LOGIN_TEMPLATE
     if msg:
         html_text = html_text.replace("{% if msg %}<div class=\"flash err\">{{ msg }}</div>{% endif %}",
@@ -13340,6 +14920,7 @@ def _arena_html_login(msg=None, name_value=""):
     else:
         html_text = html_text.replace("{% if msg %}<div class=\"flash err\">{{ msg }}</div>{% endif %}", "")
     html_text = html_text.replace("{{ name_value }}", html_lib.escape(str(name_value or "")))
+    html_text = html_text.replace("{{ room_value }}", html_lib.escape(str(room_value or "")))
     return html_text
 
 
@@ -13396,7 +14977,10 @@ def arena_home():
             if after != before:
                 save_db(db)
             msg = "세션이 만료되었습니다. 다시 입장하십시오." if token else None
-            return Response(_arena_html_login(msg=msg), mimetype="text/html",
+            room_q = (request.args.get("room") or "").strip().upper()[:4]
+            if not (len(room_q) == 4 and all(c in PVP_ROOM_CODE_ALPHABET for c in room_q)):
+                room_q = ""
+            return Response(_arena_html_login(msg=msg, room_value=room_q), mimetype="text/html",
                             headers={"Cache-Control": "no-store"})
         after = json.dumps(db, ensure_ascii=False, sort_keys=True)
         if after != before:
@@ -13437,7 +15021,10 @@ def arena_login():
         return Response(_arena_html_login(msg, name), status=401, mimetype="text/html",
                         headers={"Cache-Control": "no-store"})
     _trade_login_clear(key)
-    resp = redirect(ARENA_PATH, code=302)
+    room_q = (request.form.get("room") or "").strip().upper()[:4]
+    if not (len(room_q) == 4 and all(c in PVP_ROOM_CODE_ALPHABET for c in room_q)):
+        room_q = ""
+    resp = redirect(f"{ARENA_PATH}?room={room_q}" if room_q else ARENA_PATH, code=302)
     resp.set_cookie(TRADE_COOKIE_NAME, token, max_age=TRADE_COOKIE_MAX_AGE, httponly=True,
                     samesite="Lax", secure=_is_https_request(), path="/")
     return resp
@@ -13504,6 +15091,139 @@ def arena_duel_forfeit():
             return 200, {"ok": False, "error": res, "csrf": trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, "")), "state": _arena_public_state(db, uid, player, now)}
         return 200, _arena_state_payload(db, uid, player, now, event=res)
     return _arena_handle(_fn)
+
+
+@app.route(ARENA_PATH + "/pvp/create", methods=["POST"])
+def arena_pvp_create():
+    def _fn(db, uid, player, now, body):
+        csrf = trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, ""))
+        ok, res, _code = _pvp_create_room(db, uid, player, now)
+        if not ok:
+            return 200, {"ok": False, "error": res, "csrf": csrf, "state": _arena_public_state(db, uid, player, now)}
+        room = res
+        return 200, {"ok": True, "csrf": csrf, "room": _pvp_room_public(room, uid, now),
+                     "duel": _pvp_duel_view(room, "host"), "event": None,
+                     "state": _arena_public_state(db, uid, player, now)}
+    return _arena_handle(_fn)
+
+
+@app.route(ARENA_PATH + "/pvp/join", methods=["POST"])
+def arena_pvp_join():
+    def _fn(db, uid, player, now, body):
+        csrf = trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, ""))
+        code = str(body.get("code") or "").strip()
+        ok, res, reason = _pvp_join_room(db, uid, player, now, code)
+        if not ok:
+            return 200, {"ok": False, "error": res, "reason": reason, "csrf": csrf,
+                         "state": _arena_public_state(db, uid, player, now)}
+        room = res
+        role = _pvp_role(room, uid)
+        return 200, {"ok": True, "csrf": csrf, "room": _pvp_room_public(room, uid, now),
+                     "duel": _pvp_duel_view(room, role), "event": None,
+                     "state": _arena_public_state(db, uid, player, now)}
+    return _arena_handle(_fn)
+
+
+@app.route(ARENA_PATH + "/pvp/cancel", methods=["POST"])
+def arena_pvp_cancel():
+    def _fn(db, uid, player, now, body):
+        csrf = trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, ""))
+        ok, res, reason = _pvp_cancel_room(db, uid, now, str(body.get("code") or "").strip())
+        if not ok:
+            return 200, {"ok": False, "error": res, "reason": reason, "csrf": csrf,
+                         "state": _arena_public_state(db, uid, player, now)}
+        return 200, {"ok": True, "csrf": csrf, "cancelled": True, "room": _pvp_room_public(res, uid, now),
+                     "duel": None, "event": None, "state": _arena_public_state(db, uid, player, now)}
+    return _arena_handle(_fn)
+
+
+@app.route(ARENA_PATH + "/pvp/move", methods=["POST"])
+def arena_pvp_move():
+    def _fn(db, uid, player, now, body):
+        csrf = trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, ""))
+        code = str(body.get("code") or "").strip()
+        move = str(body.get("move") or "").strip()
+        ok, err, status, room = _pvp_submit_move(db, uid, player, now, code, move)
+        if not ok:
+            return 200, {"ok": False, "error": err, "reason": status, "csrf": csrf,
+                         "room": _pvp_room_public(room, uid, now) if isinstance(room, dict) else None,
+                         "state": _arena_public_state(db, uid, player, now)}
+        role = _pvp_role(room, uid)
+        ev = _pvp_event_for(room, role) if status == "resolved" else None
+        return 200, {"ok": True, "csrf": csrf, "status": status,
+                     "waiting_opponent": status in ("waiting_opponent", "already_submitted"),
+                     "room": _pvp_room_public(room, uid, now),
+                     "duel": _pvp_duel_view(room, role), "event": ev,
+                     "state": _arena_public_state(db, uid, player, now)}
+    return _arena_handle(_fn)
+
+
+@app.route(ARENA_PATH + "/pvp/forfeit", methods=["POST"])
+def arena_pvp_forfeit():
+    def _fn(db, uid, player, now, body):
+        csrf = trade_csrf_token(_get_trade_secret(db, create=True), request.cookies.get(TRADE_COOKIE_NAME, ""))
+        code = str(body.get("code") or "").strip()
+        ok, err, status, room = _pvp_forfeit_room(db, uid, now, code)
+        if not ok:
+            return 200, {"ok": False, "error": err, "reason": status, "csrf": csrf,
+                         "state": _arena_public_state(db, uid, player, now)}
+        role = _pvp_role(room, uid)
+        return 200, {"ok": True, "csrf": csrf, "status": status,
+                     "room": _pvp_room_public(room, uid, now),
+                     "duel": _pvp_duel_view(room, role), "event": _pvp_event_for(room, role),
+                     "state": _arena_public_state(db, uid, player, now)}
+    return _arena_handle(_fn)
+
+
+@app.route(ARENA_PATH + "/pvp/state", methods=["GET"])
+def arena_pvp_state():
+    """실시간 방 상태 폴링 — 수 선택 비밀 유지(내 수만), 마지막 합 이벤트는 내 시점으로 미러."""
+    now = now_ts()
+    with DB_LOCK:
+        db = load_db()
+        before = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        token = request.cookies.get(TRADE_COOKIE_NAME, "")
+        session = verify_trade_session_token(db, token) if token else None
+        if session is None:
+            after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+            if after != before:
+                save_db(db)
+            return jsonify({"ok": False, "error": "login_required"}), 401
+        uid, _raw = session
+        refresh_weeks(db, now)
+        ensure_imperial_seal(db, now)
+        player = normalize_player(db[uid], now)
+        code = (request.args.get("code") or "").strip().upper()
+        status, payload = _pvp_state_payload(db, uid, player, now, code)
+        after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        if after != before:
+            save_db(db)
+    return jsonify(payload), status
+
+
+@app.route(ARENA_PATH + "/pvp/rooms", methods=["GET"])
+def arena_pvp_rooms():
+    """열린 대기방 목록 — 로그인 필수(401)."""
+    now = now_ts()
+    with DB_LOCK:
+        db = load_db()
+        before = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        token = request.cookies.get(TRADE_COOKIE_NAME, "")
+        session = verify_trade_session_token(db, token) if token else None
+        if session is None:
+            after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+            if after != before:
+                save_db(db)
+            return jsonify({"ok": False, "error": "login_required"}), 401
+        uid, _raw = session
+        refresh_weeks(db, now)
+        ensure_imperial_seal(db, now)
+        player = normalize_player(db[uid], now)
+        payload = _pvp_rooms_payload(db, uid, player, now)
+        after = json.dumps(db, ensure_ascii=False, sort_keys=True)
+        if after != before:
+            save_db(db)
+    return jsonify(payload), 200
 
 
 @app.route(ARENA_PATH + "/fire/start", methods=["POST"])

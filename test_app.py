@@ -16,6 +16,7 @@
   일부 명령어 별칭 · 슬래시 입력 · 카카오 v2.0 응답 한도(outputs≤3, 제목≤50, 설명≤230 등)
 """
 
+import copy
 import datetime
 import hashlib
 import http.server
@@ -2318,9 +2319,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "1.8.3")
+        self.assertEqual(samguk.APP_VERSION, "1.8.4")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -3207,9 +3208,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.3")
+        self.assertEqual(samguk.APP_VERSION, "1.8.4")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -4311,7 +4312,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4929,7 +4930,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6304,7 +6305,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6433,7 +6434,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
 
 
 
@@ -6785,7 +6786,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         self.assertEqual(h["scenes"], 18)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7577,7 +7578,7 @@ class TestV160Workshop(SamgukTestCase):
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         self.assertEqual(h["scenes"], 18)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -8166,7 +8167,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
@@ -8233,9 +8234,9 @@ class TestV181ArenaRig(SamgukTestCase):
 
     # ── 01: 버전 · 파이터 리그 메타(내 편 + 상대) · cue_kind · 0 비밀 누설 ──────
     def test_v181_01_fighter_rig_metadata_and_cue_kind(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.3")
+        self.assertEqual(samguk.APP_VERSION, "1.8.4")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
         self._give_general("u1", "여포", stars=2, level=10)
@@ -8353,7 +8354,7 @@ class TestV181ArenaRig(SamgukTestCase):
         page = r.get_data(as_text=True)
         for must in ("천하의 전장", "duelCanvas", "drawDuelScene", "drawFighterSprite", "drawWeaponAuraFx",
                      "rigScript", "drawArenaAtmos", "drawCueAura", "drawGhosts", "preloadSprites",
-                     "cutinHero", "/img/sprite/", "v1.8.3",
+                     "cutinHero", "/img/sprite/", "v1.8.4",
                      'id="bHeavy"', 'id="bGuard"', 'id="bQuick"', 'id="bUlt"', 'id="cueBox"',
                      'id="fireCanvas"', 'id="bFireStart"', 'id="rankTable"'):
             self.assertIn(must, page, must)
@@ -8394,9 +8395,9 @@ class TestV182SpriteArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.2 · 스프라이트 11종 파일(투명 WebP, 높이 560px, 폴더 < 1.5MB) ──────
     def test_v182_01_version_and_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.3")
+        self.assertEqual(samguk.APP_VERSION, "1.8.4")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 11)
         self.assertEqual(set(samguk.SPRITE_IDLE_KEYS), {"lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan",
                                                         "zhouyu", "wei_elite", "shu_elite", "wu_elite", "wanderer"})
@@ -8512,7 +8513,7 @@ class TestV182SpriteArena(SamgukTestCase):
             self.assertNotIn(bad, raw, f"/전장/state 누설: {bad}")
             self.assertNotIn(bad, page, f"/전장 HTML 누설: {bad}")
         # HTML — 스프라이트 경로/컷인 요소/외부 CDN 0
-        for must in ("/img/sprite/", "cutinHero", "SPRITE_KEYS", "drawFighterSprite", "v1.8.3", "duelStage"):
+        for must in ("/img/sprite/", "cutinHero", "SPRITE_KEYS", "drawFighterSprite", "v1.8.4", "duelStage"):
             self.assertIn(must, page, must)
         for banned_cdn in ("cdn.", "unpkg", "jsdelivr", "googleapis", "cdnjs", "<script src"):
             self.assertNotIn(banned_cdn, page, banned_cdn)
@@ -8858,9 +8859,9 @@ class TestV183AttackPoseArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.3 · 공격 포즈 11종 파일(투명 WebP, 높이 560px) · idle 유지 · 폴더 < 2MB ──
     def test_v183_01_version_and_attack_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.3")
+        self.assertEqual(samguk.APP_VERSION, "1.8.4")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 11)
         self.assertEqual(len(samguk.SPRITE_ATK_KEYS), 11)
         self.assertEqual(set(samguk.SPRITE_ATK_KEYS), {k + "_atk" for k in samguk.SPRITE_IDLE_KEYS})
@@ -8966,7 +8967,7 @@ class TestV183AttackPoseArena(SamgukTestCase):
         c, _csrf = self._arena_client(name, pw)
         page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
         self.assertIn("duelCanvas", page, "로그인 후 전장 HTML")
-        for must in ("v1.8.3", "SPRITE_ATK_KEYS", "_atk.webp", "sprite_atk_ax", "sprite_atk_scale",
+        for must in ("v1.8.4", "SPRITE_ATK_KEYS", "_atk.webp", "sprite_atk_ax", "sprite_atk_scale",
                      "atkKey", "drawCrescent", "addGlint", "addStreaks", "addCracks", "addSlash",
                      "windupFx", "dashFx", "crescentPath", "p.atk", "drawGlint", "drawStreak", "drawCracks"):
             self.assertIn(must, page, must)
@@ -9074,7 +9075,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 01: 버전 · 씬 18종 · 명장 22인 4등급 카탈로그 ─────────────────────────
     def test_v180_01_version_scenes_and_general_catalog(self):
-        self.assertEqual(samguk.APP_VERSION, "1.8.3")
+        self.assertEqual(samguk.APP_VERSION, "1.8.4")
         self.assertEqual(len(samguk.SCENE_ASSETS), 18)
         for key in ("fire_attack", "general_summon", "duel"):
             self.assertIn(key, samguk.SCENE_ASSETS)
@@ -9085,7 +9086,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             im = Image.open(path)
             self.assertEqual(im.size, (800, 400), key)
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.8.3")
+        self.assertEqual(h["version"], "1.8.4")
         self.assertEqual(h["scenes"], 18)
         # 등급 4단계 + 확률 합 100%
         self.assertEqual(samguk.GENERAL_GRADES, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
@@ -10630,3 +10631,721 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             with open(os.path.join(samguk.SCENE_IMG_DIR, key + ".jpg"), "rb") as f:
                 self.assertEqual(r.get_data(), f.read(), key)
         self.assertEqual(self.client.get("/img/scene/unknown.jpg", headers=BASE_HEADERS).status_code, 404)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+class TestV184LivePvPRooms(SamgukTestCase):
+    """[v1.8.4] ⚡ /전장 실시간 유저 대결 방(pvp_rooms) — 직접 수 선택 · 30초 타이머 · 대칭 판정 · 시즌 정산.
+    · 방 생성/목록/자기방 입장 차단/초대 코드 입장/취소(티켓 0)
+    · 티켓 차감은 active 전환(join) 순간 양쪽 1회씩 — 하루 10회 소진 시 생성·입장 차단
+    · 수 비밀: 양쪽 제출 전엔 opp_move 없음(opp_submitted 만) · 상대 수 절대 누설 0
+    · 양쪽 제출 시 합 판정 + 내 관점 미러(왼쪽=나) · 검 강화·티어·장군 능력치가 HP/피해량에 실제 반영
+    · 필살기(단일/쌍방) · 30초 시간 초과 기본 '방비' + 3연속 초과 자동 기권 · 기권 정산 멱등
+    · stale 방 정리 · players 수 불변 · 비밀 누설 0 · '비무방' 카카오 명령
+    """
+
+    ARENA = "/%EC%A0%84%EC%9E%A5"
+
+    def setUp(self):
+        super().setUp()
+        samguk.reset_trade_rate_limits()
+        samguk.reset_duel_frame_cache()
+        self.now = self.ts(2027, 1, 1, 12, 0, 0)
+        samguk.now_ts = lambda: self.now
+        samguk._rng = lambda: 0.5
+
+    # ── 도우미 ────────────────────────────────────────────────────────────────
+    def _seed(self, uid="u1", name="관운장", pw="pw-1840", faction="촉(蜀)", weapon="청룡신월도",
+              tier=2, enh=15, general="관우", stars=2, level=8, gold=10_000_000):
+        self.post("내정보", uid)
+        self.post("군령 " + pw, uid)
+
+        def _mut(db):
+            p = db[uid]
+            p["name"] = name
+            p["faction"] = faction
+            p["weapon"] = weapon
+            p["tier"] = tier
+            p["enhance_level"] = enh
+            p["gold"] = gold
+            p["generals"] = ({general: {"stars": stars, "level": level, "xp": 0}} if general else {})
+            p["active_general"] = general or ""
+        self.edit_db(_mut)
+        return name, pw
+
+    def _arena_client(self, name, pw):
+        c = samguk.app.test_client()
+        r = c.post(self.ARENA + "/login", data={"name": name, "password": pw}, headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 302, "전장 로그인 성공")
+        st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
+        self.assertTrue(st.get("ok"))
+        return c, st["csrf"], st["state"]
+
+    def _two(self, **kw2):
+        n1, pw1 = self._seed("u1", "관운장", "pw-1840", "촉(蜀)", "청룡신월도", 2, 15, "관우", 2, 8)
+        kw = dict(uid="u2", name="여포왕", pw="pw-2840", faction="군웅", weapon="염제방천화극",
+                  tier=2, enh=20, general="여포", stars=1, level=5)
+        kw.update(kw2)
+        n2, pw2 = self._seed(**kw)
+        ch, csrf_h, st_h = self._arena_client(n1, pw1)
+        cg, csrf_g, st_g = self._arena_client(n2, pw2)
+        return (ch, csrf_h, st_h), (cg, csrf_g, st_g)
+
+    def _create(self, c, csrf):
+        return c.post(self.ARENA + "/pvp/create", json={"csrf": csrf}, headers=BASE_HEADERS).get_json()
+
+    def _join(self, c, csrf, code):
+        return c.post(self.ARENA + "/pvp/join", json={"csrf": csrf, "code": code}, headers=BASE_HEADERS).get_json()
+
+    def _move(self, c, csrf, code, move):
+        return c.post(self.ARENA + "/pvp/move", json={"csrf": csrf, "code": code, "move": move}, headers=BASE_HEADERS).get_json()
+
+    def _forfeit(self, c, csrf, code):
+        return c.post(self.ARENA + "/pvp/forfeit", json={"csrf": csrf, "code": code}, headers=BASE_HEADERS).get_json()
+
+    def _state(self, c, code):
+        return c.get(self.ARENA + "/pvp/state?code=" + code, headers=BASE_HEADERS).get_json()
+
+    def _room(self, code):
+        return samguk.load_db()[samguk.PVP_ROOMS_KEY][code]
+
+    # ── 01: 버전 · NON_PLAYER_DB_KEYS · 기본값 · players 불변 ─────────────────
+    def test_v184_01_version_non_player_key_and_players_unchanged(self):
+        self.assertEqual(samguk.APP_VERSION, "1.8.4")
+        h = self.client.get("/health", headers=BASE_HEADERS).get_json()
+        self.assertEqual(h["version"], "1.8.4")
+        self.assertIn("pvp_rooms", samguk.NON_PLAYER_DB_KEYS)
+        self.assertEqual(samguk.PVP_ROOMS_KEY, "pvp_rooms")
+        self.assertNotIn("pvp_rooms", [k for k, _ in samguk.player_items({"pvp_rooms": {"ABCD": {}}, "u1": {"name": "가"}})])
+        # 완전히 빈 DB 는 기존 계약대로 {}
+        self.assertEqual(samguk.load_db(), {})
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        r = self._create(ch, csrf_h)
+        self.assertTrue(r["ok"])
+        code = r["room"]["code"]
+        self.assertEqual(len(code), 4)
+        self.assertTrue(all(c in samguk.PVP_ROOM_CODE_ALPHABET for c in code))
+        self.assertEqual(r["room"]["status"], "waiting")
+        db = samguk.load_db()
+        self.assertIn("pvp_rooms", db)
+        self.assertIn(code, db["pvp_rooms"])
+        self.assertEqual(samguk.player_count(db), 2, "pvp_rooms 는 플레이어가 아니다")
+        h2 = self.client.get("/health", headers=BASE_HEADERS).get_json()
+        self.assertEqual(h2["players"], 2, "방이 생겨도 players 수 불변")
+        # 방 참가 후에도 그대로
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        self.assertEqual(samguk.player_count(samguk.load_db()), 2)
+        self.assertEqual(self.client.get("/health", headers=BASE_HEADERS).get_json()["players"], 2)
+
+    # ── 02: 생성/목록/자기방 입장 차단/초대 입장/취소(티켓 0) ────────────────
+    def test_v184_02_create_list_self_join_blocked_join_and_cancel_no_ticket(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        r = self._create(ch, csrf_h)
+        code = r["room"]["code"]
+        self.assertEqual(r["room"]["invite_url"], f"/전장?room={code}")
+        # 방에 스냅샷된 호스트 실제 능력치 (검 강화·티어·장군)
+        room = self._room(code)
+        hs = room["host_stats"]
+        self.assertEqual(hs["enhance"], 15)
+        self.assertEqual(hs["tier"], 2)
+        self.assertEqual(hs["general"], "관우")
+        self.assertEqual(hs["grade"], "일품 명장")
+        self.assertGreater(hs["hp"], 1000)
+        self.assertEqual(room["host_hp"], hs["hp"])
+        self.assertEqual(room["host_max_hp"], hs["hp"])
+        # 게스트 목록 — /전장/pvp/rooms & /전장/state pvp_rooms 둘 다 노출
+        rooms = cg.get(self.ARENA + "/pvp/rooms", headers=BASE_HEADERS).get_json()
+        self.assertTrue(rooms["ok"])
+        self.assertEqual([x["code"] for x in rooms["rooms"]], [code])
+        row = rooms["rooms"][0]
+        self.assertEqual(row["host_name"], "관운장")
+        self.assertEqual(row["host_faction"], "촉(蜀)")
+        self.assertIn("관우", row["general"])
+        self.assertEqual(row["weapon"], "청룡신월도")
+        self.assertEqual(row["enhance"], 15)
+        self.assertFalse(row["mine"])
+        st = cg.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()["state"]
+        self.assertEqual([x["code"] for x in st["pvp_rooms"]], [code])
+        # 내 목록에는 내 방 표시 + 내 방에는 재입장 정보
+        st_h = ch.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()["state"]
+        self.assertTrue(st_h["pvp_rooms"][0]["mine"])
+        self.assertEqual(st_h["pvp_my_room"]["code"], code)
+        self.assertEqual(st_h["pvp_my_room"]["status"], "waiting")
+        # 자기 방 입장 차단
+        sj = self._join(ch, csrf_h, code)
+        self.assertFalse(sj["ok"])
+        self.assertEqual(sj["reason"], "self_join")
+        # 남이 방 취소 불가
+        nc = ch.post(self.ARENA + "/pvp/cancel", json={"csrf": csrf_h, "code": code}, headers=BASE_HEADERS).get_json()
+        self.assertTrue(nc["ok"])
+        self.assertEqual(nc["room"]["status"], "cancelled")
+        # 취소 후에는 입장 불가 + 티켓 0장 소모
+        j2 = self._join(cg, csrf_g, code)
+        self.assertFalse(j2["ok"])
+        self.assertIn(j2["reason"], ("room_closed", "room_not_found"))
+        db = samguk.load_db()
+        for uid in ("u1", "u2"):
+            self.assertEqual(samguk._safe_int(db[uid].get("duel_count", 0), 0), 0, "취소된 대기방은 티켓 0")
+            self.assertEqual(samguk._safe_int(db[uid].get("duel_season_plays", 0), 0), 0)
+        # 게스트가 남의 방 취소 시도 차단
+        r2 = self._create(ch, csrf_h)
+        code2 = r2["room"]["code"]
+        ng = cg.post(self.ARENA + "/pvp/cancel", json={"csrf": csrf_g, "code": code2}, headers=BASE_HEADERS).get_json()
+        self.assertFalse(ng["ok"])
+        self.assertEqual(ng["reason"], "not_host")
+        # 새 방을 만들면 이전 대기방 자동 취소 (대기방 1개 유지)
+        r3 = self._create(ch, csrf_h)
+        code3 = r3["room"]["code"]
+        db = samguk.load_db()
+        self.assertEqual(db["pvp_rooms"][code2]["status"], "cancelled")
+        self.assertEqual(db["pvp_rooms"][code3]["status"], "waiting")
+        # 없는 코드
+        nf = self._join(cg, csrf_g, "ZZZZ")
+        self.assertFalse(nf["ok"])
+        self.assertEqual(nf["reason"], "room_not_found")
+
+    # ── 03: 티켓 차감은 join(active) 순간 양쪽 1회 · 소진 시 차단 ─────────────
+    def test_v184_03_ticket_deducted_on_active_both_and_blocked_when_zero(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        r = self._create(ch, csrf_h)
+        code = r["room"]["code"]
+        db = samguk.load_db()
+        self.assertEqual(db["u1"].get("duel_count", 0), 0, "방 생성만으로는 티켓 미차감")
+        # 게스트가 하루 10회 소진 → 입장 차단, 방은 waiting 유지, 호스트 티켓도 그대로
+        self.set_player("u2", duel_count=10, duel_date=samguk.kst_date_str(self.now))
+        j = self._join(cg, csrf_g, code)
+        self.assertFalse(j["ok"])
+        self.assertEqual(j["reason"], "no_ticket")
+        self.assertEqual(self._room(code)["status"], "waiting")
+        self.assertEqual(samguk.load_db()["u1"].get("duel_count", 0), 0)
+        # 호스트가 하루 10회 소진 → 방 생성 차단
+        self.set_player("u1", duel_count=10, duel_date=samguk.kst_date_str(self.now))
+        blocked = self._create(ch, csrf_h)
+        self.assertFalse(blocked["ok"])
+        self.assertIn("유저 대결", blocked["error"])
+        # 정상 상태로 되돌리면 join 성공 → 양쪽 1회씩 차감 + active + 30초 타이머
+        self.set_player("u1", duel_count=0)
+        self.set_player("u2", duel_count=0)
+        j = self._join(cg, csrf_g, code)
+        self.assertTrue(j["ok"], j)
+        self.assertEqual(j["room"]["status"], "active")
+        self.assertEqual(j["duel"]["round"], 1)
+        self.assertEqual(j["room"]["turn_remaining"], 30)
+        db = samguk.load_db()
+        self.assertEqual(db["u1"]["duel_count"], 1)
+        self.assertEqual(db["u2"]["duel_count"], 1)
+        self.assertEqual(db["u1"]["duel_season_plays"], 1)
+        self.assertEqual(db["u2"]["duel_season_plays"], 1)
+        self.assertEqual(self._room(code)["turn_deadline"], self.now + 30)
+        # 30초 지나면 입장 요청은 이미 active → 거절, 다른 사람은 참가 불가
+        self.post("내정보", "u3")
+        n3 = self.get_player("u3")["name"]
+        self.post("군령 pw-3840", "u3")
+        c3, csrf3, _ = self._arena_client(n3, "pw-3840")
+        x = self._join(c3, csrf3, code)
+        self.assertFalse(x["ok"])
+        self.assertEqual(x["reason"], "room_active")
+
+    # ── 04: 수 비밀 — 양쪽 제출 전엔 상대 수가 보이지 않는다 ────────────────
+    def test_v184_04_move_secrecy_until_both_submitted(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        code = self._create(ch, csrf_h)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        # 잘못된 무공 · 검기 부족 필살기 거부
+        bad = self._move(ch, csrf_h, code, "춤")
+        self.assertFalse(bad["ok"])
+        self.assertEqual(bad["reason"], "bad_move")
+        noqi = self._move(ch, csrf_h, code, "필살기")
+        self.assertFalse(noqi["ok"])
+        self.assertEqual(noqi["reason"], "no_qi")
+        # 호스트 강격 제출 → waiting_opponent, 이벤트 없음(합 판정 전)
+        mv = self._move(ch, csrf_h, code, "강격")
+        self.assertTrue(mv["ok"])
+        self.assertTrue(mv["waiting_opponent"])
+        self.assertEqual(mv["status"], "waiting_opponent")
+        self.assertIsNone(mv["event"])
+        self.assertEqual(mv["room"]["my_move"], "강격")
+        self.assertTrue(mv["room"]["my_submitted"])
+        self.assertFalse(mv["room"]["opp_submitted"])
+        # 게스트 폴링: 상대가 냈음(opp_submitted True)만 보이고 '강격'은 어디에도 없다
+        sg = self._state(cg, code)
+        self.assertTrue(sg["ok"])
+        self.assertTrue(sg["room"]["opp_submitted"])
+        self.assertFalse(sg["room"]["my_submitted"])
+        self.assertIsNone(sg["room"]["my_move"])
+        self.assertNotIn("opp_move", sg["room"])
+        self.assertIsNone(sg["event"])
+        self.assertEqual(sg["duel"]["round"], 1)
+        self.assertNotIn("강격", json.dumps(sg, ensure_ascii=False), "상대 수 누설 금지")
+        self.assertNotIn("강격", json.dumps(sg["room"], ensure_ascii=False))
+        # 호스트 폴링: 내 수만 보이고 상대 수는 없다
+        sh = self._state(ch, code)
+        self.assertTrue(sh["room"]["my_submitted"])
+        self.assertFalse(sh["room"]["opp_submitted"])
+        self.assertEqual(sh["room"]["my_move"], "강격")
+        self.assertIsNone(sh["event"])
+        self.assertEqual(sh["duel"]["round"], 1)
+        # 같은 합에 두 번 제출해도 선택은 유지(멱등) · 여전히 waiting
+        again = self._move(ch, csrf_h, code, "방비")
+        self.assertTrue(again["ok"])
+        self.assertTrue(again["waiting_opponent"])
+        self.assertEqual(again["room"]["my_move"], "강격")
+        self.assertEqual(self._room(code)["round"], 1)
+
+    # ── 05: 양쪽 제출 → 합 판정 + 미러(왼쪽=나) + 라운드 진행 ─────────────────
+    def test_v184_05_both_submit_resolves_and_mirrors_perspective(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        code = self._create(ch, csrf_h)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        self.assertTrue(self._move(ch, csrf_h, code, "강격")["ok"])
+        rg = self._move(cg, csrf_g, code, "방비")
+        self.assertTrue(rg["ok"])
+        self.assertEqual(rg["status"], "resolved")
+        ev_g = rg["event"]
+        self.assertIsNotNone(ev_g)
+        self.assertEqual(ev_g["clash_type"], "파쇄")
+        self.assertEqual(ev_g["my_move"], "방비")
+        self.assertEqual(ev_g["enemy_move"], "강격")
+        self.assertEqual(ev_g["dmg_to_enemy"], 0)
+        self.assertGreater(ev_g["dmg_to_me"], 0)
+        self.assertEqual(ev_g["round"], 1)
+        # 호스트 관점: 같은 합이 정확히 미러된다
+        sh = self._state(ch, code)
+        ev_h = sh["event"]
+        self.assertEqual(ev_h["clash_type"], "파쇄")
+        self.assertEqual(ev_h["my_move"], "강격")
+        self.assertEqual(ev_h["enemy_move"], "방비")
+        self.assertEqual(ev_h["dmg_to_me"], 0)
+        self.assertEqual(ev_h["dmg_to_enemy"], ev_g["dmg_to_me"])
+        # HP/최대 HP가 두 관점에서 서로 뒤집혀 일치
+        self.assertEqual(ev_h["enemy_hp"], ev_g["my_hp"])
+        self.assertEqual(ev_h["my_hp"], ev_g["enemy_hp"])
+        self.assertEqual(sh["duel"]["enemy_hp"], rg["duel"]["my_hp"])
+        self.assertEqual(sh["duel"]["my_hp"], rg["duel"]["enemy_hp"])
+        self.assertEqual(sh["duel"]["my_hp"], ev_h["my_hp"])
+        # 스프라이트 미러 — 양쪽 다 왼쪽이 자기 자신
+        self.assertEqual(sh["duel"]["fighters"]["left"]["sprite_key"], "guanyu")
+        self.assertEqual(sh["duel"]["fighters"]["right"]["sprite_key"], "lubu")
+        self.assertEqual(rg["duel"]["fighters"]["left"]["sprite_key"], "lubu")
+        self.assertEqual(rg["duel"]["fighters"]["right"]["sprite_key"], "guanyu")
+        self.assertEqual(sh["duel"]["fighters"]["left"]["name"], "관운장")
+        self.assertEqual(rg["duel"]["fighters"]["left"]["name"], "여포왕")
+        # 검 강화·티어·장군 메타가 리그에 실려 온다
+        self.assertEqual(sh["duel"]["fighters"]["left"]["enhance_level"], 15)
+        self.assertEqual(sh["duel"]["fighters"]["left"]["is_t2"], True)
+        self.assertEqual(sh["duel"]["fighters"]["right"]["enhance_level"], 20)
+        # 라운드 2로 진행 · 마감 재설정 · 선택 초기화
+        self.assertEqual(sh["room"]["round"], 2)
+        self.assertEqual(sh["duel"]["round"], 2)
+        self.assertEqual(self._room(code)["turn_deadline"], self.now + 30)
+        self.assertIsNone(sh["room"]["my_move"])
+        self.assertFalse(sh["room"]["my_submitted"])
+        self.assertFalse(sh["room"]["opp_submitted"])
+        # 로그는 양쪽 이름이 들어간 중립 문장
+        joined = "\n".join(ev_h["log_lines"])
+        self.assertIn("관운장", joined)
+        self.assertIn("여포왕", joined)
+        self.assertTrue(any("방비 파쇄" in x for x in ev_h["log_lines"]))
+
+    # ── 06: 검 강화·티어·장군 능력치가 실제 HP/피해량을 바꾼다 ────────────────
+    def test_v184_06_sword_enhance_tier_and_general_change_hp_and_damage(self):
+        # 약한 호스트: 무명 도객 · 1티어 +0강
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        r = self._create(ch, csrf_h)
+        code = r["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        self._move(ch, csrf_h, code, "강격")
+        res_strong = self._move(cg, csrf_g, code, "방비")["event"]
+        self.assertGreater(res_strong["dmg_to_me"], 0)
+        hp_strong = self._room(code)["host_max_hp"]
+        dmg_strong = res_strong["dmg_to_me"]
+
+        # 같은 상대(여포왕)와 약한 호스트(무명 도객 · 1티어 +0강) 매치
+        self.post("내정보", "u3")
+        self.post("군령 pw-3840", "u3")
+        self.set_player("u3", name="무명검객", faction="촉(蜀)", weapon="청룡언월도", tier=1, enhance_level=0,
+                        generals={}, active_general="", gold=10_000_000)
+        c3, csrf3, st3 = self._arena_client("무명검객", "pw-3840")
+        code_w = self._create(c3, csrf3)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code_w)["ok"])
+        self._move(c3, csrf3, code_w, "강격")
+        res_weak = self._move(cg, csrf_g, code_w, "방비")["event"]
+        hp_weak = self._room(code_w)["host_max_hp"]
+        dmg_weak = res_weak["dmg_to_me"]
+        self.assertGreater(hp_strong, hp_weak, "강한 검+장군 HP 가 더 높다")
+        self.assertGreater(dmg_strong, dmg_weak, "강한 검+장군 강격 피해가 더 크다")
+        self.assertEqual(self._room(code)["host_stats"]["enhance"], 15)
+        self.assertEqual(self._room(code)["host_stats"]["tier"], 2)
+        self.assertEqual(self._room(code)["host_stats"]["general"], "관우")
+        # 2티어 +20강은 1티어 +0강보다 HP·공격·방어 모두 높다
+        st_strong = self._room(code)["host_stats"]
+        st_weak = self._room(code_w)["host_stats"]
+        self.assertGreater(st_strong["hp"], st_weak["hp"])
+        self.assertGreater(st_strong["atk"], st_weak["atk"])
+        self.assertGreater(st_strong["def"], st_weak["def"])
+
+    # ── 07: 필살기 단일 · 쌍방 · 검기 소모 ────────────────────────────────────
+    def test_v184_07_ultimate_single_and_double_clash(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        code = self._create(ch, csrf_h)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        # 양쪽 검기 3 → 필살기 격돌
+        self.edit_db(lambda db: db["pvp_rooms"][code].update({"host_qi": 3, "guest_qi": 3}))
+        self.assertTrue(self._move(ch, csrf_h, code, "필살기")["ok"])
+        rg = self._move(cg, csrf_g, code, "필살기")
+        ev = rg["event"]
+        self.assertEqual(ev["clash_type"], "필살기 격돌")
+        self.assertEqual(ev["my_move"], "필살기")
+        self.assertEqual(ev["enemy_move"], "필살기")
+        room = self._room(code)
+        self.assertEqual(room["host_qi"], 0)
+        self.assertEqual(room["guest_qi"], 0)
+        self.assertGreater(ev["dmg_to_enemy"] + ev["dmg_to_me"], 0)
+        self.assertTrue(ev["skill_banner"])
+        # 한쪽만 필살기 (호스트 검기 3 · 게스트 0 → 게스트 방비)
+        self.edit_db(lambda db: db["pvp_rooms"][code].update({"host_qi": 3, "guest_qi": 0}))
+        self.assertTrue(self._move(ch, csrf_h, code, "필살기")["ok"])
+        rg2 = self._move(cg, csrf_g, code, "방비")
+        ev2 = rg2["event"]
+        self.assertEqual(ev2["clash_type"], "필살기")
+        self.assertEqual(ev2["enemy_move"], "필살기")
+        self.assertEqual(ev2["my_move"], "방비")
+        self.assertGreater(ev2["dmg_to_me"], 0, "필살기가 방비를 뚫고 피해")
+        room = self._room(code)
+        self.assertEqual(room["host_qi"], 0)
+        self.assertEqual(room["guest_qi"], 1, "방비로 검기 +1")
+        # 검기 부족 상태에서 필살기 제출은 거부
+        nq = self._move(ch, csrf_h, code, "필살기")
+        self.assertFalse(nq["ok"])
+        self.assertEqual(nq["reason"], "no_qi")
+
+    # ── 08: 30초 시간 초과 → 기본 '방비' · 3연속 초과 자동 기권 ───────────────
+    def test_v184_08_timeout_default_guard_and_consecutive_timeout_forfeit(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        code = self._create(ch, csrf_h)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        # 호스트만 강격 제출 → 게스트가 30초 넘김 → 폴링 시 합 판정(게스트 기본 방비)
+        self.assertTrue(self._move(ch, csrf_h, code, "강격")["ok"])
+        self.now += 31
+        sh = self._state(ch, code)
+        ev = sh["event"]
+        self.assertEqual(ev["clash_type"], "파쇄")
+        self.assertEqual(ev["my_move"], "강격")
+        self.assertEqual(ev["enemy_move"], "방비")
+        self.assertGreater(ev["dmg_to_enemy"], 0)
+        self.assertEqual(sh["room"]["round"], 2)
+        self.assertEqual(self._room(code)["guest_timeouts"], 1)
+        # 게스트가 다음 합을 제출하면 연속 초과 0으로 초기화
+        self.now += 5
+        self.assertTrue(self._move(cg, csrf_g, code, "속격")["ok"])
+        self.assertTrue(self._move(ch, csrf_h, code, "방비")["ok"])
+        self.assertEqual(self._room(code)["guest_timeouts"], 0)
+        # 이제 게스트가 3합 연속 시간 초과 → 자동 기권 (호스트는 매 합 방비 제출)
+        for i in range(3):
+            if self._room(code)["status"] != "active":
+                break
+            self.now += 5
+            hm = self._move(ch, csrf_h, code, "방비")
+            self.assertTrue(hm["ok"])
+            self.now += 31
+            sh = self._state(ch, code)
+        room = self._room(code)
+        self.assertEqual(room["status"], "finished")
+        self.assertEqual(room["forfeit_by"], "guest")
+        self.assertEqual(room["winner"], "host")
+        self.assertTrue(room["settled"])
+        sh = self._state(ch, code)
+        self.assertTrue(sh["duel"]["finished"])
+        self.assertEqual(sh["duel"]["result"], "win")
+        sg = self._state(cg, code)
+        self.assertEqual(sg["duel"]["result"], "forfeit")
+        self.assertTrue(sg["duel"]["reward"]["forfeit"])
+
+    # ── 09: 기권 정산 + 멱등(두 번 지급 금지) + 연승 보너스 ───────────────────
+    def test_v184_09_forfeit_settlement_idempotent_and_streak_bonus(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        code = self._create(ch, csrf_h)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        self.assertTrue(self._move(ch, csrf_h, code, "방비")["ok"])
+        self.assertTrue(self._move(cg, csrf_g, code, "방비")["ok"])  # 무승부 없는 무피해 합
+        rf = self._forfeit(cg, csrf_g, code)
+        self.assertTrue(rf["ok"])
+        self.assertEqual(rf["duel"]["result"], "forfeit")
+        self.assertEqual(rf["event"]["my_move"], "포기")
+        self.assertEqual(rf["event"]["clash_type"], "포기")
+        sh = self._state(ch, code)
+        self.assertEqual(sh["duel"]["result"], "win")
+        self.assertEqual(sh["event"]["result"], "win")
+        self.assertEqual(sh["event"]["enemy_move"], "포기")
+        db = samguk.load_db()
+        self.assertEqual(db["u1"]["gold"], 10_000_000 + samguk.DUEL_PVP_WIN_GOLD)
+        self.assertEqual(db["u1"]["duel_wins"], 1)
+        self.assertEqual(db["u1"]["duel_streak"], 1)
+        self.assertEqual(db["u1"]["duel_season_score"], 50)
+        self.assertEqual(db["u1"]["duel_season_plays"], 1)
+        self.assertEqual(db["u2"]["gold"], 10_000_000 + samguk.DUEL_PVP_LOSE_GOLD)
+        self.assertEqual(db["u2"]["duel_losses"], 1)
+        self.assertEqual(db["u2"]["duel_streak"], 0)
+        self.assertEqual(db["u2"]["duel_season_score"], 10)
+        self.assertEqual(self._room(code)["reward_host"]["week_score"], 8)
+        self.assertEqual(self._room(code)["reward_guest"]["week_score"], 0)
+        self.assertTrue(self._room(code)["settled"])
+        # 멱등 — 다시 정산해도 두 번 지급하지 않는다
+        gold1, gold2 = db["u1"]["gold"], db["u2"]["gold"]
+        score1, score2 = db["u1"]["duel_season_score"], db["u2"]["duel_season_score"]
+        room = samguk.load_db()["pvp_rooms"][code]
+        samguk._pvp_room_settle(samguk.load_db(), room, self.now)
+        db2 = samguk.load_db()
+        self.assertEqual(db2["u1"]["gold"], gold1)
+        self.assertEqual(db2["u2"]["gold"], gold2)
+        self.assertEqual(db2["u1"]["duel_season_score"], score1)
+        self.assertEqual(db2["u2"]["duel_season_score"], score2)
+        # 이미 끝난 방에 또 기권해도 그대로
+        rf2 = self._forfeit(cg, csrf_g, code)
+        self.assertTrue(rf2["ok"])
+        self.assertEqual(samguk.load_db()["u1"]["gold"], gold1)
+        # 한 판 더 — 호스트 연승 1 → 승리 시즌 점수 +50 + 10 = 60
+        j = self._join(cg, csrf_g, self._create(ch, csrf_h)["room"]["code"])
+        code2 = j["room"]["code"]
+        self.assertTrue(j["ok"])
+        self.assertTrue(self._move(ch, csrf_h, code2, "방비")["ok"])
+        self.assertTrue(self._move(cg, csrf_g, code2, "방비")["ok"])
+        sh2 = self._state(ch, code2)  # 상태 조회만으로는 아직 안 끝남
+        self.assertTrue(self._forfeit(cg, csrf_g, code2)["ok"])
+        db3 = samguk.load_db()
+        self.assertEqual(db3["u1"]["duel_streak"], 2)
+        self.assertEqual(db3["u1"]["duel_season_score"], 50 + 60)
+        self.assertEqual(db3["u1"]["gold"], gold1 + samguk.DUEL_PVP_WIN_GOLD)
+
+    # ── 10: 대칭 판정 — host/guest 를 맞바꿔도 같은 결과 ──────────────────────
+    def test_v184_10_resolver_is_symmetric_when_host_guest_swapped(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        code = self._create(ch, csrf_h)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        room = copy.deepcopy(self._room(code))
+        room["host_move"] = "강격"
+        room["host_move_round"] = 1
+        room["guest_move"] = "방비"
+        room["guest_move_round"] = 1
+        room["round"] = 1
+        room["turn_deadline"] = self.now + 30
+        swapped = copy.deepcopy(room)
+        for suffix in ("uid", "faction", "stats", "hp", "max_hp", "qi", "move", "move_round", "timeouts"):
+            ka, kb = "host_" + suffix, "guest_" + suffix
+            swapped[ka], swapped[kb] = copy.deepcopy(room[kb]), copy.deepcopy(room[ka])
+        swapped["reward_host"], swapped["reward_guest"] = copy.deepcopy(room["reward_guest"]), copy.deepcopy(room["reward_host"])
+        samguk._rng = lambda: 0.5
+        ev_a = samguk._pvp_room_resolve_round(room, self.now)
+        samguk._rng = lambda: 0.5
+        ev_b = samguk._pvp_room_resolve_round(swapped, self.now)
+        self.assertEqual(ev_a["clash_type"], "파쇄")
+        self.assertEqual(ev_b["clash_type"], "파쇄")
+        self.assertEqual(ev_a["dmg_to_guest"], ev_b["dmg_to_host"], "맞바꿔도 같은 피해(여포에게)")
+        self.assertEqual(ev_a["dmg_to_host"], ev_b["dmg_to_guest"])
+        self.assertEqual(ev_a["host_hp"], ev_b["guest_hp"])
+        self.assertEqual(ev_a["guest_hp"], ev_b["host_hp"])
+        self.assertEqual(ev_a["host_qi"], ev_b["guest_qi"])
+        self.assertEqual(ev_a["guest_qi"], ev_b["host_qi"])
+        self.assertEqual(ev_a["finished"], ev_b["finished"])
+        self.assertEqual(len(ev_a["log"]), len(ev_b["log"]))
+
+    # ── 11: 무승부 처리 (동시 한계 · 30합 상한 동률) ─────────────────────────
+    def test_v184_11_draw_handling_and_settlement(self):
+        # 완전히 동일한 능력치의 두 도객 — 같은 무공이면 격돌 칩 피해도 정확히 같다
+        n1, pw1 = self._seed("u1", "도객A", "pw-1840", "촉(蜀)", "청룡언월도", 1, 0, "", 0, 1)
+        n2, pw2 = self._seed("u2", "도객B", "pw-2840", "위(魏)", "청룡언월도", 1, 0, "", 0, 1)
+        ch, csrf_h, _ = self._arena_client(n1, pw1)
+        cg, csrf_g, _ = self._arena_client(n2, pw2)
+        code = self._create(ch, csrf_h)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        # ① 서로 1 HP — 강격 격돌 칩 피해로 동시에 쓰러져 무승부
+        self.edit_db(lambda db: db["pvp_rooms"][code].update(
+            {"host_hp": 1, "guest_hp": 1, "host_max_hp": 1000, "guest_max_hp": 1000}))
+        self.assertTrue(self._move(ch, csrf_h, code, "강격")["ok"])
+        rg = self._move(cg, csrf_g, code, "강격")
+        ev = rg["event"]
+        self.assertEqual(ev["clash_type"], "격돌")
+        self.assertTrue(ev["finished"])
+        self.assertEqual(ev["result"], "draw")
+        self.assertEqual(self._room(code)["winner"], "draw")
+        sh = self._state(ch, code)
+        self.assertTrue(sh["duel"]["finished"])
+        self.assertEqual(sh["duel"]["result"], "draw")
+        self.assertTrue(sh["duel"]["reward"]["draw"])
+        db = samguk.load_db()
+        self.assertEqual(db["u1"]["gold"], 10_000_000 + samguk.DUEL_PVP_LOSE_GOLD)
+        self.assertEqual(db["u2"]["gold"], 10_000_000 + samguk.DUEL_PVP_LOSE_GOLD)
+        self.assertEqual(db["u1"]["duel_streak"], 0)
+        self.assertEqual(db["u1"]["duel_season_score"], samguk.DUEL_PVP_LOSE_SCORE)
+        self.assertEqual(db["u2"]["duel_season_score"], samguk.DUEL_PVP_LOSE_SCORE)
+        # ② 30합 상한 · 양쪽 HP 비율 동률 — 방비 격돌 칩 피해도 같아 무승부
+        code2 = self._create(ch, csrf_h)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code2)["ok"])
+        self.edit_db(lambda db: db["pvp_rooms"][code2].update(
+            {"round": samguk.PVP_ROOM_MAX_ROUNDS, "host_hp": 500, "guest_hp": 500,
+             "host_max_hp": 1000, "guest_max_hp": 1000}))
+        self.assertTrue(self._move(ch, csrf_h, code2, "방비")["ok"])
+        rg2 = self._move(cg, csrf_g, code2, "방비")
+        self.assertTrue(rg2["event"]["finished"])
+        self.assertEqual(rg2["event"]["result"], "draw")
+        self.assertEqual(self._room(code2)["winner"], "draw")
+
+    # ── 12: 오래된 방 자동 정리 (15분/10분/2시간) ────────────────────────────
+    def test_v184_12_stale_room_cleanup_rules(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        code_wait = self._create(ch, csrf_h)["room"]["code"]
+        # 16분 지난 waiting 방 · 11분 유휴 active 방 · 3시간 지난 finished 방 · 정상 방 삽입
+        t = self.now
+        self.edit_db(lambda db: db["pvp_rooms"].update({
+            "OLD1": {"code": "OLD1", "status": "waiting", "created_at": t - 16 * 60, "updated_at": t - 16 * 60,
+                     "host_uid": "u1", "host_stats": {"name": "관운장", "hp": 100}, "host_faction": "촉(蜀)"},
+            "OLD2": {"code": "OLD2", "status": "active", "created_at": t - 20 * 60, "updated_at": t - 11 * 60,
+                     "host_uid": "u1", "guest_uid": "u2", "host_stats": {"name": "관운장", "hp": 100},
+                     "guest_stats": {"name": "여포왕", "hp": 100}, "turn_deadline": t + 30},
+            "OLD3": {"code": "OLD3", "status": "finished", "created_at": t - 5 * 3600, "updated_at": t - 3 * 3600,
+                     "finished_at": t - 3 * 3600, "host_uid": "u1", "host_stats": {"name": "관운장", "hp": 100}},
+            "OLD4": {"code": "OLD4", "status": "cancelled", "created_at": t - 600, "updated_at": t - 500,
+                     "host_uid": "u1", "host_stats": {"name": "관운장", "hp": 100}},
+            "KEEP": {"code": "KEEP", "status": "finished", "created_at": t - 600, "updated_at": t - 600,
+                     "finished_at": t - 600, "host_uid": "u1", "host_stats": {"name": "관운장", "hp": 100}},
+        }))
+        st = ch.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
+        self.assertTrue(st["ok"])
+        rooms = samguk.load_db()["pvp_rooms"]
+        self.assertNotIn("OLD1", rooms)
+        self.assertNotIn("OLD2", rooms)
+        self.assertNotIn("OLD3", rooms)
+        self.assertIn("OLD4", rooms, "취소 8분 경과는 유지")
+        self.assertIn("KEEP", rooms, "종료 10분 경과는 유지")
+        self.assertIn(code_wait, rooms)
+        # active 유휴 만료 → /pvp/state 조회는 404 대신 정리된 방을 알려준다
+        self.assertTrue(self._join(cg, csrf_g, code_wait)["ok"])
+        self.edit_db(lambda db: db["pvp_rooms"][code_wait].update({"updated_at": t - 11 * 60}))
+        gone = self._state(ch, code_wait)
+        self.assertFalse(gone["ok"])
+        self.assertEqual(gone["error"], "room_not_found")
+        self.assertNotIn(code_wait, samguk.load_db()["pvp_rooms"])
+        self.assertEqual(samguk.player_count(samguk.load_db()), 2)
+
+    # ── 13: 인증/권한 · 비밀 누설 0 ───────────────────────────────────────────
+    def test_v184_13_auth_gate_participant_only_and_no_secret_leak(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        code = self._create(ch, csrf_h)["room"]["code"]
+        self.assertTrue(self._join(cg, csrf_g, code)["ok"])
+        self.assertTrue(self._move(ch, csrf_h, code, "강격")["ok"])
+        anon = samguk.app.test_client()
+        # 비로그인 차단
+        for path in (self.ARENA + "/pvp/rooms", self.ARENA + "/pvp/state?code=" + code):
+            r = anon.get(path, headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 401, path)
+            self.assertEqual(r.get_json()["error"], "login_required")
+        for path, payload in ((self.ARENA + "/pvp/create", {"csrf": "x"}),
+                              (self.ARENA + "/pvp/join", {"csrf": "x", "code": code})):
+            r = anon.post(path, json=payload, headers=BASE_HEADERS)
+            self.assertEqual(r.status_code, 401, path)
+        # CSRF 누락/불일치 차단
+        bad = ch.post(self.ARENA + "/pvp/move", json={"code": code, "move": "방비", "csrf": "nope"}, headers=BASE_HEADERS)
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.get_json()["error"], "csrf_failed")
+        # 제3자(참가자 아님)는 상태 조회 403 · 무공 제출 거부
+        self.post("내정보", "u3")
+        self.post("군령 pw-3840", "u3")
+        c3, csrf3, _ = self._arena_client(self.get_player("u3")["name"], "pw-3840")
+        g = c3.get(self.ARENA + "/pvp/state?code=" + code, headers=BASE_HEADERS)
+        self.assertEqual(g.status_code, 403)
+        self.assertEqual(g.get_json()["error"], "not_participant")
+        mv3 = self._move(c3, csrf3, code, "방비")
+        self.assertFalse(mv3["ok"])
+        self.assertEqual(mv3["reason"], "not_participant")
+        # 비밀 누설 0 — 해시·옥새·거래 비밀·상대 수
+        real_hash = self.get_player("u1")["gunryeong_hash"]
+        real_hash2 = self.get_player("u2")["gunryeong_hash"]
+        blobs = [
+            json.dumps(self._state(ch, code), ensure_ascii=False),
+            json.dumps(self._state(cg, code), ensure_ascii=False),
+            json.dumps(cg.get(self.ARENA + "/pvp/rooms", headers=BASE_HEADERS).get_json(), ensure_ascii=False),
+            json.dumps(ch.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json(), ensure_ascii=False),
+            ch.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True),
+        ]
+        for blob in blobs:
+            for bad_word in ("옥새", "전국", "인장", "imperial", "gunryeong_hash", "gunryeong_salt",
+                             "trade_secret", "first_destroy_shield", "mystery_maps", "discoveries",
+                             "fatigue", "holder", real_hash, real_hash2):
+                self.assertNotIn(bad_word, blob, f"누설: {bad_word}")
+        # 게스트 응답에는 호스트의 비밀 수(강격)가 없다
+        sg = json.dumps(self._state(cg, code), ensure_ascii=False)
+        self.assertNotIn("강격", sg)
+
+    # ── 14: 카카오 '비무방' · '천하비무 방' + 기존 라우팅 보존 ────────────────
+    def test_v184_14_kakao_pvp_room_command_and_existing_routes(self):
+        (ch, csrf_h, _), (cg, csrf_g, _) = self._two()
+        code = self._create(ch, csrf_h)["room"]["code"]
+        d = self.post("비무방", "u1")
+        txt = self.all_text(d)
+        self.assertIn(code, txt)
+        self.assertIn("관운장", txt)
+        self.assertIn("/전장", txt)
+        self.assertIn("천하비무", txt)
+        self.assertIn("비동기", txt)
+        # 게스트도 '천하비무 방' 으로 같은 목록 확인
+        d2 = self.post("천하비무 방", "u2")
+        self.assertIn(code, self.all_text(d2))
+        # 열린 방 없을 때
+        self.assertTrue(ch.post(self.ARENA + "/pvp/cancel", json={"csrf": csrf_h, "code": code}, headers=BASE_HEADERS).get_json()["ok"])
+        d3 = self.post("비무방", "u1")
+        self.assertIn("열린 대기방이 없습니다", self.all_text(d3))
+        # 기존 라우팅 보존 — 천하비무 허브 · 스냅샷 도전 · 랭킹
+        hub = self.all_text(self.post("천하비무", "u1"))
+        self.assertIn("천하비무", hub)
+        self.assertIn("유저 대결", hub)
+        self.rng(0.5)
+        challenge = self.all_text(self.post("천하비무 여포왕", "u1"))
+        self.assertIn("여포왕", challenge)
+        rank = self.all_text(self.post("천하비무 랭킹", "u1"))
+        self.assertIn("랭킹", rank)
+
+    # ── 15: /전장 HTML — 실시간 대결 패널 · 30초 타이머 · 미러 연출 · 휘두르기 확대 ──
+    def test_v184_15_arena_html_live_pvp_panel_and_big_swing_assets(self):
+        n1, pw1 = self._seed("u1", "관운장", "pw-1840")
+        c, _csrf, _st = self._arena_client(n1, pw1)
+        page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
+        self.assertIn("duelCanvas", page)
+        self.assertIn("v1.8.4", page)
+        for must in ("pvpPanel", "bPvpCreate", "pvpCodeInput", "bPvpJoin", "pvpRoomList", "pvpWaiting",
+                     "pvpWaitCodeVal", "pvpLiveInfo", "pvpTimerBar", "pvpOppBadge", "pvpEndBox",
+                     "실시간 유저 대결", "방 만들기", "초대 링크", "상대가 수를 고르는 중", "상대 선택 완료!",
+                     "playDuelEvent", "pvpApply", "pvpMove", "pvpJoin", "pvpCreate", "pvpForfeit",
+                     "pvpLeaveRoom", "pvpPollTick", "pvpBootRestore", "document.hidden",
+                     "data-pvpjoin", "data-pvpback", "data-pvprematch",
+                     # v1.8.3 연출 유지 + v1.8.4 큰 휘두르기/줌/거대 검기
+                     "SPRITE_ATK_KEYS", "_atk.webp", "drawCrescent", "crescentPath", "addSlash",
+                     "addZoom", "VFX.zoom", "addGlint", "addStreaks", "addCracks", "windupFx", "dashFx",
+                     "rot: -0.58", "rot: 0.58", "scale: 1.18", "addZoom(0.088", "addZoom(0.092"):
+            self.assertIn(must, page, must)
+        # 기존 유지 (AI 수련 · 스냅샷 유저 대결 · 랭킹 탭 · 스프라이트)
+        for keep in ("AI 수련 상대", "유저 대결 — 이름을 누르면 도전", "secFire", "secRank", "tierList",
+                     "pList", "/img/sprite/", "cutinHero", "SPRITE_KEYS", "drawFighterSprite", "duelStage"):
+            self.assertIn(keep, page, keep)
+        for banned_cdn in ("cdn.", "unpkg", "jsdelivr", "googleapis", "cdnjs", "<script src"):
+            self.assertNotIn(banned_cdn, page, banned_cdn)
+        # 예전 직선 슬래시 제거 유지
+        self.assertNotIn("function drawSlash(", page)
+        # 상대 수를 미리 그리는 클라이언트 코드가 없다 (opp_move 라는 필드를 쓰지 않는다)
+        self.assertNotIn("opp_move", page)
+
+    # ── 16: 로그인 화면 ?room=ABCD 전달 (초대 링크 → 로그인 후 자동 입장) ──────
+    def test_v184_16_login_preserves_room_query(self):
+        n1, pw1 = self._seed("u1", "관운장", "pw-1840")
+        anon = samguk.app.test_client()
+        r = anon.get(self.ARENA + "?room=ABCD", headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 200)
+        html_txt = r.get_data(as_text=True)
+        self.assertIn('name="room" type="hidden" value="ABCD"', html_txt)
+        r2 = anon.post(self.ARENA + "/login", data={"name": n1, "password": pw1, "room": "ABCD"}, headers=BASE_HEADERS)
+        self.assertEqual(r2.status_code, 302)
+        self.assertTrue(r2.headers["Location"].endswith("%3Froom%3DABCD") or r2.headers["Location"].endswith("?room=ABCD"),
+                        r2.headers["Location"])
+        # 잘못된 room 파라미터는 무시 (XSS/이상 값 차단)
+        r3 = anon.get(self.ARENA + '?room="><script>', headers=BASE_HEADERS)
+        self.assertNotIn('<script>alert', r3.get_data(as_text=True))
+        self.assertNotIn('value=""><', r3.get_data(as_text=True))
