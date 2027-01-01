@@ -136,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -161,6 +161,13 @@ SCENE_ASSETS = {
     "fire_attack": "fire_attack.jpg",
     "general_summon": "general_summon.jpg",
     "duel": "duel.jpg",
+}
+# [v2.2.0] 천하비무 무대 배경 4종 — static/scenes/duel_*.jpg (800×400 JPEG) · SCENE_ASSETS 와 별도 화이트리스트(/img/scene)
+DUEL_STAGE_ASSETS = {
+    "duel_yellow": "duel_yellow.jpg",
+    "duel_hulao": "duel_hulao.jpg",
+    "duel_redcliff": "duel_redcliff.jpg",
+    "duel_imperial": "duel_imperial.jpg",
 }
 SCENE_CARDS = {
     "attendance": {
@@ -2917,26 +2924,54 @@ TRADE_ICON_DIR = os.path.join(STATIC_DIR, "trade")  # [v1.5.1] 거래소 자산 
 # [v1.8.3] 공격 포즈 <key>_atk.webp 11종 추가 — 원화 그대로 돌진·휘두르기 자세(동일 화풍) · /img/sprite 화이트리스트
 SPRITE_IMG_DIR = os.path.join(STATIC_DIR, "sprites")
 SPRITE_IDLE_KEYS = ("lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan", "zhouyu",
-                    "wei_elite", "shu_elite", "wu_elite", "wanderer")
+                    "wei_elite", "shu_elite", "wu_elite", "wanderer",
+                    # [v2.2.0] 명장 22인 전원 고유 원화(15인) + 연습 보스 3인 — 29 idle × 2(idle/atk) = 58 WebP
+                    "machao", "huangzhong", "weiyan", "zhangliao", "xiahoudun", "xuchu", "dianwei", "xunyu",
+                    "caoren", "xuhuang", "zhanghe", "ganning", "taishi", "huanggai", "zhoutai",
+                    "zhangbao", "huaxiong", "sunce")
 SPRITE_ATK_KEYS = tuple(k + "_atk" for k in SPRITE_IDLE_KEYS)
 SPRITE_KEYS = SPRITE_IDLE_KEYS + SPRITE_ATK_KEYS
 SPRITE_FOOT_AX = {"lubu": 0.4376, "guanyu": 0.4746, "zhangfei": 0.3913, "zhaoyun": 0.4082, "caocao": 0.5328,
                   "sunquan": 0.4659, "zhouyu": 0.4867, "wei_elite": 0.4764, "shu_elite": 0.4176,
-                  "wu_elite": 0.4068, "wanderer": 0.4628}
+                  "wu_elite": 0.4068, "wanderer": 0.4628,
+                  "machao": 0.5252, "huangzhong": 0.5295, "weiyan": 0.4916, "zhangliao": 0.4882,
+                  "xiahoudun": 0.5, "xuchu": 0.4628, "dianwei": 0.4295, "xunyu": 0.5565, "caoren": 0.4809,
+                  "xuhuang": 0.5604, "zhanghe": 0.4635, "ganning": 0.5213, "taishi": 0.4851,
+                  "huanggai": 0.4668, "zhoutai": 0.4586, "zhangbao": 0.498, "huaxiong": 0.4572,
+                  "sunce": 0.4622}
 # [v1.8.3] 공격 포즈 발 기준점(하단 12% 무게중심) · idle 대비 체구 보정 배율(포즈 스왑 시 머리·몸 크기 유지)
 SPRITE_ATK_FOOT_AX = {"lubu": 0.4169, "guanyu": 0.3763, "zhangfei": 0.3861, "zhaoyun": 0.4533, "caocao": 0.4714,
                       "sunquan": 0.4241, "zhouyu": 0.4354, "wei_elite": 0.4244, "shu_elite": 0.4111,
-                      "wu_elite": 0.4154, "wanderer": 0.5002}
+                      "wu_elite": 0.4154, "wanderer": 0.5002,
+                      "machao": 0.5271, "huangzhong": 0.4813, "weiyan": 0.3871, "zhangliao": 0.4119,
+                      "xiahoudun": 0.4112, "xuchu": 0.4125, "dianwei": 0.3746, "xunyu": 0.3993,
+                      "caoren": 0.4558, "xuhuang": 0.4715, "zhanghe": 0.4389, "ganning": 0.4153,
+                      "taishi": 0.4483, "huanggai": 0.4394, "zhoutai": 0.4067, "zhangbao": 0.4334,
+                      "huaxiong": 0.5133, "sunce": 0.4727}
 SPRITE_ATK_SCALE = {"lubu": 0.92, "guanyu": 0.84, "zhangfei": 0.89, "zhaoyun": 0.92, "caocao": 0.85,
                     "sunquan": 0.89, "zhouyu": 0.87, "wei_elite": 0.90, "shu_elite": 0.90,
-                    "wu_elite": 0.94, "wanderer": 0.89}
+                    "wu_elite": 0.94, "wanderer": 0.89,
+                    "machao": 0.90, "huangzhong": 0.99, "weiyan": 0.92, "zhangliao": 0.90, "xiahoudun": 0.91,
+                    "xuchu": 0.90, "dianwei": 0.85, "xunyu": 0.85, "caoren": 0.90, "xuhuang": 0.87,
+                    "zhanghe": 0.90, "ganning": 0.88, "taishi": 0.94, "huanggai": 0.90, "zhoutai": 0.88,
+                    "zhangbao": 0.93, "huaxiong": 0.92, "sunce": 0.88}
+# [v2.2.0] 명장 22인 전원 고유 스프라이트 매핑 (중복 0)
 SPRITE_GENERAL_KEYS = {"여포": "lubu", "관우": "guanyu", "장비": "zhangfei", "조운": "zhaoyun",
-                       "조조": "caocao", "손권": "sunquan", "주유": "zhouyu"}
+                       "마초": "machao", "조조": "caocao", "장료": "zhangliao", "주유": "zhouyu",
+                       "황충": "huangzhong", "손권": "sunquan", "하후돈": "xiahoudun", "허저": "xuchu",
+                       "전위": "dianwei", "순욱": "xunyu", "감녕": "ganning", "태사자": "taishi",
+                       "조인": "caoren", "서황": "xuhuang", "장합": "zhanghe", "위연": "weiyan",
+                       "황개": "huanggai", "주태": "zhoutai"}
+# [v2.2.0] 연습 수련 보스 3인 전용 원화 — 무명 도객(general "")로 표기되는 보스 이름 → 스프라이트 키
+SPRITE_BOSS_KEYS = {"황건 장보": "zhangbao", "서량 화웅": "huaxiong", "동패왕 손책": "sunce"}
 
 # [v2.1.0] /전장 유화풍 VFX 오버레이 스프라이트 — static/vfx/<key>.webp (순수 검정 배경 → screen 합성)
+# [v2.2.0] 기본 무공 5종(강격·속격·방비·격돌·치명타) + 관우/장비/조조 필살기 3종 추가 = 16종
 VFX_IMG_DIR = os.path.join(STATIC_DIR, "vfx")
 VFX_SPRITE_KEYS = ("dragon_wave", "serpent_thrust", "meteor_impact", "thunder_bolt",
-                   "solar_rays", "lubu_moon_slash", "fire_wall", "silver_whirlwind")
+                   "solar_rays", "lubu_moon_slash", "fire_wall", "silver_whirlwind",
+                   "heavy_cleave", "quick_flurry", "guard_parry", "clash_burst", "crit_flash",
+                   "guanyu_crescent", "zhangfei_roar", "caocao_dominion")
 
 WEAPON_IMAGE_KEYS = {
     "청룡언월도": "cheongryong", "장팔사모": "jangpal", "방천화극": "bangcheon",
@@ -3533,8 +3568,9 @@ def img_territory(ter_name):
 
 @app.route("/img/scene/<name>.jpg", methods=["GET"])
 def img_scene(name):
-    """[v1.3.0] 씬 아트워크 800×400 JPEG — SCENE_ASSETS 화이트리스트만 허용(경로 이탈 불가), 하루 캐시."""
-    filename = SCENE_ASSETS.get(name)
+    """[v1.3.0] 씬 아트워크 800×400 JPEG — SCENE_ASSETS 화이트리스트만 허용(경로 이탈 불가), 하루 캐시.
+    [v2.2.0] 천하비무 무대 배경 DUEL_STAGE_ASSETS 4종도 함께 허용."""
+    filename = SCENE_ASSETS.get(name) or DUEL_STAGE_ASSETS.get(name)
     if not filename:
         return Response("존재하지 않는 씬 이미지입니다.", status=404, mimetype="text/plain; charset=utf-8")
     path = os.path.join(SCENE_IMG_DIR, filename)
@@ -9579,6 +9615,28 @@ def _duel_active(session) -> bool:
     return isinstance(session, dict) and bool(session.get("opp_name")) and not session.get("finished")
 
 
+# [v2.2.0] 천하비무 무대 배경 — 연습 티어·유저 대결·실시간 방별로 어울리는 유화 무대를 자동 선택
+DUEL_STAGE_INFO = {
+    "duel": {"bg": "duel", "label": "달빛 검무장"},
+    "duel_yellow": {"bg": "duel_yellow", "label": "황건 토벌전"},
+    "duel_hulao": {"bg": "duel_hulao", "label": "호로관 화염 성문"},
+    "duel_redcliff": {"bg": "duel_redcliff", "label": "적벽 수군 전선"},
+    "duel_imperial": {"bg": "duel_imperial", "label": "낙양 황궁 연무장"},
+}
+DUEL_STAGE_BY_TIER = {"초급": "duel_yellow", "중급": "duel_hulao", "상급": "duel_redcliff", "여포": "duel_hulao"}
+
+
+def _duel_stage_info(tier_key: str = "", mode: str = "ai") -> dict:
+    """[v2.2.0] 대결 종류 → {duel_bg_key, duel_bg_label}. 유저 대결·실시간 방은 낙양 황궁 연무장."""
+    key = "duel"
+    if str(mode or "") in ("pvp", "pvp_live") or str(tier_key or "") == "pvp":
+        key = "duel_imperial"
+    elif str(tier_key or "") in DUEL_STAGE_BY_TIER:
+        key = DUEL_STAGE_BY_TIER[str(tier_key)]
+    info = DUEL_STAGE_INFO.get(key, DUEL_STAGE_INFO["duel"])
+    return {"duel_bg_key": info["bg"], "duel_bg_label": info["label"]}
+
+
 def _duel_public_session(player: dict) -> dict:
     s = player.get("duel_session")
     if not isinstance(s, dict) or not s.get("opp_name"):
@@ -9632,19 +9690,22 @@ def _duel_public_session(player: dict) -> dict:
         s.get("my_weapon", ""), my_st.get("tier", 1), s.get("my_enhance", 0),
         name=s.get("my_name", ""), label=s.get("my_label", ""),
         level=my_st.get("level", 0), stars=my_st.get("stars", 0),
-        resonance=bool(s.get("my_resonance")),
+        resonance=bool(s.get("my_resonance")), actor_name=s.get("my_name", ""),
     )
     en_rig = _arena_fighter_rig(
         s.get("enemy_faction", ""), s.get("enemy_general", ""), en_st.get("grade", ""),
         s.get("enemy_weapon", ""), en_st.get("tier", 1), s.get("enemy_enhance", 0),
         name=s.get("opp_name", ""), label=s.get("enemy_label", ""),
         level=en_st.get("level", 0), stars=en_st.get("stars", 0),
-        resonance=bool(en_st.get("resonance")),
+        resonance=bool(en_st.get("resonance")), actor_name=s.get("opp_name", ""),
     )
     if not s.get("finished"):
         en_rig["cue_kind"] = s.get("enemy_intent", "") or ""
         my_rig["cue_kind"] = "필살기" if int(s.get("my_qi", 0)) >= DUEL_QI_MAX else ""
     out["fighters"] = {"left": my_rig, "right": en_rig}
+    stage = _duel_stage_info(s.get("tier_key", ""), s.get("mode", "ai"))
+    out["duel_bg_key"] = stage["duel_bg_key"]
+    out["duel_bg_label"] = stage["duel_bg_label"]
     return out
 
 
@@ -10828,13 +10889,16 @@ def _arena_weapon_public(player: dict) -> dict:
     }
 
 
-def _general_sprite_key(general_name: str, faction: str = "") -> str:
-    """[v1.8.2] 장군명·세력 → 원화 스프라이트 키. 명장 22인 전원 + 무명 도객(wanderer) 매핑."""
+def _general_sprite_key(general_name: str, faction: str = "", actor_name: str = "") -> str:
+    """[v1.8.2] 장군명·세력 → 원화 스프라이트 키. [v2.2.0] 명장 22인 전원 고유 + 연습 보스 3인 + 무명 도객(wanderer) 매핑."""
     name = str(general_name or "").strip()
-    if not name:
-        return "wanderer"
     if name in SPRITE_GENERAL_KEYS:
         return SPRITE_GENERAL_KEYS[name]
+    act = str(actor_name or "").strip()
+    if act in SPRITE_BOSS_KEYS:
+        return SPRITE_BOSS_KEYS[act]
+    if not name:
+        return "wanderer"
     f = _arena_fighter_faction(faction, name)
     if f == "위":
         return "wei_elite"
@@ -10857,7 +10921,7 @@ def _arena_fighter_faction(faction: str, general_name: str) -> str:
 
 
 def _arena_fighter_rig(faction, general_name, general_grade, weapon_name, tier, enhance,
-                       name="", label="", level=0, stars=0, resonance=False) -> dict:
+                       name="", label="", level=0, stars=0, resonance=False, actor_name="") -> dict:
     """[v1.8.1] /전장 캔버스 무장 캐릭터(관절 리그)용 공개 메타.
     무기 계열(5종)·2티어·강화 단계·장군/등급·세력만 담는다 — 비밀 정보 없음."""
     info = weapon_skill_info(weapon_name, tier)
@@ -10869,7 +10933,7 @@ def _arena_fighter_rig(faction, general_name, general_grade, weapon_name, tier, 
     grade = str(general_grade or "") or str(g.get("grade", "") or "")
     if grade and grade not in GENERAL_GRADE_INFO:
         grade = ""
-    sprite_key = _general_sprite_key(general_name or "", faction)
+    sprite_key = _general_sprite_key(general_name or "", faction, actor_name)
     return {
         "name": str(name or ""),
         "label": str(label or ""),
@@ -11024,6 +11088,7 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
                 level=int((gen_pub or {}).get("level", 0) or 0),
                 stars=int((gen_pub or {}).get("stars", 0) or 0),
                 resonance=bool((gen_pub or {}).get("resonance")),
+                actor_name=str(player.get("name", "")),
             ),
         },
         "duel": _duel_public_session(player),
@@ -11114,7 +11179,7 @@ def _pvp_rig(room: dict, side: str) -> dict:
         st.get("weapon", ""), st.get("tier", 1), st.get("enhance", 0),
         name=st.get("name", ""), label=st.get("label", ""),
         level=st.get("level", 0), stars=st.get("stars", 0),
-        resonance=bool(st.get("resonance")),
+        resonance=bool(st.get("resonance")), actor_name=st.get("name", ""),
     )
 
 
@@ -11273,6 +11338,8 @@ def _pvp_duel_view(room: dict, side: str):
         "reward": (room.get(f"reward_{me}") if finished else None),
         "last_event": None,
         "frame_url": "",
+        "duel_bg_key": "duel_imperial",
+        "duel_bg_label": DUEL_STAGE_INFO["duel_imperial"]["label"],
         "fighters": {"left": _pvp_rig(room, me), "right": _pvp_rig(room, op)},
     }
 
@@ -12298,7 +12365,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   #duelStage .cueBox.cue-guard { border-color:rgba(96,165,250,.65); color:#bfdbfe; }
   #duelStage .cueBox.cue-quick { border-color:rgba(34,211,238,.65); color:#a5f3fc; }
   #duelStage .cueBox.cue-ult { border-color:rgba(251,191,36,.75); color:#fde68a; }
-  #duelStage .wsBanner { top:30px; font-size:12px; padding:3px 10px; z-index:5; }
+  #duelStage .wsBanner { top:46px; font-size:12px; padding:3px 10px; z-index:5; }
   /* 필살기 일러스트 컷인 — 대각선 스피드라인 + 줌인 원화 스프라이트 + 황금 타이포 */
   #duelStage .cutin { position:absolute; inset:0; display:none; overflow:hidden; z-index:6; pointer-events:none; background:radial-gradient(120% 130% at 30% 50%, rgba(54,10,14,.975) 0%, rgba(10,10,24,.985) 55%, rgba(3,5,12,.995) 100%); }
   #duelStage .cutin.show { display:block; animation:cutinIn2 .66s ease-out forwards; }
@@ -12325,7 +12392,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     #duelStage .fighter .fskill { font-size:10.5px; }
     #duelStage .cueBox { font-size:12px; bottom:8px; width:72%; }
     #duelStage .roundBadge { font-size:12.5px; top:8px; }
-    #duelStage .wsBanner { top:40px; font-size:14px; }
+    #duelStage .wsBanner { top:62px; font-size:14px; }
     #duelStage .cutin-txt { left:34px; top:20%; width:48%; }
     #duelStage .cutin[data-side="R"] .cutin-txt { left:auto; right:34px; }
     #duelStage .cutin .k { font-size:12.5px; }
@@ -12333,6 +12400,20 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     #duelStage .cutin .sub { font-size:13px; }
     #duelStage .cutin-hero { right:3%; }
     #duelStage .cutin[data-side="R"] .cutin-hero { left:3%; }
+  }
+
+  /* ══ [v2.2.0] 천하비무 무대 배지 · 전투원 초상화 썸네일 · HUD 카드 재배치 ══ */
+  #duelStage .stageLabel { position:absolute; top:27px; left:50%; transform:translateX(-50%); font-size:9.5px; font-weight:800; letter-spacing:.12em; color:#fde7c0; background:rgba(6,10,22,.46); border:1px solid rgba(251,191,36,.24); padding:1.5px 10px; border-radius:99px; z-index:4; pointer-events:none; white-space:nowrap; text-shadow:0 1px 4px rgba(0,0,0,.95); opacity:.92; }
+  #duelStage .fighter .fhead { display:flex; align-items:center; gap:5px; margin-bottom:1px; }
+  #duelStage #fRight .fhead { flex-direction:row-reverse; }
+  #duelStage .fighter .fcol { flex:1 1 auto; min-width:0; }
+  #duelStage #fRight .fhead .fcol { text-align:right; }
+  #duelStage .fighter .fport { flex:0 0 auto; position:relative; width:30px; height:30px; border-radius:9px; overflow:hidden; border:1.5px solid rgba(244,178,66,.72); background:radial-gradient(circle at 50% 35%, #22304f, #0a1020); box-shadow:0 2px 8px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.14); }
+  #duelStage #fRight .fport { border-color:rgba(224,65,45,.82); }
+  #duelStage .fighter .fport canvas { position:static; inset:auto; display:block; width:100%; height:100%; }
+  @media (min-width: 700px) {
+    #duelStage .fighter .fport { width:38px; height:38px; border-radius:11px; }
+    #duelStage .stageLabel { font-size:11px; top:34px; }
   }
 
   /* ══ [v1.8.4] ⚡ 실시간 유저 대결 방 ══ */
@@ -12466,11 +12547,17 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     <div class="stage" id="duelStage">
       <canvas id="duelCanvas"></canvas>
       <div class="roundBadge" id="roundBadge">천하비무</div>
+      <div class="stageLabel" id="stageLabel">⚔ 달빛 검무장</div>
       <div class="cueBox" id="cueBox"></div>
       <div class="fighter" id="fLeft">
         <div class="fcard">
-          <div class="fname" id="lName">주군</div>
-          <div class="fgen" id="lGen">무명 도객</div>
+          <div class="fhead">
+            <div class="fport"><canvas id="lPortrait" width="96" height="96"></canvas></div>
+            <div class="fcol">
+              <div class="fname" id="lName">주군</div>
+              <div class="fgen" id="lGen">무명 도객</div>
+            </div>
+          </div>
           <div class="fweapon" id="lWeapon">—</div>
           <div class="fskill" id="lSkill">—</div>
           <div class="hpbar"><div class="hp-trail" id="lTrail"></div><div class="hp-fill" id="lFill"></div></div>
@@ -12480,8 +12567,13 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       </div>
       <div class="fighter" id="fRight">
         <div class="fcard">
-          <div class="fname" id="rName">적장</div>
-          <div class="fgen" id="rGen">—</div>
+          <div class="fhead">
+            <div class="fport"><canvas id="rPortrait" width="96" height="96"></canvas></div>
+            <div class="fcol">
+              <div class="fname" id="rName">적장</div>
+              <div class="fgen" id="rGen">—</div>
+            </div>
+          </div>
           <div class="fweapon" id="rWeapon">—</div>
           <div class="fskill" id="rSkill">—</div>
           <div class="hpbar"><div class="hp-trail" id="rTrail"></div><div class="hp-fill" id="rFill"></div></div>
@@ -12606,7 +12698,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.1.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.2.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -13073,10 +13165,12 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     '천하무쌍격': { main: '#b45309', hi: '#fbbf24', lite: '#fef3c7', glow: '#dc2626', acc: '#fde047' },
     '단기구주': { main: '#93c5fd', hi: '#e2e8f0', lite: '#ffffff', glow: '#60a5fa', acc: '#bae6fd' },
     '적벽화검': { main: '#ef4444', hi: '#fb923c', lite: '#fff1d0', glow: '#f97316', acc: '#fde047' },
-    '청룡언월참': { main: '#10b981', hi: '#6ee7b7', lite: '#ecfdf5', glow: '#34d399', acc: '#a7f3d0' }
+    '청룡언월참': { main: '#10b981', hi: '#6ee7b7', lite: '#ecfdf5', glow: '#34d399', acc: '#a7f3d0' },
+    '장팔의 포효': { main: '#b91c1c', hi: '#fb923c', lite: '#fff7ed', glow: '#7f1d1d', acc: '#fde047' },
+    '난세의 간웅': { main: '#7c3aed', hi: '#fbbf24', lite: '#fef3c7', glow: '#4c1d95', acc: '#fde047' }
   };
-  var ULT_SKILL_BY_GEN = { '여포': '천하무쌍격', '조운': '단기구주', '주유': '적벽화검', '관우': '청룡언월참' };
-  var ULT_KIND_BY_SKILL = { '천하무쌍격': 'ult_lubu', '단기구주': 'ult_zhaoyun', '적벽화검': 'ult_zhouyu', '청룡언월참': 'ult_guanyu' };
+  var ULT_SKILL_BY_GEN = { '여포': '천하무쌍격', '조운': '단기구주', '주유': '적벽화검', '관우': '청룡언월참', '장비': '장팔의 포효', '조조': '난세의 간웅' };
+  var ULT_KIND_BY_SKILL = { '천하무쌍격': 'ult_lubu', '단기구주': 'ult_zhaoyun', '적벽화검': 'ult_zhouyu', '청룡언월참': 'ult_guanyu', '장팔의 포효': 'ult_zhangfei', '난세의 간웅': 'ult_caocao' };
   var SWEEP_KIND = {
     heavy: { a0: -2.18, a1: 0.72, thick: 0.21, dur: 340, R: 0.52, hitY: 0.58 },
     quick: { a0: -1.28, a1: 0.86, thick: 0.14, dur: 250, R: 0.54, hitY: 0.6 },
@@ -13540,7 +13634,32 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       aSide: att, dSide: def, ax: aPx, dx: dPx, ay: gy - sH * 0.52, dy: gy - sH * 0.5,
       gy: gy, sH: sH, W: W, H: H, k: k, dir: aPx <= dPx ? 1 : -1, seed: Math.floor(Math.random() * 999) + 1 };
     VFX.sig.push(rec);
+    if (SIG_SPRITE[kind] && SIG_SPRITE[kind].key) { ensureVfx(SIG_SPRITE[kind].key); }
     if (!opt.noMove) { choreoUlt(att, kind, opt); }
+    return rec;
+  }
+
+  /* ── [v2.2.0] 기본 무공 유화 VFX 오버레이 — 강격·속격·방비·격돌·치명타 ── */
+  function playBasicVfx(kind, opt) {
+    opt = opt || {};
+    var cfg = SIG_SPRITE[kind];
+    if (!cfg || !cfg.key) { return null; }
+    var W = Wpx(), H = Hpx(), G = geom(W, H), k = G.k;
+    var att = opt.att === 'R' ? 'R' : 'L';
+    var def = (opt.def === 'L' || opt.def === 'R') ? opt.def : other(att);
+    if (def === att) { def = other(att); }
+    var rgA = RIG[att] || {}, rgD = RIG[def] || {};
+    var aPx = rgA.px || ((rgA.home || (att === 'L' ? 0.27 : 0.73)) * W);
+    var dPx = rgD.px || ((rgD.home || (def === 'L' ? 0.27 : 0.73)) * W);
+    var sH = rgD.sH || rgA.sH || H * SPRITE_SCALE;
+    var gy = G.groundY;
+    var dur = opt.dur || 760;
+    var rec = { kind: kind, name: '', basic: true, pal: { main: '#f4b242', hi: '#fde68a', lite: '#fffbe6', glow: '#f59e0b', acc: '#ffffff' },
+      t0: performance.now() + (opt.delayMs || 0), dur: dur, alphaK: opt.alpha || 1,
+      aSide: att, dSide: def, ax: aPx, dx: dPx, ay: gy - sH * 0.52, dy: gy - sH * 0.5,
+      gy: gy, sH: sH, W: W, H: H, k: k, dir: aPx <= dPx ? 1 : -1, seed: Math.floor(Math.random() * 999) + 1 };
+    VFX.sig.push(rec);
+    ensureVfx(cfg.key);
     return rec;
   }
 
@@ -13550,8 +13669,10 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
      · FRONT 레이어: 뇌전·태양 광선·관통 창기류·유성 폭발 (캐릭터 앞, 0.78~0.86 · 명중 지점 쪽)
      · 스프라이트 미로드 시에만 얇고 절제된 Canvas 폴백 + 미세 입자(꽃잎·불티·서리·금가루)
      ══════════════════════════════════════════════════════════════════════════ */
-  var VFX_SPRITE_LIST = ['dragon_wave', 'serpent_thrust', 'meteor_impact', 'thunder_bolt', 'solar_rays', 'lubu_moon_slash', 'fire_wall', 'silver_whirlwind'];
+  var VFX_SPRITE_LIST = ['dragon_wave', 'serpent_thrust', 'meteor_impact', 'thunder_bolt', 'solar_rays', 'lubu_moon_slash', 'fire_wall', 'silver_whirlwind',
+    'heavy_cleave', 'quick_flurry', 'guard_parry', 'clash_burst', 'crit_flash', 'guanyu_crescent', 'zhangfei_roar', 'caocao_dominion'];
   var VFX_IMG = {};
+  var VFX_LOADING = {};
   var SIG_LAYER = 'front';
   var SIG_SPRITE = {
     dragon: { key: 'dragon_wave', layer: 'back', alpha: 0.90, wf: 1.42, cx: 'mid', cy: -0.02, dx: 0.05, flip: 'dir', sc: 1.0 },
@@ -13562,17 +13683,28 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     ult_lubu: { key: 'lubu_moon_slash', layer: 'back', alpha: 0.90, wf: 1.30, cx: 'att', cxb: 0.18, cy: -0.02, sc: 1.0 },
     ult_zhaoyun: { key: 'silver_whirlwind', layer: 'back', alpha: 0.86, hf: 0.94, cx: 'def', anchor: 'ground', gy: 8, sc: 1.0 },
     ult_zhouyu: { key: 'fire_wall', layer: 'back', alpha: 0.90, wf: 1.28, cx: 'def', cxb: 0.06, anchor: 'ground', gy: 8, sc: 1.0 },
-    ult_guanyu: { key: 'dragon_wave', layer: 'back', alpha: 0.88, wf: 1.36, cx: 'mid', cy: -0.02, dx: 0.03, flip: 'dir', sc: 1.0 },
+    ult_guanyu: { key: 'guanyu_crescent', layer: 'back', alpha: 0.88, wf: 1.32, cx: 'mid', cy: -0.02, dx: 0.03, flip: 'dir', sc: 1.0 },
+    ult_zhangfei: { key: 'zhangfei_roar', layer: 'back', alpha: 0.82, wf: 1.40, cx: 'mid', cy: -0.01, dx: 0.02, flip: 'dir', sc: 1.0 },
+    ult_caocao: { key: 'caocao_dominion', layer: 'back', alpha: 0.86, hf: 1.30, cx: 'mid', cy: -0.02, dx: 0.02, sc: 1.0 },
+    heavy_cleave: { key: 'heavy_cleave', layer: 'front', alpha: 0.74, hf: 1.02, cx: 'def', cxb: 0.02, anchor: 'ground', gy: 2, flip: '-dir', sc: 1.0, grow: true },
+    quick_flurry: { key: 'quick_flurry', layer: 'front', alpha: 0.82, wf: 1.12, cx: 'def', cxb: 0.0, cy: -0.02, flip: '-dir', sc: 1.0 },
+    guard_parry: { key: 'guard_parry', layer: 'front', alpha: 0.72, wf: 1.02, cx: 'def', cxb: -0.05, cy: -0.01, flip: 'none', sc: 1.0 },
+    clash_burst: { key: 'clash_burst', layer: 'front', alpha: 0.80, wf: 1.04, cx: 'mid', cy: -0.03, flip: 'none', sc: 1.0 },
+    crit_flash: { key: 'crit_flash', layer: 'front', alpha: 0.78, wf: 0.96, cx: 'att', cxb: 0.0, cy: -0.02, flip: 'none', sc: 1.0 },
     ult_halo: { key: '', layer: 'back' }
   };
+  function ensureVfx(k) {
+    if (!k || VFX_IMG[k] || VFX_LOADING[k] || VFX_SPRITE_LIST.indexOf(k) < 0) { return; }
+    VFX_LOADING[k] = true;
+    var im = new Image();
+    im.onload = function () { VFX_IMG[k] = im; };
+    im.src = '/img/vfx/' + k + '.webp';
+  }
+  function preloadVfxKeys(keys) {
+    for (var i = 0; i < keys.length; i++) { ensureVfx(keys[i]); }
+  }
   function preloadVfxSprites() {
-    for (var i = 0; i < VFX_SPRITE_LIST.length; i++) {
-      (function (k) {
-        var im = new Image();
-        im.onload = function () { VFX_IMG[k] = im; };
-        im.src = '/img/vfx/' + k + '.webp';
-      })(VFX_SPRITE_LIST[i]);
-    }
+    for (var i = 0; i < VFX_SPRITE_LIST.length; i++) { ensureVfx(VFX_SPRITE_LIST[i]); }
   }
   /* screen 합성 — 순수 블랙은 투명처럼 사라지고 빛만 남는다 (사각 테두리 0) */
   function drawVfxSprite(ctx, s, now, cfg, pass) {
@@ -13602,7 +13734,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var flip = (cfg.flip === 'dir') ? (s.dir > 0 ? -1 : 1) : (cfg.flip === '-dir' ? (s.dir > 0 ? 1 : -1) : 1);
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = clamp(cfg.alpha * env, 0, 1);
+    ctx.globalAlpha = clamp(cfg.alpha * env * (s.alphaK || 1), 0, 1);
     ctx.translate(cx, cy);
     ctx.scale(flip * sc, sc);
     try { ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh); } catch (e) {}
@@ -13753,9 +13885,68 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         ctx.fillStyle = i % 3 === 0 ? '#fde68a' : (i % 3 === 1 ? '#fb923c' : '#f87171');
         ctx.beginPath(); ctx.arc(x, y, 0.9 + prand(i + 9) * 1.6, 0, 6.283); ctx.fill();
       }
+    } else if (kd === 'heavy_cleave') {
+      for (i = 0; i < 16; i++) {
+        q = (p * (0.45 + prand(i + 3) * 0.5) + prand(i + s.seed)) % 1;
+        x = s.dx + (prand(i * 3 + 2) - 0.5) * sH * 0.9;
+        y = gy - q * sH * 0.62 - prand(i + 4) * sH * 0.06;
+        ctx.globalAlpha = clamp(Math.sin(q * Math.PI) * fade * (0.4 + 0.45 * prand(i + 6)), 0, 1);
+        ctx.fillStyle = i % 3 === 0 ? '#fff1c2' : (i % 3 === 1 ? '#fb923c' : '#dc2626');
+        ctx.beginPath(); ctx.arc(x, y, 1.0 + prand(i + 9) * 1.7, 0, 6.283); ctx.fill();
+      }
+    } else if (kd === 'quick_flurry') {
+      for (i = 0; i < 12; i++) {
+        q = (p * (0.55 + prand(i + 4) * 0.45) + prand(i + s.seed)) % 1;
+        x = s.dx + (prand(i * 3 + 1) - 0.5) * sH * 0.72 - dir * q * sH * 0.2;
+        y = s.dy + (prand(i * 5 + 7) - 0.5) * sH * 0.6;
+        ctx.globalAlpha = clamp((1 - q) * fade * 0.8, 0, 1);
+        ctx.fillStyle = i % 2 ? '#ecfeff' : '#67e8f9';
+        ctx.save(); ctx.translate(x, y); ctx.rotate(-0.62);
+        ctx.fillRect(-5, -0.7, 10 * (0.5 + prand(i + 2)), 1.4);
+        ctx.restore();
+      }
+    } else if (kd === 'guard_parry' || kd === 'clash_burst') {
+      for (i = 0; i < 14; i++) {
+        q = (p * (0.5 + prand(i + 5) * 0.5) + prand(i + s.seed)) % 1;
+        ang = prand(i * 3 + s.seed) * 6.283;
+        rad = sH * (0.06 + 0.42 * q);
+        x = cx + Math.cos(ang) * rad; y = cy + Math.sin(ang) * rad * 0.8;
+        ctx.globalAlpha = clamp((1 - q) * fade * (0.45 + 0.4 * prand(i + 7)), 0, 1);
+        ctx.fillStyle = i % 3 === 0 ? '#ffffff' : (i % 3 === 1 ? '#fde68a' : '#fbbf24');
+        ctx.beginPath(); ctx.arc(x, y, 1.0 + prand(i + 3) * 1.4, 0, 6.283); ctx.fill();
+      }
+    } else if (kd === 'crit_flash') {
+      for (i = 0; i < 18; i++) {
+        ang = prand(i * 5 + s.seed) * 6.283 + el * 0.0006;
+        rad = sH * (0.08 + 0.5 * q0(p, i, s));
+        x = cx + Math.cos(ang) * rad; y = cy + Math.sin(ang) * rad * 0.85;
+        ctx.globalAlpha = clamp((1 - q0(p, i, s)) * fade * (0.5 + 0.4 * prand(i + 4)), 0, 1);
+        ctx.fillStyle = i % 3 === 0 ? '#fff7ed' : (i % 3 === 1 ? '#fbbf24' : '#ef4444');
+        ctx.beginPath(); ctx.arc(x, y, 1.1 + prand(i + 8) * 1.8, 0, 6.283); ctx.fill();
+      }
+    } else if (kd === 'ult_zhangfei') {
+      for (i = 0; i < 20; i++) {
+        q = (p * (0.4 + prand(i + 4) * 0.5) + prand(i + s.seed)) % 1;
+        ang = (i / 20) * 6.283 + prand(i + s.seed) * 0.4;
+        rad = sH * (0.16 + 0.72 * q) * (0.7 + 0.3 * prand(i + 2));
+        x = cx + Math.cos(ang) * rad; y = cy + Math.sin(ang) * rad * 0.78;
+        ctx.globalAlpha = clamp((1 - q) * fade * (0.45 + 0.4 * prand(i + 7)), 0, 1);
+        ctx.fillStyle = i % 3 === 0 ? '#fca5a5' : (i % 3 === 1 ? '#ef4444' : '#7f1d1d');
+        ctx.beginPath(); ctx.arc(x, y, 1.1 + prand(i + 3) * 1.6, 0, 6.283); ctx.fill();
+      }
+    } else if (kd === 'ult_caocao') {
+      for (i = 0; i < 20; i++) {
+        q = (p * (0.4 + prand(i + 5) * 0.5) + prand(i + s.seed)) % 1;
+        x = cx + (prand(i * 3 + s.seed) - 0.5) * sH * 0.9 + Math.sin(el * 0.004 + i) * 6;
+        y = gy - q * sH * 0.9;
+        ctx.globalAlpha = clamp(Math.sin(q * Math.PI) * fade * (0.4 + 0.4 * prand(i + 6)), 0, 1);
+        ctx.fillStyle = i % 3 === 0 ? '#fde68a' : (i % 3 === 1 ? '#a78bfa' : '#4c1d95');
+        ctx.beginPath(); ctx.arc(x, y, 0.9 + prand(i + 9) * 1.6, 0, 6.283); ctx.fill();
+      }
     }
     ctx.restore();
   }
+  function q0(p, i, s) { return (p * (0.5 + prand(i + 6) * 0.5) + prand(i + s.seed)) % 1; }
 
   /* ── [v2.1.0] BACK 레이어 패스 (캐릭터 뒤): 지면 균열 + 대기형 스킬 스프라이트 ── */
   function drawV200Back(ctx, w, h, now) {
@@ -13796,6 +13987,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       else if (s.kind === 'ult_zhouyu') { drawUltZhouyu(ctx, s, now); }
       else if (s.kind === 'ult_guanyu') { drawUltGuanyu(ctx, s, now); }
       else if (s.kind === 'ult_halo') { drawUltHalo(ctx, s, now); }
+      else if (s.kind === 'ult_zhangfei' || s.kind === 'ult_caocao') { drawUltHalo(ctx, s, now); }
+      else if (s.kind === 'heavy_cleave' || s.kind === 'quick_flurry' || s.kind === 'guard_parry' || s.kind === 'clash_burst' || s.kind === 'crit_flash') { /* 유화 오버레이 전용 — 미로드 시 생략 */ }
       else { drawSigSlash(ctx, s, now); }
     }
     if (SIG_LAYER === 'front') { drawVfxAccents(ctx, s, now); }
@@ -14172,7 +14365,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 
   /* ══════════ [v1.8.2] 원화 스프라이트 전장 엔진 (실사 duel.jpg 배경 + 투명 컷아웃 무장) ══════════ */
   /* [v1.8.3] idle + *_atk 공격 포즈 스프라이트 전부 프리로드 */
-  var SPRITE_KEYS = ['lubu', 'guanyu', 'zhangfei', 'zhaoyun', 'caocao', 'sunquan', 'zhouyu', 'wei_elite', 'shu_elite', 'wu_elite', 'wanderer'];
+  var SPRITE_KEYS = ['lubu', 'guanyu', 'zhangfei', 'zhaoyun', 'caocao', 'sunquan', 'zhouyu', 'wei_elite', 'shu_elite', 'wu_elite', 'wanderer',
+    'machao', 'huangzhong', 'weiyan', 'zhangliao', 'xiahoudun', 'xuchu', 'dianwei', 'xunyu', 'caoren', 'xuhuang', 'zhanghe',
+    'ganning', 'taishi', 'huanggai', 'zhoutai', 'zhangbao', 'huaxiong', 'sunce'];
   var SPRITE_ATK_KEYS = [];
   for (var sk0 = 0; sk0 < SPRITE_KEYS.length; sk0++) { SPRITE_ATK_KEYS.push(SPRITE_KEYS[sk0] + '_atk'); }
   var SPRITE_IMG = {}, SPRITE_SIL = {}, SPRITE_TINT = {}, ARENA_SCENE_IMG = null;
@@ -14207,19 +14402,110 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       return c;
     } catch (e) { return null; }
   }
+  /* ══════════ [v2.2.0] 스마트 지연 프리로드 — 전투 중인 전투원·현재 무대·핵심 VFX 먼저, 나머지는 유휴 시간에 조용히 ══════════ */
+  var SPRITE_LOADING = {}, SCENE_LOADING = {}, ARENA_SCENE_IMGS = {};
+  var STAGE_SCENE_SRC = {
+    duel: '/img/scene/duel.jpg',
+    duel_yellow: '/img/scene/duel_yellow.jpg',
+    duel_hulao: '/img/scene/duel_hulao.jpg',
+    duel_redcliff: '/img/scene/duel_redcliff.jpg',
+    duel_imperial: '/img/scene/duel_imperial.jpg'
+  };
+  var STAGE_DEFAULT_LABEL = '달빛 검무장';
+  var ARENA_STAGE = { key: 'duel', label: STAGE_DEFAULT_LABEL };
+  var BASIC_VFX_KEYS = ['heavy_cleave', 'quick_flurry', 'guard_parry', 'clash_burst', 'crit_flash', 'guanyu_crescent', 'zhangfei_roar', 'caocao_dominion'];
+  var ULT_VFX_BY_GEN = { '여포': 'lubu_moon_slash', '조운': 'silver_whirlwind', '주유': 'fire_wall', '관우': 'guanyu_crescent', '장비': 'zhangfei_roar', '조조': 'caocao_dominion' };
+  var SKILL_VFX_BY_BASE = { '청룡언월도': 'dragon_wave', '장팔사모': 'serpent_thrust', '방천화극': 'meteor_impact', '철척사모': 'thunder_bolt', '삼첨도': 'solar_rays' };
+  var BG_PRELOAD_QUEUE = { items: [], timer: 0 };
+  function onSpriteLoaded(k) {
+    var bk = (k.length > 4 && k.slice(-4) === '_atk') ? k.slice(0, -4) : k;
+    paintPortraitFor(bk);
+  }
   function preloadOneSprite(k) {
+    if (SPRITE_IMG[k] || SPRITE_LOADING[k]) { return; }
+    SPRITE_LOADING[k] = true;
     var im = new Image();
-    im.onload = function () { SPRITE_IMG[k] = im; buildSpriteSil(k, im); };
+    im.onload = function () { SPRITE_IMG[k] = im; buildSpriteSil(k, im); onSpriteLoaded(k); };
     im.src = '/img/sprite/' + k + '.webp';
   }
+  function ensureFighterSprites(key) {
+    if (!key) { return; }
+    preloadOneSprite(key);
+    preloadOneSprite(key + '_atk');
+  }
+  function ensureStageBg(key) {
+    var k = STAGE_SCENE_SRC[key] ? key : 'duel';
+    if (ARENA_SCENE_IMGS[k] || SCENE_LOADING[k]) { return; }
+    SCENE_LOADING[k] = true;
+    var im = new Image();
+    im.onload = function () {
+      ARENA_SCENE_IMGS[k] = im;
+      if (k === 'duel') { ARENA_SCENE_IMG = im; }
+      if (ARENA_STAGE.key === k) { ARENA_BG.cv = null; }
+    };
+    im.src = STAGE_SCENE_SRC[k];
+  }
+  function stageKeyOfState(st) {
+    var d = (st && st.duel) || {};
+    var k = d.duel_bg_key || '';
+    return STAGE_SCENE_SRC[k] ? k : 'duel';
+  }
+  function stageLabelOfState(st) {
+    var d = (st && st.duel) || {};
+    return d.duel_bg_label || STAGE_DEFAULT_LABEL;
+  }
+  function applyStageFromState(st) {
+    var k = stageKeyOfState(st), lbl = stageLabelOfState(st);
+    ARENA_STAGE.key = k; ARENA_STAGE.label = lbl;
+    var el = $('stageLabel'); if (el) { el.textContent = '⚔ ' + lbl; }
+    if (ARENA_BG.stage !== k) { ARENA_BG.stage = k; ARENA_BG.cv = null; }
+    ensureStageBg(k);
+  }
+  function queueBackgroundPreload(items) {
+    for (var i = 0; i < items.length; i++) { if (BG_PRELOAD_QUEUE.items.indexOf(items[i]) < 0) { BG_PRELOAD_QUEUE.items.push(items[i]); } }
+    if (!BG_PRELOAD_QUEUE.timer) { stepBackgroundPreload(); }
+  }
+  function stepBackgroundPreload() {
+    BG_PRELOAD_QUEUE.timer = 0;
+    if (document.hidden) { BG_PRELOAD_QUEUE.timer = setTimeout(stepBackgroundPreload, 1500); return; }
+    var item = BG_PRELOAD_QUEUE.items.shift();
+    if (!item) { return; }
+    if (item.indexOf('vfx:') === 0) { ensureVfx(item.slice(4)); }
+    else if (item.indexOf('bg:') === 0) { ensureStageBg(item.slice(3)); }
+    else if (item.indexOf('s_') === 0) { preloadOneSprite(item.slice(2)); }
+    else { preloadOneSprite(item); }
+    BG_PRELOAD_QUEUE.timer = setTimeout(stepBackgroundPreload, 110);
+  }
   function preloadSprites() {
-    // [v1.8.3] 대기(idle) + 공격(*_atk) 포즈 스프라이트 전부 프리로드 — atk 미로드 시 자동으로 idle 폴백
-    for (var i = 0; i < SPRITE_KEYS.length; i++) { preloadOneSprite(SPRITE_KEYS[i]); }
-    for (var j = 0; j < SPRITE_ATK_KEYS.length; j++) { preloadOneSprite(SPRITE_ATK_KEYS[j]); }
-    preloadVfxSprites();
-    ARENA_SCENE_IMG = new Image();
-    ARENA_SCENE_IMG.onload = function () { ARENA_BG.cv = null; };
-    ARENA_SCENE_IMG.src = '/img/scene/duel.jpg';
+    // [v2.2.0] 지금 싸우는 전투원 idle+atk · 현재 무대 배경 · 핵심 VFX만 먼저 (대결 시작을 막지 않음)
+    var first = [];
+    try {
+      var st = S.state || {}, d = st.duel || {}, f = d.fighters || {};
+      if (f.left && f.left.sprite_key) { first.push(f.left.sprite_key); }
+      if (f.right && f.right.sprite_key) { first.push(f.right.sprite_key); }
+      if (st.me && st.me.rig && st.me.rig.sprite_key) { first.push(st.me.rig.sprite_key); }
+      var gl = (f.left && f.left.general_name) || (st.me && st.me.general && st.me.general.name) || '';
+      var gr = (f.right && f.right.general_name) || '';
+      var wb = (f.left && f.left.weapon_base) || (st.me && st.me.weapon && st.me.weapon.weapon_base) || '';
+      if (ULT_VFX_BY_GEN[gl]) { ensureVfx(ULT_VFX_BY_GEN[gl]); }
+      if (ULT_VFX_BY_GEN[gr]) { ensureVfx(ULT_VFX_BY_GEN[gr]); }
+      if (SKILL_VFX_BY_BASE[wb]) { ensureVfx(SKILL_VFX_BY_BASE[wb]); }
+    } catch (e) {}
+    for (var i = 0; i < first.length; i++) { ensureFighterSprites(first[i]); }
+    applyStageFromState(S.state);
+    for (var v = 0; v < BASIC_VFX_KEYS.length; v++) { ensureVfx(BASIC_VFX_KEYS[v]); }
+    // 나머지 스프라이트(idle+atk) · VFX · 다른 무대 배경은 백그라운드에서 순차 프리로드
+    var rest = [];
+    for (var j = 0; j < SPRITE_KEYS.length; j++) {
+      var k2 = SPRITE_KEYS[j];
+      if (first.indexOf(k2) >= 0) { continue; }
+      rest.push(k2); rest.push('s_' + k2 + '_atk');
+    }
+    for (var w = 0; w < VFX_SPRITE_LIST.length; w++) {
+      if (BASIC_VFX_KEYS.indexOf(VFX_SPRITE_LIST[w]) < 0) { rest.push('vfx:' + VFX_SPRITE_LIST[w]); }
+    }
+    for (var b in STAGE_SCENE_SRC) { if (b !== ARENA_STAGE.key) { rest.push('bg:' + b); } }
+    queueBackgroundPreload(rest);
   }
 
   /* ── 무대 기하 ── */
@@ -14227,10 +14513,18 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   function geom(w, h) {
     return { w: w, h: h, k: h / 300, groundY: h * 0.905, cx: w * 0.5, cy: h * 0.6 };
   }
-  var ARENA_BG = { cv: null, w: 0, h: 0, dpr: 0, map: { sc: 1, dx: 0, dy: 0, dw: 800, dh: 400 } };
+  var ARENA_BG = { cv: null, w: 0, h: 0, dpr: 0, stage: 'duel', map: { sc: 1, dx: 0, dy: 0, dw: 800, dh: 400 } };
   var HOME_U = 86, CLASH_U = 50, STRIKE_U = 34, DODGE_U = 98, KNOCK_U = 108;
   var SPRITE_SCALE = 0.60;
   var BRAZIERS = [[30, 232], [70, 252], [110, 250], [690, 250], [730, 252], [772, 232]];
+  /* [v2.2.0] 무대별 분위기 — 달/태양 글로우 위치 · 화로·횃불 발광점 · 그레이딩 틴트 */
+  var STAGE_ATMOS = {
+    duel: { moon: [400, 74], moonRGB: '214,228,255', glow: BRAZIERS, tint: null, dim: [0.40, 0.32] },
+    duel_yellow: { moon: [330, 148], moonRGB: '255,208,140', glow: [[120, 210], [280, 214], [520, 214], [680, 210]], tint: 'rgba(104,62,10,0.08)', dim: [0.18, 0.10] },
+    duel_hulao: { moon: [556, 94], moonRGB: '255,140,110', glow: [[70, 238], [150, 224], [650, 224], [730, 238]], tint: 'rgba(96,24,8,0.06)', dim: [0.22, 0.14] },
+    duel_redcliff: { moon: null, moonRGB: '255,170,110', glow: [[120, 220], [200, 210], [420, 224], [640, 214], [730, 228]], tint: 'rgba(84,26,8,0.06)', dim: [0.22, 0.14] },
+    duel_imperial: { moon: [330, 56], moonRGB: '226,234,255', glow: [[90, 244], [180, 242], [620, 242], [710, 244]], tint: 'rgba(22,38,88,0.10)', dim: [0.20, 0.14] }
+  };
 
   /* ── 배경 — 유화 duel.jpg 풀블리드 크롭 + 무드 그레이딩 (오프스크린 캐시) ── */
   function buildArenaBg(w, h, dpr) {
@@ -14238,7 +14532,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
     var x = c.getContext('2d');
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    var im = ARENA_SCENE_IMG;
+    var stg = STAGE_ATMOS[ARENA_STAGE.key] || STAGE_ATMOS.duel;
+    var im = ARENA_SCENE_IMGS[ARENA_STAGE.key] || ARENA_SCENE_IMGS.duel || ARENA_SCENE_IMG;
     var iw = (im && im.naturalWidth) ? im.naturalWidth : 800;
     var ih = (im && im.naturalHeight) ? im.naturalHeight : 400;
     var sc = Math.max(w / iw, h / ih);
@@ -14248,7 +14543,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (im && im.naturalWidth) {
       try {
         if (portrait && typeof x.filter === 'string') {
-          x.filter = 'blur(2.6px) brightness(0.8) saturate(0.9)';
+          // [v2.2.0] 새 유화 무대는 원화가 읽히도록 세로 화면 블러를 약하게 (기본 duel.jpg 는 기존 그대로)
+          x.filter = (ARENA_STAGE.key === 'duel') ? 'blur(2.6px) brightness(0.8) saturate(0.9)' : 'blur(1.05px) brightness(0.94) saturate(1.02)';
           x.drawImage(im, dx - 8, dy - 8, dw + 16, dh + 16);
           x.filter = 'none';
         } else { x.drawImage(im, dx, dy, dw, dh); }
@@ -14258,20 +14554,24 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       fg0.addColorStop(0, '#0c1226'); fg0.addColorStop(1, '#1a2038');
       x.fillStyle = fg0; x.fillRect(0, 0, w, h);
     }
-    // 어둡고 서늘한 야간 그레이딩
-    x.fillStyle = portrait ? 'rgba(7,11,26,0.4)' : 'rgba(7,11,26,0.32)'; x.fillRect(0, 0, w, h);
-    x.fillStyle = 'rgba(18,26,64,0.16)'; x.fillRect(0, 0, w, h);
+    // 어둡고 서늘한 야간 그레이딩 — [v2.2.0] 무대별 감광·틴트
+    var dimK = portrait ? stg.dim[0] : stg.dim[1];
+    x.fillStyle = 'rgba(7,11,26,' + dimK + ')'; x.fillRect(0, 0, w, h);
+    x.fillStyle = 'rgba(18,26,64,' + (ARENA_STAGE.key === 'duel' ? 0.16 : 0.08) + ')'; x.fillRect(0, 0, w, h);
+    if (stg.tint) { x.fillStyle = stg.tint; x.fillRect(0, 0, w, h); }
     // 상단 HUD 가독용 그라데이션
     var tg = x.createLinearGradient(0, 0, 0, h * 0.42);
     tg.addColorStop(0, 'rgba(4,7,18,0.86)'); tg.addColorStop(0.5, 'rgba(4,7,18,0.32)'); tg.addColorStop(1, 'rgba(4,7,18,0)');
     x.fillStyle = tg; x.fillRect(0, 0, w, h * 0.42);
     // 바닥 그라운드 어둠
+    var isWarmStage = (ARENA_STAGE.key !== 'duel');
     var bg2 = x.createLinearGradient(0, h * 0.58, 0, h);
-    bg2.addColorStop(0, 'rgba(3,6,14,0)'); bg2.addColorStop(0.65, 'rgba(3,6,14,0.4)'); bg2.addColorStop(1, 'rgba(2,4,10,0.86)');
+    bg2.addColorStop(0, 'rgba(3,6,14,0)'); bg2.addColorStop(0.65, isWarmStage ? 'rgba(3,6,14,0.24)' : 'rgba(3,6,14,0.4)'); bg2.addColorStop(1, isWarmStage ? 'rgba(2,4,10,0.62)' : 'rgba(2,4,10,0.86)');
     x.fillStyle = bg2; x.fillRect(0, h * 0.58, w, h * 0.42);
     // 비네트
+    var isDuelDefault = (ARENA_STAGE.key === 'duel');
     var vg = x.createRadialGradient(w * 0.5, h * 0.5, h * 0.24, w * 0.5, h * 0.52, Math.max(w, h) * 0.8);
-    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.62)');
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, isDuelDefault ? 'rgba(0,0,0,0.62)' : 'rgba(0,0,0,0.44)');
     x.fillStyle = vg; x.fillRect(0, 0, w, h);
     // [v2.0.0] 무대 퀄리티 — 따뜻한 화로 림라이트 비네트 · 좌우 화로 발광 · 바닥 원근 깊이 층
     var rlv = x.createRadialGradient(w * 0.5, h * 0.62, h * 0.18, w * 0.5, h * 0.6, Math.max(w, h) * 0.78);
@@ -14284,7 +14584,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     x.fillStyle = bl; x.fillRect(0, 0, w, h);
     x.save(); x.translate(w, 0); x.scale(-1, 1); x.fillStyle = bl; x.fillRect(0, 0, w, h); x.restore();
     var fld = x.createLinearGradient(0, h * 0.62, 0, h);
-    fld.addColorStop(0, 'rgba(10,6,8,0)'); fld.addColorStop(0.35, 'rgba(8,5,8,0.18)'); fld.addColorStop(1, 'rgba(2,2,5,0.62)');
+    fld.addColorStop(0, 'rgba(10,6,8,0)'); fld.addColorStop(0.35, isWarmStage ? 'rgba(8,5,8,0.10)' : 'rgba(8,5,8,0.18)'); fld.addColorStop(1, isWarmStage ? 'rgba(2,2,5,0.40)' : 'rgba(2,2,5,0.62)');
     x.fillStyle = fld; x.fillRect(0, h * 0.62, w, h * 0.38);
     for (var fy = 0; fy < 5; fy++) {
       var fq2 = fy / 5;
@@ -14304,18 +14604,20 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   function drawArenaAtmos(ctx, w, h, now) {
     var t = now * 0.001, i;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    // 달빛 글로우 (duel.jpg 달 위치 추적)
-    var moon = bgPt(400, 74), mr = 160 * ARENA_BG.map.sc;
+    // 달빛/노을 글로우 — [v2.2.0] 무대별 위치·색
+    var stg = STAGE_ATMOS[ARENA_STAGE.key] || STAGE_ATMOS.duel;
+    var moon = stg.moon ? bgPt(stg.moon[0], stg.moon[1]) : { x: -99999, y: -99999 }, mr = 165 * ARENA_BG.map.sc;
     if (moon.x > -mr && moon.x < w + mr) {
       var pulse = 0.5 + 0.5 * Math.sin(t * 0.8);
       var mg = ctx.createRadialGradient(moon.x, moon.y, mr * 0.1, moon.x, moon.y, mr);
-      mg.addColorStop(0, 'rgba(214,228,255,' + (0.17 + pulse * 0.05).toFixed(3) + ')');
-      mg.addColorStop(0.5, 'rgba(150,180,240,0.06)'); mg.addColorStop(1, 'rgba(120,150,240,0)');
+      mg.addColorStop(0, 'rgba(' + stg.moonRGB + ',' + (0.17 + pulse * 0.05).toFixed(3) + ')');
+      mg.addColorStop(0.5, 'rgba(' + stg.moonRGB + ',0.06)'); mg.addColorStop(1, 'rgba(' + stg.moonRGB + ',0)');
       ctx.fillStyle = mg; ctx.fillRect(moon.x - mr, moon.y - mr, mr * 2, mr * 2);
     }
-    // 화로·등불 불빛 일렁임
-    for (i = 0; i < BRAZIERS.length; i++) {
-      var bp = bgPt(BRAZIERS[i][0], BRAZIERS[i][1]);
+    // 화로·횃불 불빛 일렁임 — [v2.2.0] 무대별 발광점
+    var glows = stg.glow || BRAZIERS;
+    for (i = 0; i < glows.length; i++) {
+      var bp = bgPt(glows[i][0], glows[i][1]);
       if (bp.x < -70 || bp.x > w + 70) { continue; }
       var fl = 0.62 + 0.22 * Math.sin(t * 8.5 + i * 1.9) + 0.14 * Math.sin(t * 19 + i * 3.1);
       var br = 58 * ARENA_BG.map.sc;
@@ -14793,16 +15095,16 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var atkOn = (p.atk || 0) >= 0.5 && !!SPRITE_IMG[key0 + '_atk'];
     var pre = (p.charge || 0) > 0.05 ? 0.18 * clamp((p.charge || 0) / 0.85, 0, 1) : 0;
     var preB = atkOn ? 1 : pre;
-    // ── 1) poseBlend 상태 기계: 발동 110ms easeOutExpo / 복귀 250ms easeInOutSine (하드 컷 0) ──
+    // ── 1) [v2.2.0] poseBlend 상태 기계: 발동 70ms 빠른 easeOut / 복귀 190ms easeInOutSine (하드 컷 0 · 이중 몸체 최소화) ──
     if (atkOn && !fx.atkOn) {
       fx.atkOn = true;
-      fx.blendFrom = fx.poseBlend; fx.blendT0 = now; fx.blendDur = 110; fx.blendKind = 'expo';
+      fx.blendFrom = fx.poseBlend; fx.blendT0 = now; fx.blendDur = 70; fx.blendKind = 'out';
       fx.whipT0 = now; fx.atkKey = key0 + '_atk';
       // 발동 순간: 상체가 아주 살짝 뒤로 젖혔다가(마이크로 예비동작) 스윙 방향으로 채찍처럼 휘어진다
       fx.lagV -= 1.15; fx.bendV += 2.7; fx.squashV += 1.9;
     } else if (!atkOn && fx.atkOn) {
       fx.atkOn = false;
-      fx.blendFrom = fx.poseBlend; fx.blendT0 = now; fx.blendDur = 250; fx.blendKind = 'sine';
+      fx.blendFrom = fx.poseBlend; fx.blendT0 = now; fx.blendDur = 190; fx.blendKind = 'sine';
       fx.squashV += 0.85;   // 복귀 후 가벼운 숨 고르기 오버슈트
     }
     if (fx.blendT0 >= 0) {
@@ -15077,12 +15379,15 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (imgIdle || imgAtk) {
       var pa = clamp(p.alpha == null ? 1 : p.alpha, 0, 1);
       if (blend > 0.02 && imgAtk) { drawPoseSmear(ctx, rg, now, imgAtk, axAtk, sWAtk, sHAtk); }
-      if (imgIdle && blend < 0.995) {
-        ctx.globalAlpha = pa;
+      // [v2.2.0] idle → atk 크로스페이드: 겹침 구간(0.25~0.60)을 좁혀 이중 몸체 고스팅 제거
+      var aIdleK = clamp((0.60 - blend) / 0.35, 0, 1);
+      var aAtkK = clamp((blend - 0.25) / 0.35, 0, 1);
+      if (imgIdle && aIdleK > 0.001) {
+        ctx.globalAlpha = pa * aIdleK;
         drawStripBody(ctx, imgIdle, axIdle, sWIdle, sHIdle, def, STRIP_OVL);
       }
-      if (imgAtk && blend > 0.015) {
-        ctx.globalAlpha = clamp(blend * 1.12, 0, 1) * pa;
+      if (imgAtk && aAtkK > 0.001) {
+        ctx.globalAlpha = pa * aAtkK;
         drawStripBody(ctx, imgAtk, axAtk, sWAtk, sHAtk, def, STRIP_OVL);
       }
       ctx.globalAlpha = 1;
@@ -15117,8 +15422,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   }
 
   function drawDuelScene(ctx, w, h, now, t) {
-    if (!ARENA_BG.cv || ARENA_BG.w !== w || ARENA_BG.h !== h) {
+    if (!ARENA_BG.cv || ARENA_BG.w !== w || ARENA_BG.h !== h || ARENA_BG.stage !== ARENA_STAGE.key) {
       var dpr = Math.min(2, window.devicePixelRatio || 1);
+      ARENA_BG.stage = ARENA_STAGE.key;
       ARENA_BG.cv = buildArenaBg(w, h, dpr); ARENA_BG.w = w; ARENA_BG.h = h; ARENA_BG.dpr = dpr;
     }
     // [v1.8.4] 카메라 줌 펀치 — 임팩트 순간 1.0 → 1.07~1.09 배로 밀었다가 되돌아온다 (캔버스만, HUD 무관)
@@ -15271,6 +15577,68 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     }
     applyRigMeta('L', leftMeta, lRes);
     applyRigMeta('R', rightMeta, rRes);
+    applyStageFromState(st);
+    if (leftMeta && leftMeta.sprite_key) { ensureFighterSprites(leftMeta.sprite_key); }
+    if (rightMeta && rightMeta.sprite_key) { ensureFighterSprites(rightMeta.sprite_key); }
+    paintPortraits();
+  }
+  /* ── [v2.2.0] HUD 초상화 썸네일 — 각 전투원 원화의 머리 부분을 크롭해 그린다 ── */
+  var PORTRAIT_INFO = {};
+  function portraitInfo(key, img) {
+    if (PORTRAIT_INFO[key]) { return PORTRAIT_INFO[key]; }
+    var info = { cx: 0.5, top: 0.05 };
+    try {
+      var S0 = 80, c = document.createElement('canvas'); c.width = S0; c.height = S0;
+      var x = c.getContext('2d');
+      var iw = img.naturalWidth, ih = img.naturalHeight;
+      var sc = Math.min(S0 / iw, S0 / ih);
+      var dw = iw * sc, dh = ih * sc, ox = (S0 - dw) / 2, oy = (S0 - dh) / 2;
+      x.drawImage(img, ox, oy, dw, dh);
+      var data = x.getImageData(0, 0, S0, S0).data;
+      var ty = -1, xx, yy;
+      for (yy = 0; yy < S0 && ty < 0; yy++) {
+        for (xx = 0; xx < S0; xx++) { if (data[(yy * S0 + xx) * 4 + 3] > 120) { ty = yy; break; } }
+      }
+      if (ty < 0) { ty = 0; }
+      var yEnd = Math.min(S0, ty + Math.max(4, Math.round(0.20 * dh)));
+      var sumX = 0, cnt = 0;
+      for (yy = ty; yy < yEnd; yy++) {
+        for (xx = 0; xx < S0; xx++) { if (data[(yy * S0 + xx) * 4 + 3] > 120) { sumX += xx; cnt++; } }
+      }
+      var cxSq = cnt ? (sumX / cnt) : (ox + dw * 0.5);
+      info.cx = clamp((cxSq - ox) / dw, 0.08, 0.92);
+      info.top = clamp((ty - oy) / dh, 0.0, 0.6);
+    } catch (e) {}
+    PORTRAIT_INFO[key] = info;
+    return info;
+  }
+  function paintPortrait(side, key) {
+    var cv = $(side === 'L' ? 'lPortrait' : 'rPortrait');
+    if (!cv) { return; }
+    var ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+    ctx.clearRect(0, 0, W, H);
+    var g = ctx.createRadialGradient(W * 0.5, H * 0.34, 2, W * 0.5, H * 0.55, W * 0.78);
+    if (side === 'L') { g.addColorStop(0, 'rgba(72,144,204,.58)'); g.addColorStop(1, 'rgba(8,14,30,.96)'); }
+    else { g.addColorStop(0, 'rgba(206,74,62,.58)'); g.addColorStop(1, 'rgba(26,8,10,.96)'); }
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    var img = key ? SPRITE_IMG[key] : null;
+    if (!img || !img.naturalWidth) { return; }
+    var iw = img.naturalWidth, ih = img.naturalHeight;
+    var info = portraitInfo(key, img);
+    var half = 0.145 * ih;
+    var sx = clamp(info.cx * iw - half, 0, Math.max(0, iw - half * 2));
+    var sy = clamp(info.top * ih - 0.03 * ih, 0, Math.max(0, ih - half * 2));
+    try { ctx.drawImage(img, sx, sy, half * 2, half * 2, 0, 0, W, H); } catch (e) {}
+  }
+  function paintPortraits() {
+    paintPortrait('L', (RIG.L && RIG.L.meta) ? RIG.L.meta.sprite_key : '');
+    paintPortrait('R', (RIG.R && RIG.R.meta) ? RIG.R.meta.sprite_key : '');
+  }
+  function paintPortraitFor(key) {
+    ['L', 'R'].forEach(function (sd) {
+      var m = RIG[sd] && RIG[sd].meta;
+      if (m && m.sprite_key === key) { paintPortrait(sd, key); }
+    });
   }
   function resetRigsForNewDuel() {
     ['L', 'R'].forEach(function (sd) {
@@ -15585,6 +15953,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 
   function applyDuelNumbers(ev, st) {
     var d = st.duel;
+    // [v2.2.0] 치명타 섬광 — 핏빛·황금 번개 파열 (맞은 쪽 위치)
+    if (ev.crit) { playBasicVfx('crit_flash', { att: 'R', def: 'L', dur: 860 }); }
+    if (ev.enemy_crit) { playBasicVfx('crit_flash', { att: 'L', def: 'R', dur: 860 }); }
     if (ev.dmg_to_enemy > 0) { floatText('-' + ev.dmg_to_enemy + (ev.crit ? ' 치명타!' : ''), 70, 26, ev.crit ? 'crit' : ''); }
     if (ev.enemy_dodge) { floatText('회피!', 70, 28, 'miss'); }
     if (ev.dmg_to_me > 0) { floatText('-' + ev.dmg_to_me + (ev.enemy_crit ? ' 치명타!' : ''), 30, 26, ev.enemy_crit ? 'crit' : ''); }
@@ -15812,6 +16183,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       addSlash('R', enKind === 'ult' ? 'heavy' : enKind, enColor, enEnh);
       fireSig('L', { clash: 1 }); fireSig('R', { clash: 1 });
       await waitUntil(T, 420);
+      playBasicVfx('clash_burst', { att: 'L', def: 'R', dur: 760 });
       RIG.L.tremorUntil = T + 760; RIG.L.tremorAmp = 1.5; RIG.R.tremorUntil = T + 760; RIG.R.tremorAmp = 1.5;
       SFX.clang(); hitStop(80); addShake(7, 320);
       addZoom(0.042, 0.5, 0.55, 340);
@@ -15878,7 +16250,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       addRing(rigX(att), G.groundY - 6 * k, 8, 58 * k, '#fde047', 340, 2.6);
       await waitUntil(T, 332); addDustAt(rigX(att), G.groundY + 1, 6, att === 'L' ? -0.5 : 0.5, 1.0);
       await waitUntil(T, 432); SFX.whoosh();
-      await waitUntil(T, 474); addSlash(att, 'heavy', aCol, aEnh); fireSig(att);
+      if (!defHit) { playBasicVfx('guard_parry', { att: att, def: def, dur: 360, alpha: 0.82 }); }
+      await waitUntil(T, 474); addSlash(att, 'heavy', aCol, aEnh); fireSig(att); playBasicVfx('heavy_cleave', { att: att, def: def, dur: 840 });
       await waitUntil(T, 482);
       if (defHit) {
         SFX.whoosh(); addDustAt(rigX(def), G.groundY + 1, 8, def === 'L' ? -0.85 : 0.85, 1.2);
@@ -15953,6 +16326,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         addZoom(0.048, cp2.x / W, 0.55, 320);
         SFX.hit(); SFX.clang(); floatText('선수 필중!', 50, 34, 'crit');
         addDustAt(rigX(hs), G.groundY + 1, 13, hs === 'L' ? -1 : 1, 1.35);
+        playBasicVfx('quick_flurry', { att: qs, def: hs, dur: 740 });
       }
       await waitUntil(T, 420); applyDuelNumbers(ev, newState);
       await waitUntil(T, 560); addDustAt(rigX(hs), G.groundY + 1, 8, hs === 'L' ? -1 : 1, 1.05);
@@ -16010,6 +16384,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       } else {
         var pcp = contactPoint(gsr, qa);
         addSlash(gsr, 'guard', '#3b82f6', gEnh);
+        playBasicVfx('guard_parry', { att: qa, def: gsr, dur: 640 });
         addRing(pcp.x, pcp.y, 8, 66 * k, '#93c5fd', 360, 2.2);
         addSparks(pcp.x, pcp.y, 12, '#bfdbfe', 300, 0, 460); addSparks(pcp.x, pcp.y, 5, '#ffffff', 340, 0, 300);
         addGlint(pcp.x, pcp.y, '#bfdbfe', 220, 14);
@@ -16074,6 +16449,10 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     await waitUntil(T, 130); windupFx(atkSide, atkCol, true);
     await waitUntil(T, 250); SFX.whoosh(); dashFx(atkSide, atkCol);
     await waitUntil(T, 320); addSlash(atkSide, myMove === '속격' || enMove === '속격' ? 'quick' : 'heavy', atkCol, atkSide === 'L' ? myEnh : enEnh); fireSig(atkSide);
+    var basicMv = atkSide === 'L' ? myMove : enMove;
+    if (basicMv === '강격') { playBasicVfx('heavy_cleave', { att: atkSide, def: dSide, dur: 800 }); }
+    else if (basicMv === '속격') { playBasicVfx('quick_flurry', { att: atkSide, def: dSide, dur: 720 }); }
+    else if (basicMv === '방비') { playBasicVfx('guard_parry', { att: atkSide, def: dSide, dur: 640 }); }
     await waitUntil(T, 348);
     if (dodgeDef2) { SFX.whoosh(); addDustAt(rigX(dSide), G.groundY + 1, 8, dSide === 'L' ? -0.85 : 0.85, 1.2); }
     else {
@@ -16675,6 +17054,34 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       return o;
     },
     playSkillVfx: playSkillVfx, playUltVfx: playUltVfx, drawVfxSprite: drawVfxSprite
+  };
+  window.__arenaV220 = {
+    spriteKeys: SPRITE_KEYS,
+    vfxKeys: VFX_SPRITE_LIST,
+    stageSrc: STAGE_SCENE_SRC,
+    sigSprite: SIG_SPRITE,
+    stage: function () { return { key: ARENA_STAGE.key, label: ARENA_STAGE.label, imgLoaded: !!(ARENA_SCENE_IMGS[ARENA_STAGE.key] && ARENA_SCENE_IMGS[ARENA_STAGE.key].naturalWidth) }; },
+    spriteLoaded: function () {
+      var o = { idle: {}, atk: {} };
+      for (var i = 0; i < SPRITE_KEYS.length; i++) { o.idle[SPRITE_KEYS[i]] = !!(SPRITE_IMG[SPRITE_KEYS[i]] && SPRITE_IMG[SPRITE_KEYS[i]].naturalWidth); }
+      for (var j = 0; j < SPRITE_ATK_KEYS.length; j++) { o.atk[SPRITE_ATK_KEYS[j]] = !!(SPRITE_IMG[SPRITE_ATK_KEYS[j]] && SPRITE_IMG[SPRITE_ATK_KEYS[j]].naturalWidth); }
+      return o;
+    },
+    vfxLoaded: function () {
+      var o = {};
+      for (var i = 0; i < VFX_SPRITE_LIST.length; i++) { var k = VFX_SPRITE_LIST[i]; o[k] = !!(VFX_IMG[k] && VFX_IMG[k].naturalWidth); }
+      return o;
+    },
+    stageLoaded: function () {
+      var o = {};
+      for (var b in STAGE_SCENE_SRC) { o[b] = !!(ARENA_SCENE_IMGS[b] && ARENA_SCENE_IMGS[b].naturalWidth); }
+      return o;
+    },
+    queueLeft: function () { return BG_PRELOAD_QUEUE.items.length; },
+    playBasicVfx: playBasicVfx, playSkillVfx: playSkillVfx, playUltVfx: playUltVfx,
+    setFighter: function (side, meta) { applyRigMeta(side, meta, ''); if (meta && meta.sprite_key) { ensureFighterSprites(meta.sprite_key); } paintPortraits(); },
+    setStage: function (k) { ARENA_STAGE.key = STAGE_SCENE_SRC[k] ? k : 'duel'; ensureStageBg(ARENA_STAGE.key); ARENA_BG.cv = null; },
+    paintPortraits: paintPortraits
   };
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', boot); } else { boot(); }
 })();
