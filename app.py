@@ -136,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.8.2"
+APP_VERSION = "1.8.3"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -2886,12 +2886,22 @@ SCENE_IMG_DIR = os.path.join(STATIC_DIR, "scenes")
 TRADE_ICON_DIR = os.path.join(STATIC_DIR, "trade")  # [v1.5.1] 거래소 자산 아이콘 5종(256×256 JPEG)
 
 # [v1.8.2] 원화 캐릭터 스프라이트 — static/sprites/<key>.webp (투명 알파, 높이 560px)
+# [v1.8.3] 공격 포즈 <key>_atk.webp 11종 추가 — 원화 그대로 돌진·휘두르기 자세(동일 화풍) · /img/sprite 화이트리스트
 SPRITE_IMG_DIR = os.path.join(STATIC_DIR, "sprites")
-SPRITE_KEYS = ("lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan", "zhouyu",
-               "wei_elite", "shu_elite", "wu_elite", "wanderer")
+SPRITE_IDLE_KEYS = ("lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan", "zhouyu",
+                    "wei_elite", "shu_elite", "wu_elite", "wanderer")
+SPRITE_ATK_KEYS = tuple(k + "_atk" for k in SPRITE_IDLE_KEYS)
+SPRITE_KEYS = SPRITE_IDLE_KEYS + SPRITE_ATK_KEYS
 SPRITE_FOOT_AX = {"lubu": 0.4376, "guanyu": 0.4746, "zhangfei": 0.3913, "zhaoyun": 0.4082, "caocao": 0.5328,
                   "sunquan": 0.4659, "zhouyu": 0.4867, "wei_elite": 0.4764, "shu_elite": 0.4176,
                   "wu_elite": 0.4068, "wanderer": 0.4628}
+# [v1.8.3] 공격 포즈 발 기준점(하단 12% 무게중심) · idle 대비 체구 보정 배율(포즈 스왑 시 머리·몸 크기 유지)
+SPRITE_ATK_FOOT_AX = {"lubu": 0.4169, "guanyu": 0.3763, "zhangfei": 0.3861, "zhaoyun": 0.4533, "caocao": 0.4714,
+                      "sunquan": 0.4241, "zhouyu": 0.4354, "wei_elite": 0.4244, "shu_elite": 0.4111,
+                      "wu_elite": 0.4154, "wanderer": 0.5002}
+SPRITE_ATK_SCALE = {"lubu": 0.92, "guanyu": 0.84, "zhangfei": 0.89, "zhaoyun": 0.92, "caocao": 0.85,
+                    "sunquan": 0.89, "zhouyu": 0.87, "wei_elite": 0.90, "shu_elite": 0.90,
+                    "wu_elite": 0.94, "wanderer": 0.89}
 SPRITE_GENERAL_KEYS = {"여포": "lubu", "관우": "guanyu", "장비": "zhangfei", "조운": "zhaoyun",
                        "조조": "caocao", "손권": "sunquan", "주유": "zhouyu"}
 
@@ -3517,7 +3527,7 @@ def img_trade_icon(name):
 
 @app.route("/img/sprite/<name>.webp", methods=["GET"])
 def img_sprite(name):
-    """[v1.8.2] /전장 원화 캐릭터 스프라이트(투명 WebP) — SPRITE_KEYS 화이트리스트만 허용(경로 이탈 불가), 하루 캐시."""
+    """[v1.8.3] /전장 원화 스프라이트(idle <key> + 공격 <key>_atk) — SPRITE_KEYS 화이트리스트만 허용(경로 이탈 불가), 하루 캐시."""
     if name not in SPRITE_KEYS:
         return Response("존재하지 않는 스프라이트입니다.", status=404, mimetype="text/plain; charset=utf-8")
     path = os.path.join(SPRITE_IMG_DIR, name + ".webp")
@@ -10614,6 +10624,9 @@ def _arena_fighter_rig(faction, general_name, general_grade, weapon_name, tier, 
         "faction": _arena_fighter_faction(faction, general_name or ""),
         "sprite_key": sprite_key,
         "sprite_ax": SPRITE_FOOT_AX.get(sprite_key, 0.45),
+        "sprite_atk_key": sprite_key + "_atk",
+        "sprite_atk_ax": SPRITE_ATK_FOOT_AX.get(sprite_key, 0.45),
+        "sprite_atk_scale": SPRITE_ATK_SCALE.get(sprite_key, 0.9),
         "general_name": str(general_name or ""),
         "general_grade": grade,
         "weapon_name": str(weapon_name or ""),
@@ -10957,7 +10970,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   #duelStage .wsBanner { top:30px; font-size:12px; padding:3px 10px; z-index:5; }
   /* 필살기 일러스트 컷인 — 대각선 스피드라인 + 줌인 원화 스프라이트 + 황금 타이포 */
   #duelStage .cutin { position:absolute; inset:0; display:none; overflow:hidden; z-index:6; pointer-events:none; background:radial-gradient(120% 130% at 30% 50%, rgba(54,10,14,.975) 0%, rgba(10,10,24,.985) 55%, rgba(3,5,12,.995) 100%); }
-  #duelStage .cutin.show { display:block; animation:cutinIn2 1.08s ease-out forwards; }
+  #duelStage .cutin.show { display:block; animation:cutinIn2 .66s ease-out forwards; }
   #duelStage .cutin::before { content:""; position:absolute; inset:-45%; background:repeating-linear-gradient(104deg, rgba(255,255,255,0) 0 15px, rgba(255,255,255,.14) 15px 19px, rgba(255,255,255,0) 19px 44px); animation:speedLines2 .4s linear infinite; opacity:.9; }
   #duelStage .cutin::after { content:""; position:absolute; left:-30%; right:-30%; top:47%; height:15%; background:linear-gradient(90deg, rgba(0,0,0,0), var(--ult-col, #fde047), #fff, var(--ult-col, #fde047), rgba(0,0,0,0)); transform:rotate(-14deg) translateY(-50%); filter:blur(7px); opacity:.8; animation:ribbonSweep .8s ease-out both; z-index:1; }
   #duelStage .cutin-hero { position:absolute; bottom:-5%; right:0%; height:118%; width:auto; max-width:none; z-index:2; transform-origin:50% 100%; filter:drop-shadow(0 0 14px var(--ult-col, #fde047)) drop-shadow(0 10px 16px rgba(0,0,0,.85)) contrast(1.06) saturate(1.08); animation:heroSlideL .5s cubic-bezier(.16,.9,.3,1) both; }
@@ -11118,7 +11131,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v1.8.2 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v1.8.3 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -11190,7 +11203,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 
   /* ══════════ 캔버스 & VFX 엔진 ══════════ */
   var duelCv, duelCtx, fireCv, fireCtx, lastCssW = 0;
-  var VFX = { sparks: [], rings: [], slashes: [], flashes: [], embers: [], rain: [], arrows: [], waves: [], blades: [], dust: [], skids: [], shake: 0, shakeEnd: 0, stopUntil: 0, frozenAt: 0 };
+  var VFX = { sparks: [], rings: [], slashes: [], arcs: [], glints: [], streaks: [], cracks: [], flashes: [], embers: [], rain: [], arrows: [], waves: [], blades: [], dust: [], skids: [], shake: 0, shakeEnd: 0, stopUntil: 0, frozenAt: 0 };
   var AMB = { fire: [] };
   function initAmbient(arr, n) { arr.length = 0; for (var i = 0; i < n; i++) { arr.push({ x: Math.random(), y: Math.random(), s: rnd(0.4, 1.6), v: rnd(0.004, 0.016), ph: rnd(0, 6.28), hue: Math.random() }); } }
   function fit(cv) {
@@ -11218,17 +11231,74 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   function addSparks(x, y, n, color, power, spread, grav) {
     for (var i = 0; i < n; i++) {
       var a = rnd(0, Math.PI * 2), sp = rnd(0.4, 1) * (power || 260);
-      VFX.sparks.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, g: grav == null ? 520 : grav, t0: performance.now(), life: rnd(0.28, 0.7), color: color || '#fde68a', size: rnd(1.2, 3.2), spread: spread || 0 });
+      VFX.sparks.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, g: grav == null ? 520 : grav, t0: performance.now(), life: rnd(0.28, 0.7), color: color || '#fde68a', size: rnd(1.0, 2.3), spread: spread || 0 });
     }
   }
   function addRing(x, y, r0, r1, color, dur, width) { VFX.rings.push({ x: x, y: y, r0: r0, r1: r1, color: color || '#fde68a', t0: performance.now(), dur: dur || 420, width: width || 3 }); }
-  function addSlash(side, kind, color, enhance) {
+  function addGlint(x, y, color, dur, size) {
+    VFX.glints.push({ x: x, y: y, color: color || '#fff7d6', t0: performance.now(), dur: dur || 300, size: size || 26 });
+  }
+  function addStreaks(x, y, n, dir, color, len) {
+    var t0 = performance.now();
+    for (var i = 0; i < n; i++) {
+      VFX.streaks.push({ x: x + rnd(-16, 16), y: y + rnd(-52, 46), len: (len || 70) * rnd(0.6, 1.3), dir: dir || 1, color: color || '#dbeafe', t0: t0 + i * 10, dur: rnd(180, 320), w: rnd(1.3, 3.4) });
+    }
+  }
+  function addCracks(x, y, color, dur, r) {
+    var segs = [], n = 7, i, j;
+    for (i = 0; i < n; i++) {
+      var a = (i / n) * Math.PI * 2 + rnd(-0.3, 0.3);
+      var pts = [[0, 0]];
+      var rr = (r || 60) * rnd(0.62, 1.0);
+      for (j = 1; j <= 3; j++) {
+        var q = j / 3;
+        pts.push([Math.cos(a) * rr * q + rnd(-5, 5), Math.sin(a) * rr * q * 0.34 + rnd(-2, 2)]);
+      }
+      segs.push(pts);
+    }
+    VFX.cracks.push({ x: x, y: y, segs: segs, color: color || '#fde68a', t0: performance.now(), dur: dur || 520 });
+  }
+  /* [v1.8.3] 검기/참격 궤적 — 거대한 테이퍼드 초승달 아크(다층) */
+  function addSlash(side, kind, color, enhance, opt) {
+    opt = opt || {};
     var enh = Number(enhance || 0);
-    var w = 6 + enh * 0.55 + (enh >= 10 ? 3 : 0) + (enh >= 15 ? 5 : 0);
-    var dur = kind === 'quick' ? 210 : (kind === 'heavy' ? 340 : (kind === 'ult' ? 520 : 300));
-    if (kind === 'ult') { w = 5 + enh * 0.32 + (enh >= 15 ? 3 : 0); }
-    VFX.slashes.push({ side: side, kind: kind, color: color || '#22d3ee', t0: performance.now(), dur: dur, width: w, enhance: enh, glow: 8 + enh * 1.0 + (enh >= 15 ? 8 : 0) });
-    if (enh >= 15) { var rg = RIG[side]; addSparks(rg && rg.cx ? rg.cx + (side === 'L' ? 20 : -20) : (side === 'L' ? 0.62 : 0.38) * 800, 0.5, 14, color, 240); }
+    var rg = RIG[side];
+    var W = Wpx(), H = Hpx(), G = geom(W, H);
+    var dir = side === 'L' ? 1 : -1;
+    var sH = (rg && rg.sH) ? rg.sH : H * SPRITE_SCALE;
+    var px = (rg && rg.px) ? rg.px : (side === 'L' ? W * 0.34 : W * 0.66);
+    var py = (rg && rg.py) ? rg.py : G.groundY;
+    var cx0 = px + dir * sH * (kind === 'ult' ? 0.10 : 0.02) + (opt.dx || 0);
+    var cy0 = py - sH * 0.44;
+    var t0 = performance.now();
+    var col = color || '#22d3ee';
+    var lite = opt.lite || '#e0f2fe';
+    var big = 1 + Math.min(0.10, enh * 0.004) + (enh >= 20 ? 0.03 : 0);
+    var seed = Math.floor(Math.random() * 90) + 1;
+    function push(o) {
+      VFX.arcs.push(Object.assign({ side: side, dir: dir, cx: cx0, cy: cy0, rot: 0, r: sH * 0.58, a0: -1.5, a1: 0.7, thick: 0.16, color: col, lite: lite, t0: t0, dur: 420, seed: seed }, o));
+    }
+    if (kind === 'quick') {
+      push({ r: sH * 0.50 * big, a0: -1.35, a1: 0.70, thick: 0.11, dur: 330, t0: t0 });
+      push({ r: sH * 0.46 * big, a0: -1.05, a1: 0.80, thick: 0.09, dur: 300, t0: t0 + 95, seed: seed + 7, lite: '#e0f2fe' });
+      push({ r: sH * 0.48 * big, a0: 1.05, a1: -0.65, thick: 0.09, dur: 290, t0: t0 + 185, seed: seed + 13, color: opt.color2 || col, lite: '#fef9c3' });
+    } else if (kind === 'heavy') {
+      push({ r: sH * 0.55 * big, a0: -2.15, a1: 1.10, thick: 0.17, dur: 470, t0: t0 });
+      push({ r: sH * 0.50 * big, a0: -1.85, a1: 0.85, thick: 0.09, dur: 430, t0: t0 + 40, seed: seed + 5, color: '#fecdd3', lite: '#fff1f2' });
+    } else if (kind === 'guard') {
+      push({ r: sH * 0.52 * big, a0: -1.40, a1: 1.40, thick: 0.10, dur: 440, t0: t0, lite: '#dbeafe' });
+      push({ r: sH * 0.57 * big, a0: -1.15, a1: 1.15, thick: 0.06, dur: 400, t0: t0 + 40, seed: seed + 3 });
+    } else if (kind === 'thrust') {
+      push({ r: sH * 0.50 * big, a0: -0.80, a1: 0.70, thick: 0.10, dur: 360, t0: t0 });
+      push({ r: sH * 0.55 * big, a0: -0.60, a1: 0.55, thick: 0.06, dur: 330, t0: t0 + 30, seed: seed + 4, lite: '#e0f2fe' });
+    } else if (kind === 'ult') {
+      push({ r: sH * 0.60 * big, a0: -2.05, a1: 1.10, thick: 0.18, dur: 620, t0: t0, cx: cx0 + dir * sH * 0.04, cy: cy0 + sH * 0.02 });
+      push({ r: sH * 0.55 * big, a0: 1.70, a1: -1.10, thick: 0.15, dur: 580, t0: t0 + 110, seed: seed + 9, color: opt.color2 || '#fb7185', lite: '#fde68a', cx: cx0 + dir * sH * 0.06, cy: cy0 - sH * 0.02 });
+      push({ r: sH * 0.65 * big, a0: -1.55, a1: 0.95, thick: 0.08, dur: 480, t0: t0 + 60, seed: seed + 21, color: '#fde047', lite: '#fff7d6' });
+    } else {
+      push({ r: sH * 0.52 * big, a0: -1.70, a1: 0.85, thick: 0.14, dur: 420, t0: t0 });
+    }
+    if (enh >= 15) { addSparks(px + dir * sH * 0.30, cy0, 16, col, 260); }
   }
   function addFlash(color, alpha, dur) { VFX.flashes.push({ color: color || '#fff', alpha: alpha || 0.55, t0: performance.now(), dur: dur || 140 }); }
   function addDustAt(x, y, n, dirX, power, warm) {
@@ -11236,66 +11306,167 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       VFX.dust.push({ x: x + rnd(-7, 7), y: y + rnd(-2, 2), vx: (dirX || 0) * rnd(10, 70) * (power || 1) + rnd(-24, 24), vy: -rnd(4, 36), r: rnd(4, 9), vr: rnd(8, 26), t0: performance.now(), life: rnd(380, 760), warm: !!warm });
     }
   }
-  function clearVFX() { VFX.sparks.length = 0; VFX.rings.length = 0; VFX.slashes.length = 0; VFX.flashes.length = 0; VFX.arrows.length = 0; VFX.waves.length = 0; VFX.blades.length = 0; VFX.rain.length = 0; VFX.dust.length = 0; VFX.skids.length = 0; }
+  function clearVFX() { VFX.sparks.length = 0; VFX.rings.length = 0; VFX.slashes.length = 0; VFX.arcs.length = 0; VFX.glints.length = 0; VFX.streaks.length = 0; VFX.cracks.length = 0; VFX.flashes.length = 0; VFX.arrows.length = 0; VFX.waves.length = 0; VFX.blades.length = 0; VFX.rain.length = 0; VFX.dust.length = 0; VFX.skids.length = 0; }
 
-  function drawSlash(ctx, w, h, s, now) {
-    var p = clamp((now - s.t0) / s.dur, 0, 1);
-    if (p >= 1) { return; }
-    var rg = RIG[s.side];
-    var G = geom(w, h);
-    var cx = rg && rg.px ? rg.px : (s.side === 'L' ? w * 0.34 : w * 0.66), cy = rg && rg.cy ? rg.cy : h * 0.52;
-    cx += (s.side === 'L' ? 1 : -1) * G.k * (s.kind === 'ult' ? 56 : 20);
-    var r = G.k * (s.kind === 'ult' ? 104 : 92) + s.enhance * 1.05;
-    var dir = s.side === 'L' ? 1 : -1;
-    var a0, a1, sweep;
-    if (s.kind === 'quick') { a0 = -0.9 * dir; a1 = 0.7 * dir; }
-    else if (s.kind === 'heavy') { a0 = -1.7 * dir; a1 = 1.1 * dir; }
-    else if (s.kind === 'guard') { a0 = -1.25 * Math.PI; a1 = 1.25 * Math.PI; }
-    else { a0 = -1.9 * dir; a1 = 1.9 * dir; }
-    sweep = a0 + (a1 - a0) * (1 - Math.pow(1 - p, 2));
-    ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    ctx.lineCap = 'round';
-    function arc(color, width, blur) {
-      ctx.beginPath();
-      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.shadowColor = s.color; ctx.shadowBlur = blur;
-      ctx.arc(cx, cy, r, Math.min(a0, sweep), Math.max(a0, sweep));
-      ctx.stroke();
+  /* ── [v1.8.3] 거대 초승달 검기 궤적 · 글린트 · 스피드라인 · 지면 균열 ── */
+  function crescentPath(ctx, R, a0, a1, uT, uH, thick) {
+    if (uH - uT < 0.02) { return false; }
+    var N = 26, i, q, u, a, prof, w;
+    function profAt(qq) {
+      // 꼬리(q→0)는 가늘게, 선두(q→1) 부근에서 두꺼워졌다가 끝은 뾰족하게 — 실제 검기 궤적 형태
+      var sn = Math.sin(Math.PI * Math.pow(qq, 1.9));
+      return Math.pow(Math.max(0, sn), 0.45) * (0.35 + 0.65 * qq);
     }
-    var fade = 1 - p;
-    if (s.kind === 'guard') {
-      ctx.globalAlpha = fade * 0.9;
-      arc('rgba(147,197,253,0.85)', s.width, s.glow);
-      arc('rgba(255,255,255,0.9)', Math.max(1.5, s.width * 0.35), s.glow * 1.3);
-      ctx.globalAlpha = fade * 0.5;
-      ctx.beginPath(); ctx.arc(cx, cy, r * 0.86, 0, 6.283); ctx.strokeStyle = 'rgba(191,219,254,.8)'; ctx.lineWidth = 2; ctx.stroke();
-    } else if (s.kind === 'ult') {
-      ctx.globalAlpha = fade;
-      ctx.translate(cx, cy); ctx.rotate(-0.62 * dir);
-      var sw = Math.min(1, p * 2.6);
-      var ex = r * (0.35 + p * 0.75);
-      for (var k = -1; k <= 1; k += 2) {
-        var x0 = -ex * sw, x1 = ex * sw, cy0 = -k * 30 - 16, cy1 = k * 62 + 8;
-        ctx.beginPath(); ctx.moveTo(x0, cy0 * sw); ctx.quadraticCurveTo(0, -k * 4, x1, cy1 * sw);
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = k === 1 ? hexA('#fde68a', 0.85) : hexA('#fb7185', 0.85);
-        ctx.lineWidth = s.width * 0.85 * (1 - p * 0.35); ctx.shadowColor = k === 1 ? '#fde047' : '#fb7185'; ctx.shadowBlur = s.glow * 0.9;
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = Math.max(1.2, s.width * 0.26); ctx.shadowBlur = 0;
-        ctx.beginPath(); ctx.moveTo(x0, cy0 * sw); ctx.quadraticCurveTo(0, -k * 4, x1, cy1 * sw); ctx.stroke();
-      }
-    } else {
-      ctx.globalAlpha = fade * 0.85;
-      arc(s.color, s.width * (1 - p * 0.4), s.glow);
-      ctx.globalAlpha = fade;
-      arc('rgba(255,255,255,0.95)', Math.max(1.4, s.width * 0.32), s.glow * 1.2);
+    ctx.beginPath();
+    for (i = 0; i <= N; i++) {
+      q = i / N; u = uT + (uH - uT) * q;
+      prof = profAt(q);
+      w = R * thick * prof;
+      a = a0 + (a1 - a0) * u;
+      var xo = Math.cos(a) * (R + w * 0.55), yo = Math.sin(a) * (R + w * 0.55);
+      if (i === 0) { ctx.moveTo(xo, yo); } else { ctx.lineTo(xo, yo); }
+    }
+    for (i = N; i >= 0; i--) {
+      q = i / N; u = uT + (uH - uT) * q;
+      prof = profAt(q);
+      w = R * thick * prof;
+      a = a0 + (a1 - a0) * u;
+      ctx.lineTo(Math.cos(a) * (R - w * 0.55), Math.sin(a) * (R - w * 0.55));
+    }
+    ctx.closePath();
+    return true;
+  }
+  function drawCrescent(ctx, w, h, s, now) {
+    var p = clamp((now - s.t0) / s.dur, 0, 1);
+    if (p <= 0 || p >= 1) { return; }
+    var uH = ease(clamp(p / 0.36, 0, 1), 'out');
+    var uT = ease(clamp((p - 0.26) / 0.74, 0, 1), 'in');
+    var fade = clamp(1.08 - p * 1.02, 0, 1);
+    if (fade <= 0.01) { return; }
+    var R = s.r * (0.90 + 0.14 * uH);
+    var col = s.color || '#22d3ee';
+    var lite = s.lite || '#e0f2fe';
+    ctx.save();
+    ctx.translate(s.cx, s.cy);
+    ctx.rotate(s.rot || 0);
+    ctx.scale(s.dir, 1);
+    // 1) 바깥 넓은 글로우 (가산)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (crescentPath(ctx, R, s.a0, s.a1, uT, uH, s.thick * 1.45)) {
+      ctx.globalAlpha = fade * 0.22;
+      ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 18; ctx.fill();
+    }
+    ctx.restore();
+    // 2) 본체 — 선명한 단색 초승달 (source-over 로 색이 날아가지 않게)
+    if (crescentPath(ctx, R, s.a0, s.a1, uT, uH, s.thick)) {
+      ctx.globalAlpha = fade * 0.94; ctx.fillStyle = col; ctx.fill();
+    }
+    // 3) 밝은 하이라이트 (얇게, 가산)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (crescentPath(ctx, R * 1.006, s.a0, s.a1, uT, uH, s.thick * 0.42)) {
+      ctx.globalAlpha = fade * 0.24; ctx.fillStyle = lite; ctx.fill();
+    }
+    ctx.restore();
+    // 4) 백열 화이트 코어 — 칼날 끝(바깥쪽)을 따라 가는 가는 선
+    if (crescentPath(ctx, R * 1.03, s.a0, s.a1, uT * 0.97 + 0.02, uH, s.thick * 0.15)) {
+      ctx.globalAlpha = fade * 0.95; ctx.fillStyle = '#ffffff'; ctx.fill();
+    }
+    // 5) 궤적 선두 섬광 + 날려 나가는 불티·파편
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var ah = s.a0 + (s.a1 - s.a0) * uH;
+    if (uH > 0.12 && p < 0.8) {
+      var hx = Math.cos(ah) * R, hy = Math.sin(ah) * R;
+      var g = ctx.createRadialGradient(hx, hy, 0, hx, hy, R * 0.15);
+      g.addColorStop(0, 'rgba(255,255,255,' + (fade * 0.85).toFixed(3) + ')');
+      g.addColorStop(0.35, hexA(col, fade * 0.7));
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(hx, hy, R * 0.15, 0, 6.283); ctx.fill();
+    }
+    for (var i = 0; i < 8; i++) {
+      var fq = prand(i * 3.7 + s.seed) * 0.9;
+      if (fq > uH - uT) { continue; }
+      var fu = uT + fq;
+      var fa = s.a0 + (s.a1 - s.a0) * fu;
+      var fr = R + (10 + p * 42 * (0.4 + prand(i + 1)));
+      var px2 = Math.cos(fa) * fr, py2 = Math.sin(fa) * fr;
+      var sz = (1.6 + prand(i * 5.1 + s.seed) * 2.6) * (1 - p * 0.4);
+      ctx.globalAlpha = fade * (0.55 + 0.4 * prand(i * 2.3));
+      ctx.fillStyle = i % 3 === 0 ? '#ffffff' : (i % 3 === 1 ? col : '#fdba74');
+      ctx.beginPath(); ctx.ellipse(px2, py2, sz * 1.7, sz, fa + p * 3.0, 0, 6.283); ctx.fill();
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+  function drawGlint(ctx, g, now) {
+    var p = clamp((now - g.t0) / g.dur, 0, 1);
+    var k2 = Math.sin(Math.min(1, p * 1.15) * Math.PI);
+    if (k2 <= 0.01) { return; }
+    var sz = g.size * 0.66 * (0.55 + 0.75 * k2) * (1 - p * 0.25);
+    var col = g.color || '#fff7d6';
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    ctx.translate(g.x, g.y);
+    var rg = ctx.createRadialGradient(0, 0, 0, 0, 0, sz * 0.9);
+    rg.addColorStop(0, 'rgba(255,255,255,' + (0.9 * k2).toFixed(3) + ')');
+    rg.addColorStop(0.35, hexA(col, 0.65 * k2));
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, sz * 0.9, 0, 6.283); ctx.fill();
+    ctx.globalAlpha = k2 * 0.85;
+    ctx.strokeStyle = '#ffffff'; ctx.lineCap = 'round'; ctx.shadowColor = col; ctx.shadowBlur = 8;
+    for (var i = 0; i < 4; i++) {
+      var a = i * Math.PI / 4;
+      var l = (i % 2 === 0) ? sz * 1.4 : sz * 0.7;
+      ctx.lineWidth = (i % 2 === 0) ? 1.8 : 1.2;
+      ctx.beginPath(); ctx.moveTo(-Math.cos(a) * l, -Math.sin(a) * l); ctx.lineTo(Math.cos(a) * l, Math.sin(a) * l); ctx.stroke();
     }
     ctx.restore();
   }
-
+  function drawStreak(ctx, s, now) {
+    var p = clamp((now - s.t0) / s.dur, 0, 1);
+    if (p <= 0 || p >= 1) { return; }
+    var a = Math.sin(Math.min(1, p * 1.1) * Math.PI);
+    var len = s.len * (0.55 + p * 0.9);
+    var x0 = s.x - s.dir * p * 60;
+    var x1 = x0 - s.dir * len;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * 0.75;
+    var g = ctx.createLinearGradient(x1, 0, x0, 0);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.75, hexA(s.color, 0.55)); g.addColorStop(1, 'rgba(255,255,255,0.95)');
+    ctx.strokeStyle = g; ctx.lineWidth = s.w; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x1, s.y); ctx.lineTo(x0, s.y); ctx.stroke();
+    ctx.restore();
+  }
+  function drawCracks(ctx, c, now) {
+    var p = clamp((now - c.t0) / c.dur, 0, 1);
+    var a = Math.pow(1 - p, 1.4);
+    if (a <= 0.02) { return; }
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = a * 0.9;
+    ctx.translate(c.x, c.y); ctx.strokeStyle = c.color; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.shadowColor = c.color; ctx.shadowBlur = 10;
+    var grow = Math.min(1, p * 3.4);
+    for (var i = 0; i < c.segs.length; i++) {
+      var pts = c.segs[i];
+      ctx.lineWidth = 2.6 * (1 - p * 0.5);
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+      for (var j = 1; j < pts.length; j++) { ctx.lineTo(pts[j][0] * grow, pts[j][1] * grow); }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = a * 0.6; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.ellipse(0, 0, 40 + p * 46, 12 + p * 13, 0, 0, 6.283); ctx.stroke();
+    ctx.restore();
+  }
   function drawEffects(ctx, w, h, now) {
     var i;
-    VFX.slashes = VFX.slashes.filter(function (s) { return now - s.t0 < s.dur; });
-    for (i = 0; i < VFX.slashes.length; i++) { drawSlash(ctx, w, h, VFX.slashes[i], now); }
+    VFX.arcs = VFX.arcs.filter(function (a) { return now - a.t0 < a.dur; });
+    for (i = 0; i < VFX.arcs.length; i++) { drawCrescent(ctx, w, h, VFX.arcs[i], now); }
+    VFX.glints = VFX.glints.filter(function (g) { return now - g.t0 < g.dur; });
+    for (i = 0; i < VFX.glints.length; i++) { drawGlint(ctx, VFX.glints[i], now); }
+    VFX.streaks = VFX.streaks.filter(function (s2) { return now - s2.t0 < s2.dur; });
+    for (i = 0; i < VFX.streaks.length; i++) { drawStreak(ctx, VFX.streaks[i], now); }
+    VFX.cracks = VFX.cracks.filter(function (c2) { return now - c2.t0 < c2.dur; });
+    for (i = 0; i < VFX.cracks.length; i++) { drawCracks(ctx, VFX.cracks[i], now); }
     VFX.rings = VFX.rings.filter(function (r) { return now - r.t0 < r.dur; });
     for (i = 0; i < VFX.rings.length; i++) {
       var rr = VFX.rings[i]; var p = clamp((now - rr.t0) / rr.dur, 0, 1);
@@ -11310,7 +11481,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       sp.x += sp.vx * 0.016; sp.y += sp.vy * 0.016;
       ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.max(0, 1 - p2) * 0.5;
       ctx.fillStyle = sp.color;
-      ctx.beginPath(); ctx.arc(sp.x, sp.y, Math.max(0.3, sp.size * (1 - p2 * 0.5)) * 1.9, 0, 6.283); ctx.fill();
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, Math.max(0.3, sp.size * (1 - p2 * 0.5)) * 1.7, 0, 6.283); ctx.fill();
       ctx.globalAlpha = Math.max(0, 1 - p2);
       ctx.fillStyle = '#fff7e0';
       ctx.beginPath(); ctx.arc(sp.x, sp.y, Math.max(0.3, sp.size * (1 - p2 * 0.5)), 0, 6.283); ctx.fill(); ctx.restore();
@@ -11397,7 +11568,10 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   }
 
   /* ══════════ [v1.8.2] 원화 스프라이트 전장 엔진 (실사 duel.jpg 배경 + 투명 컷아웃 무장) ══════════ */
+  /* [v1.8.3] idle + *_atk 공격 포즈 스프라이트 전부 프리로드 */
   var SPRITE_KEYS = ['lubu', 'guanyu', 'zhangfei', 'zhaoyun', 'caocao', 'sunquan', 'zhouyu', 'wei_elite', 'shu_elite', 'wu_elite', 'wanderer'];
+  var SPRITE_ATK_KEYS = [];
+  for (var sk0 = 0; sk0 < SPRITE_KEYS.length; sk0++) { SPRITE_ATK_KEYS.push(SPRITE_KEYS[sk0] + '_atk'); }
   var SPRITE_IMG = {}, SPRITE_SIL = {}, SPRITE_TINT = {}, ARENA_SCENE_IMG = null;
   var HAS_FILTER = (typeof CanvasRenderingContext2D !== 'undefined') && ('filter' in CanvasRenderingContext2D.prototype);
   var WCOL = { '청룡언월도': '#22d3ee', '장팔사모': '#a855f7', '방천화극': '#ef4444', '철척사모': '#f97316', '삼첨도': '#eab308' };
@@ -11430,19 +11604,21 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       return c;
     } catch (e) { return null; }
   }
+  function preloadOneSprite(k) {
+    var im = new Image();
+    im.onload = function () { SPRITE_IMG[k] = im; buildSpriteSil(k, im); };
+    im.src = '/img/sprite/' + k + '.webp';
+  }
   function preloadSprites() {
-    for (var i = 0; i < SPRITE_KEYS.length; i++) {
-      (function (k) {
-        var im = new Image();
-        im.onload = function () { SPRITE_IMG[k] = im; buildSpriteSil(k, im); };
-        im.src = '/img/sprite/' + k + '.webp';
-      })(SPRITE_KEYS[i]);
-    }
+    // [v1.8.3] 대기(idle) + 공격(*_atk) 포즈 스프라이트 전부 프리로드 — atk 미로드 시 자동으로 idle 폴백
+    for (var i = 0; i < SPRITE_KEYS.length; i++) { preloadOneSprite(SPRITE_KEYS[i]); }
+    for (var j = 0; j < SPRITE_ATK_KEYS.length; j++) { preloadOneSprite(SPRITE_ATK_KEYS[j]); }
     ARENA_SCENE_IMG = new Image();
     ARENA_SCENE_IMG.onload = function () { ARENA_BG.cv = null; };
     ARENA_SCENE_IMG.src = '/img/scene/duel.jpg';
   }
 
+  /* ── 무대 기하 ── */
   /* ── 무대 기하 ── */
   function geom(w, h) {
     return { w: w, h: h, k: h / 300, groundY: h * 0.905, cx: w * 0.5, cy: h * 0.6 };
@@ -11610,7 +11786,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   }
 
   /* ══════════ 원화 스프라이트 전투원 — 포즈(키프레임) 시스템 ══════════ */
-  var RIG_KEYS = ['x', 'jump', 'lean', 'crouch', 'kneel', 'rot', 'alpha', 'ghost', 'flash', 'aura', 'charge', 'guard', 'tilt', 'scale', 'skew', 'desat'];
+  var RIG_KEYS = ['x', 'jump', 'lean', 'crouch', 'kneel', 'rot', 'alpha', 'ghost', 'flash', 'aura', 'charge', 'guard', 'tilt', 'scale', 'skew', 'desat', 'atk'];
   var RIG = {};
   function makeRig(side) {
     return {
@@ -11618,7 +11794,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       meta: null, sig: '', cue: '', result: '',
       kf: [], kfEnd: 0, endPose: null, idle: null, emPhase: side === 'L' ? 0.7 : 2.9,
       px: 0, py: 0, cx: 0, cy: 0, sH: 0, sW: 0, ax: 0.45,
-      trail: [], tremorUntil: 0, tremorAmp: 0, flashUntil: 0
+      trail: [], tremorUntil: 0, tremorAmp: 0, flashUntil: 0, vx: 0, lastPx: null, lastT: null
     };
   }
   function initRigs() { RIG = { L: makeRig('L'), R: makeRig('R') }; }
@@ -11636,21 +11812,21 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 
   function idlePose(side, now) {
     var rg = RIG[side], t = now * 0.001, ph = rg.emPhase;
-    var br = Math.sin(t * 1.7 + ph), sw = Math.sin(t * 1.12 + ph * 1.7);
-    var p = { x: rg.home, jump: 0, lean: 0.035 + sw * 0.012, crouch: 0.06 + br * 0.02, kneel: 0, rot: 0, alpha: 1, ghost: 0, flash: 0,
-              aura: 0.16 + 0.06 * Math.sin(t * 2.2 + ph), charge: 0, guard: 0, tilt: 0, scale: 1, skew: sw * 0.012, desat: 0 };
+    var br = Math.sin(t * 2.0 + ph), sw = Math.sin(t * 1.25 + ph * 1.7), sw2 = Math.sin(t * 0.9 + ph * 0.6);
+    var p = { x: rg.home, jump: 1.8 + br * 2.4, lean: 0.035 + sw * 0.026, crouch: 0.07 + br * 0.04, kneel: 0, rot: sw2 * 0.02, alpha: 1, ghost: 0, flash: 0,
+              aura: 0.16 + 0.08 * Math.sin(t * 2.2 + ph), charge: 0, guard: 0, tilt: sw2 * 0.014, scale: 1 + 0.016 * br, skew: sw * 0.024, desat: 0, atk: 0 };
     if (rg.result === 'win') {
-      p.lean = -0.05 + sw * 0.01; p.crouch = 0.0; p.aura = 0.6 + 0.12 * Math.sin(t * 3 + ph);
-      p.jump = 2 + Math.sin(t * 3 + ph) * 1.5; p.skew = sw * 0.006;
+      p.lean = -0.05 + sw * 0.012; p.crouch = 0.0; p.aura = 0.6 + 0.12 * Math.sin(t * 3 + ph);
+      p.jump = 4 + Math.sin(t * 3.2 + ph) * 3.2; p.skew = sw * 0.008; p.atk = 0;
       return p;
     }
     if (rg.result === 'lose') {
       p.kneel = 1; p.crouch = 0.92; p.lean = 0.2 + Math.sin(t * 1.4 + ph) * 0.012; p.aura = 0; p.desat = 1;
-      p.x = rg.home + rg.dir * 0.012; p.skew = 0;
+      p.x = rg.home + rg.dir * 0.012; p.skew = 0; p.jump = 0; p.atk = 0;
       return p;
     }
     if (rg.result === 'bow') {
-      p.lean = 0.15; p.crouch = 0.18; p.tilt = 0.04; p.aura = 0.08;
+      p.lean = 0.15; p.crouch = 0.18; p.tilt = 0.04; p.aura = 0.08; p.atk = 0;
       return p;
     }
     var cue = rg.cue;
@@ -11824,16 +12000,16 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var tr = rg.trail, gv = p.ghost;
     if (gv <= 0.05 || tr.length < 2) { return; }
     var col = wcol || '#9ad8ff';
-    var ages = [54, 120, 190];
+    var ages = [40, 84, 132, 186];
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (var a = 0; a < ages.length; a++) {
-      var want = ages[a], best = null, bd = 42;
+      var want = ages[a], best = null, bd = 36;
       for (var i = 0; i < tr.length; i++) {
         var d = Math.abs((now - tr[i].t) - want);
         if (d < bd) { bd = d; best = tr[i]; }
       }
       if (!best) { continue; }
-      var alpha = gv * (0.2 - a * 0.05) * (1 - ages[a] / 420);
+      var alpha = gv * (0.26 - a * 0.055);
       if (alpha <= 0.02) { continue; }
       var sil = spriteTint(best.key, col);
       if (!sil) { continue; }
@@ -11934,7 +12110,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     ctx.restore();
   }
 
-  /* ── 원화 스프라이트 파이터 렌더 (좌: 정면 → 오른쪽, 우: 좌우 반전) ── */
+  /* ── [v1.8.3] 원화 스프라이트 파이터 렌더 (idle ↔ *_atk 포즈 스왑 · 높이 추적 그림자) ── */
   function drawFighterSprite(ctx, side, now, w, h) {
     var rg = RIG[side], meta = rg.meta;
     if (!meta) { return; }
@@ -11942,21 +12118,33 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var p = poseAt(rg, now);
     var dir = side === 'L' ? 1 : -1;
     var key = meta.sprite_key || 'wanderer';
-    var img = SPRITE_IMG[key] || null;
+    var atkKey = key + '_atk';
+    var useAtk = (p.atk || 0) >= 0.5 && !!SPRITE_IMG[atkKey];
+    var imgKey = useAtk ? atkKey : key;
+    var img = SPRITE_IMG[imgKey] || SPRITE_IMG[key] || null;
     var aspect = img ? (img.naturalWidth / img.naturalHeight) : 0.78;
-    var sH = G.h * SPRITE_SCALE * (p.scale || 1);
+    var atkScale = useAtk ? ((meta.sprite_atk_scale != null && meta.sprite_atk_scale > 0) ? Number(meta.sprite_atk_scale) : 1) : 1;
+    var sH = G.h * SPRITE_SCALE * (p.scale || 1) * atkScale;
     var sW = sH * aspect;
-    var ax = (meta.sprite_ax != null && meta.sprite_ax > 0) ? Number(meta.sprite_ax) : 0.45;
+    var ax = useAtk ? ((meta.sprite_atk_ax != null && meta.sprite_atk_ax > 0) ? Number(meta.sprite_atk_ax) : 0.45)
+                    : ((meta.sprite_ax != null && meta.sprite_ax > 0) ? Number(meta.sprite_ax) : 0.45);
     var px = clamp(p.x * w, sW * 0.18, w - sW * 0.18);
     var crouch = clamp(p.crouch, 0, 1.3), kneel = clamp(p.kneel, 0, 1);
-    var sx = (1 + 0.085 * crouch) / (1 + 0.05 * crouch);
-    var sy = 1 - 0.17 * crouch - 0.11 * kneel;
+    var sx = (1 + 0.145 * crouch) / (1 + 0.06 * crouch);
+    var sy = 1 - 0.215 * crouch - 0.11 * kneel;
     var jumpPx = p.jump * k;
     if (now < rg.tremorUntil) {
       px += Math.sin(now * 0.29) * rg.tremorAmp * k * 0.9;
     }
     var footY = G.groundY - jumpPx + 4 * k * crouch + 3 * k * kneel;
     var rot = (p.lean + p.tilt) * dir + p.rot * dir;
+    // [v1.8.3] 이동 속도 추정 — 대시 중 그림자가 가로로 늘어나고, 도약 중에는 작아지고 옅어진다
+    var dt = Math.max(1, now - (rg.lastT == null ? now : rg.lastT));
+    if (rg.lastPx != null && dt < 90) {
+      var vx = (px - rg.lastPx) / dt * 1000;
+      rg.vx = (rg.vx || 0) * 0.7 + vx * 0.3;
+    } else { rg.vx = (rg.vx || 0) * 0.6; }
+    rg.lastPx = px; rg.lastT = now;
     rg.px = px; rg.py = footY; rg.sH = sH; rg.sW = sW; rg.ax = ax; rg.dir = dir;
     rg.cx = px + dir * sW * 0.12; rg.cy = footY - sH * 0.52;
     var grade = meta.general_grade || '';
@@ -11966,17 +12154,18 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var isT2 = !!meta.is_t2;
     var t = now * 0.001;
     var dead = rg.result === 'lose' || p.desat > 0.4;
-    var jumpK = 1 / (1 + jumpPx / (46 * k));
+    var jumpK = 1 / (1 + jumpPx / (44 * k));
+    var stretch = 1 + clamp(Math.abs(rg.vx || 0) * 0.002, 0, 0.6);
 
-    // 1) 접지 그림자 + 무기색 바운스
+    // 1) 접지 그림자 — 높이(도약)·속도(대시) 추적
     ctx.save();
-    var shR = sW * 0.4, shY = G.groundY + 4 * k;
+    var shR = sW * 0.4 * stretch, shY = G.groundY + 4 * k;
     var sg = ctx.createRadialGradient(px, shY, 0, px, shY, shR);
-    sg.addColorStop(0, 'rgba(0,0,0,' + (0.68 * jumpK).toFixed(3) + ')');
-    sg.addColorStop(0.55, 'rgba(0,0,0,' + (0.32 * jumpK).toFixed(3) + ')');
+    sg.addColorStop(0, 'rgba(0,0,0,' + (0.72 * jumpK).toFixed(3) + ')');
+    sg.addColorStop(0.55, 'rgba(0,0,0,' + (0.34 * jumpK).toFixed(3) + ')');
     sg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = sg;
-    ctx.beginPath(); ctx.ellipse(px, shY, shR, shR * 0.26, 0, 0, 6.283); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(px, shY, shR, shR * 0.26 * (0.72 + 0.28 * jumpK), 0, 0, 6.283); ctx.fill();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 0.32 * jumpK;
     var bg3 = ctx.createRadialGradient(px, shY, 0, px, shY, shR * 0.7);
@@ -11996,7 +12185,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var ringPulse = 0.7 + 0.3 * Math.sin(t * 2.6 + rg.emPhase);
     ctx.globalAlpha = clamp(auraK * 1.5 * ringPulse, 0, 1);
     ctx.strokeStyle = gcol[0]; ctx.lineWidth = Math.max(1.6, 2.2 * k); ctx.shadowColor = gcol[0]; ctx.shadowBlur = 10;
-    ctx.beginPath(); ctx.ellipse(px, G.groundY + 2 * k, sW * 0.32 * ringPulse, sW * 0.085, 0, 0, 6.283); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(px, G.groundY + 2 * k, sW * 0.32 * ringPulse * (0.85 + 0.15 * jumpK), sW * 0.085 * (0.85 + 0.15 * jumpK), 0, 0, 6.283); ctx.stroke();
     ctx.globalAlpha = clamp(auraK * 0.9 * ringPulse, 0, 1); ctx.strokeStyle = gcol[1]; ctx.lineWidth = 1.2; ctx.shadowBlur = 0;
     ctx.beginPath(); ctx.ellipse(px, G.groundY + 2 * k, sW * 0.24, sW * 0.064, 0, 0, 6.283); ctx.stroke();
     ctx.restore();
@@ -12006,7 +12195,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     drawChargeAura(ctx, rg, p, px, footY, sW, sH, now, dir, wcol, gcol, k);
     drawGhosts(ctx, rg, now, p, wcol);
 
-    // 6) 본체 스프라이트
+    // 6) 본체 스프라이트 (idle ↔ atk 포즈 스왑)
     ctx.save();
     ctx.translate(px, footY);
     ctx.rotate(rot);
@@ -12027,10 +12216,10 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     // 7) 피격 화이트/골드 실루엣 플래시
     var fl = Math.max(p.flash || 0, now < rg.flashUntil ? 0.72 : 0);
     if (fl > 0.03) {
-      var tint = spriteTint(key, fl > 0.7 ? '#fff6d8' : '#ffd27a');
+      var tint = spriteTint(imgKey, fl > 0.7 ? '#fff6d8' : '#ffd27a');
       if (tint) {
         ctx.save(); ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = clamp(fl, 0, 1) * 0.6;
+        ctx.globalAlpha = clamp(fl, 0, 1) * 0.46;
         ctx.translate(px, footY); ctx.rotate(rot); ctx.scale(dir * sx, sy);
         ctx.drawImage(tint, -ax * sW, -sH, sW, sH);
         ctx.restore();
@@ -12042,9 +12231,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (p.guard > 0.03) { drawGuardShield(ctx, px, footY, sW, sH, dir, now, p.guard); }
 
     // 10) 잔상용 궤적 기록
-    rg.trail.push({ t: now, px: px, footY: footY, rot: rot, sx: sx, sy: sy, dir: dir, sH: sH, sW: sW, ax: ax, key: key });
+    rg.trail.push({ t: now, px: px, footY: footY, rot: rot, sx: sx, sy: sy, dir: dir, sH: sH, sW: sW, ax: ax, key: imgKey });
     while (rg.trail.length && now - rg.trail[0].t > 340) { rg.trail.shift(); }
-    if (rg.trail.length > 40) { rg.trail.splice(0, rg.trail.length - 40); }
+    if (rg.trail.length > 44) { rg.trail.splice(0, rg.trail.length - 44); }
   }
 
   function drawDuelScene(ctx, w, h, now, t) {
@@ -12053,15 +12242,16 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       ARENA_BG.cv = buildArenaBg(w, h, dpr); ARENA_BG.w = w; ARENA_BG.h = h; ARENA_BG.dpr = dpr;
     }
     ctx.drawImage(ARENA_BG.cv, 0, 0, w, h);
-    drawArenaAtmos(ctx, w, h, now);
+    drawArenaAtmos(ctx, w, h, t);
     var hasL = !!RIG.L.meta, hasR = !!RIG.R.meta;
+    var ft = t;   // 히트스톱(freeze) 시 파이터·잔상·이펙트가 함께 멈춘다
     if (hasL && hasR) {
-      if (RIG.L.px <= RIG.R.px) { drawFighterSprite(ctx, 'L', now, w, h); drawFighterSprite(ctx, 'R', now, w, h); }
-      else { drawFighterSprite(ctx, 'R', now, w, h); drawFighterSprite(ctx, 'L', now, w, h); }
-    } else if (hasL) { drawFighterSprite(ctx, 'L', now, w, h); }
-    else if (hasR) { drawFighterSprite(ctx, 'R', now, w, h); }
+      if (RIG.L.px <= RIG.R.px) { drawFighterSprite(ctx, 'L', ft, w, h); drawFighterSprite(ctx, 'R', ft, w, h); }
+      else { drawFighterSprite(ctx, 'R', ft, w, h); drawFighterSprite(ctx, 'L', ft, w, h); }
+    } else if (hasL) { drawFighterSprite(ctx, 'L', ft, w, h); }
+    else if (hasR) { drawFighterSprite(ctx, 'R', ft, w, h); }
     drawEffects(ctx, w, h, t);
-    drawArenaFore(ctx, w, h, now);
+    drawArenaFore(ctx, w, h, t);
   }
 
   /* ── 적벽 화계 바람 줄기 ── */
@@ -12381,7 +12571,10 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     $('cutinK').textContent = kicker; $('cutinBig').textContent = big; $('cutinSub').textContent = sub || '';
     var c = $('cutin');
     var key = opt.sprite || 'wanderer';
-    $('cutinHero').src = '/img/sprite/' + key + '.webp';
+    var hero = $('cutinHero');
+    // [v1.8.3] 컷인도 공격 포즈(*_atk)로 — 미로드 시 idle 로 폴백
+    hero.onerror = function () { this.onerror = null; this.src = '/img/sprite/' + key + '.webp'; };
+    hero.src = '/img/sprite/' + key + '_atk.webp';
     c.setAttribute('data-side', opt.side === 'R' ? 'R' : 'L');
     c.style.setProperty('--ult-col', opt.color || '#fde047');
     c.classList.remove('show'); void c.offsetWidth; c.classList.add('show');
@@ -12406,19 +12599,53 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (rg.px) { return rg.px; }
     return sdX(sd, HOME_U) * Wpx();
   }
-  function contactPoint(defSd) {
+  function sclH(sd) {
+    var rg = RIG[sd];
+    return (rg && rg.sH) ? rg.sH : Hpx() * SPRITE_SCALE;
+  }
+  function tipPoint(sd) {
     var G = geom(Wpx(), Hpx());
-    return { x: rigX(defSd), y: G.groundY - G.h * 0.30 };
+    var rg = RIG[sd];
+    var dir = sd === 'L' ? 1 : -1;
+    var sH = sclH(sd);
+    var sW = (rg && rg.sW) ? rg.sW : sH * 0.8;
+    var px = rigX(sd);
+    var py = (rg && rg.py) ? rg.py : G.groundY;
+    return { x: px + dir * sW * 0.46, y: py - sH * 0.62 };
+  }
+  function contactPoint(defSd, attSd) {
+    var G = geom(Wpx(), Hpx());
+    var dx = rigX(defSd);
+    if (attSd) {
+      var ax = rigX(attSd);
+      return { x: ax + (dx - ax) * 0.74, y: G.groundY - G.h * 0.34 };
+    }
+    return { x: dx, y: G.groundY - G.h * 0.30 };
+  }
+  // [v1.8.3] 예비동작 연출 — 검끝 글린트 + 발밑 먼지
+  function windupFx(sd, col, big) {
+    var tp = tipPoint(sd);
+    addGlint(tp.x, tp.y, col || '#fff7d6', 320, big ? 26 : 20);
+    var G = geom(Wpx(), Hpx());
+    addDustAt(rigX(sd), G.groundY + 1, big ? 8 : 5, sd === 'L' ? -0.5 : 0.5, 0.9);
+  }
+  // [v1.8.3] 대시 연출 — 스피드라인 + 스키드 먼지
+  function dashFx(sd, col) {
+    var G = geom(Wpx(), Hpx()), k = G.k;
+    var sH = sclH(sd);
+    var px = rigX(sd), dir = sd === 'L' ? 1 : -1;
+    addStreaks(px - dir * 10, G.groundY - sH * 0.5, 7, dir, col || '#dbeafe', 56 * k);
+    addDustAt(px, G.groundY + 1, 7, -dir, 1.25);
   }
 
   function winScript(sd, delay) {
     var d = delay || 0;
     rigScript(sd, [
       [d, {}],
-      [d + 240, { crouch: 0.32, lean: 0.08, charge: 0.55, aura: 0.85, jump: 0, ghost: 0, guard: 0 }, 'out'],
-      [d + 430, { crouch: 0.0, lean: -0.05, charge: 0, aura: 0.9, jump: 18, ghost: 0 }, 'out'],
-      [d + 640, { crouch: 0.04, lean: -0.03, aura: 0.62, jump: 0 }, 'in'],
-      [d + 900, { crouch: 0.0, lean: -0.04, aura: 0.62, jump: 0 }, 'inout']
+      [d + 240, { crouch: 0.32, lean: 0.08, charge: 0.55, aura: 0.85, jump: 0, ghost: 0, guard: 0, atk: 0 }, 'out'],
+      [d + 430, { crouch: 0.0, lean: -0.05, charge: 0, aura: 0.9, jump: 18, ghost: 0, atk: 0 }, 'out'],
+      [d + 640, { crouch: 0.04, lean: -0.03, aura: 0.62, jump: 0, atk: 0 }, 'in'],
+      [d + 900, { crouch: 0.0, lean: -0.04, aura: 0.62, jump: 0, atk: 0 }, 'inout']
     ]);
   }
   function loseScript(sd, delay) {
@@ -12426,8 +12653,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var x0 = sdX(sd, HOME_U + 8);
     rigScript(sd, [
       [d, {}],
-      [d + 380, { x: x0, kneel: 1, crouch: 0.95, lean: 0.2, desat: 1, aura: 0, charge: 0, guard: 0, ghost: 0, flash: 0.85, rot: 0, jump: 0 }, 'in'],
-      [d + 520, { flash: 0, desat: 1, kneel: 1, crouch: 0.95, lean: 0.22 }, 'out']
+      [d + 380, { x: x0, kneel: 1, crouch: 0.95, lean: 0.2, desat: 1, aura: 0, charge: 0, guard: 0, ghost: 0, flash: 0.85, rot: 0, jump: 0, atk: 0 }, 'in'],
+      [d + 520, { flash: 0, desat: 1, kneel: 1, crouch: 0.95, lean: 0.22, atk: 0 }, 'out']
     ]);
     setTimeout(function () {
       var G = geom(Wpx(), Hpx());
@@ -12437,8 +12664,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   function bowScript(sd) {
     rigScript(sd, [
       [0, {}],
-      [260, { lean: 0.16, crouch: 0.18, tilt: 0.04, charge: 0, aura: 0, guard: 0, ghost: 0 }, 'inout'],
-      [520, { lean: 0.2, tilt: 0.06 }, 'inout']
+      [260, { lean: 0.16, crouch: 0.18, tilt: 0.04, charge: 0, aura: 0, guard: 0, ghost: 0, atk: 0 }, 'inout'],
+      [520, { lean: 0.2, tilt: 0.06, atk: 0 }, 'inout']
     ]);
   }
 
@@ -12472,11 +12699,16 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     $('roundBadge').textContent = res === 'win' ? '승리!' : (res === 'forfeit' ? '포기' : '패배…');
   }
 
+  function setNextCue(ev, newState) {
+    $('cueBox').textContent = ev.enemy_cue || '';
+    $('roundBadge').textContent = 'ROUND ' + (newState.duel.round || (ev.round + 1));
+  }
+
   async function playDuelEvent(ev, newState) {
     S.state = newState;
     syncRigs();
     var G = geom(Wpx(), Hpx()), W = G.w, H = G.h, k = G.k;
-    var cx = W * 0.5, cy = G.groundY - H * 0.22;
+    var cx = W * 0.5, cy = G.groundY - H * 0.24;
     var d = newState.duel || {};
     var myMove = ev.my_move || '', enMove = ev.enemy_move || '';
     var ct = ev.clash_type || '일반';
@@ -12489,6 +12721,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var dodgeMe = !!ev.dodge, dodgeEn = !!ev.enemy_dodge;
     var T = performance.now();
     var finished = !!ev.finished;
+    var gy = G.groundY + 2 * k;
 
     if (ev.weapon_skill_fx) { showWsBanner(ev.weapon_skill_fx.name, ev.weapon_skill_fx.color || '#fde68a'); }
 
@@ -12503,51 +12736,59 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 
     var myUlt = myMove === '필살기', enUlt = enMove === '필살기';
 
-    /* ─── 필살기 (한쪽 또는 양쪽) ─── */
+    /* ─── 필살기 (한쪽 또는 양쪽) — 컷인 → 대시 → 거대 쌍검기 → 충격 ─── */
     if (myUlt || enUlt) {
-      var ultL = myUlt, ultR = enUlt;
       if (myUlt) {
         var g = S.state.me.general;
         showCutin((g ? ('[' + g.grade + '] ' + g.name) : '무명 도객') + ' · 필살기', ev.skill_banner || '필살기!', '🗡 ' + S.state.me.weapon.skill_name + ' ' + S.state.me.weapon.scale_label,
           { sprite: (RIG.L.meta && RIG.L.meta.sprite_key) || 'wanderer', side: 'L', color: myColor });
-        SFX.ult(); addShake(13, 560); addFlash(myColor, 0.22, 260);
+        SFX.ult(); addShake(13, 620); addFlash(myColor, 0.2, 280);
       }
       if (enUlt) {
-        showCutin(myUlt ? '필살기 격돌!' : ('적장 ' + (d.opp_name || '')), ev.skill_banner || '필살기!', myUlt ? '두 필살기가 하늘을 가릅니다!' : '적의 검기가 끓어오릅니다!',
-          { sprite: (RIG.R.meta && RIG.R.meta.sprite_key) || 'wanderer', side: 'R', color: myUlt ? '#fde047' : enColor });
-        SFX.ult(); addShake(12, 540); addFlash(enColor, 0.24, 260);
+        if (!myUlt) {
+          showCutin('적장 ' + (d.opp_name || ''), ev.skill_banner || '필살기!', '적의 검기가 끓어오릅니다!',
+            { sprite: (RIG.R.meta && RIG.R.meta.sprite_key) || 'wanderer', side: 'R', color: enColor });
+        }
+        SFX.ult(); addShake(12, 560); addFlash(enColor, 0.2, 280);
       }
       if (myUlt && enUlt) {
-        // 양쪽 필살기 격돌 — 동시에 차지 → 공중 충돌 → 양쪽 넉백
-        [['L', myEnh, myColor], ['R', enEnh, enColor]].forEach(function (it) {
-          var sd = it[0];
+        // 양쪽 필살기 격돌 — 동시에 예비동작 → 공중 돌진 → 중앙 충돌 → 양쪽 넉백
+        ['L', 'R'].forEach(function (sd) {
           rigScript(sd, [
             [0, {}],
-            [110, { x: sdX(sd, HOME_U), crouch: 0.46, lean: 0.02, charge: 0.95, aura: 0.9, ghost: 0, guard: 0, jump: 0 }, 'out'],
-            [430, { crouch: 0.58, lean: -0.06, charge: 1, aura: 1, jump: 0 }, 'inout'],
-            [520, { x: sdX(sd, 14), jump: 52, crouch: 0.04, lean: 0.44, charge: 0.3, aura: 1, ghost: 1, rot: 0 }, 'out'],
-            [635, { x: sdX(sd, 14), jump: 2, crouch: 0.4, lean: 0.46, charge: 0, aura: 0.9, ghost: 0.4, rot: 0 }, 'in'],
-            [780, { crouch: 0.46, lean: 0.34, jump: 0, aura: 0.6, ghost: 0 }, 'out'],
-            [960, { x: sdX(sd, HOME_U + 6), crouch: 0.4, lean: -0.24, ghost: 0.4, aura: 0.2 }, 'out'],
-            [1240, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0 }, 'inout']
+            [140, { x: sdX(sd, HOME_U + 10), crouch: 0.55, lean: -0.22, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
+            [470, { x: sdX(sd, HOME_U + 16), crouch: 0.66, lean: -0.28, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.02 }, 'inout'],
+            [560, { x: sdX(sd, HOME_U - 12), jump: 52, crouch: 0.14, lean: 0.34, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.05 }, 'out'],
+            [660, { x: sdX(sd, 16), jump: 4, crouch: 0.36, lean: 0.46, charge: 0, aura: 0.95, ghost: 0.6, atk: 1, scale: 1.1, rot: 0 }, 'lin'],
+            [820, { x: sdX(sd, 8), jump: 0, crouch: 0.44, lean: 0.36, aura: 0.7, ghost: 0.3, atk: 1, scale: 1.02 }, 'out'],
+            [1010, { x: sdX(sd, HOME_U + 36), jump: 8, crouch: 0.44, lean: -0.46, ghost: 0.65, aura: 0.3, atk: 1, flash: 0.4 }, 'out'],
+            [1060, { flash: 0 }, 'lin'],
+            [1280, { x: sdX(sd, HOME_U + 28), jump: 0, crouch: 0.3, lean: -0.12, ghost: 0, atk: 0 }, 'out'],
+            [1650, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
           ]);
         });
-        await waitUntil(T, 240);
-        addRing(cx, G.groundY - 20 * k, 12, W * 0.3, '#fde047', 520, 4);
-        addSparks(cx, G.groundY - 70 * k, 24, '#fde68a', 240, 0, 0);
-        await waitUntil(T, 520);
-        SFX.whoosh(); addDustAt(rigX('L'), G.groundY + 1, 6, 0.4, 1); addDustAt(rigX('R'), G.groundY + 1, 6, -0.4, 1);
-        await waitUntil(T, 630);
+        await waitUntil(T, 150);
+        windupFx('L', myColor, true); windupFx('R', enColor, true);
+        addRing(rigX('L'), G.groundY - 30 * k, 8, 70 * k, '#fde047', 500, 3.4);
+        addRing(rigX('R'), G.groundY - 30 * k, 8, 70 * k, '#fde047', 500, 3.4);
+        await waitUntil(T, 470);
+        hitStop(25); addShake(6, 220);
+        await waitUntil(T, 550);
+        SFX.whoosh(); dashFx('L', myColor); dashFx('R', enColor);
+        await waitUntil(T, 620);
         addSlash('L', 'ult', myColor, myEnh); addSlash('R', 'ult', enColor, enEnh);
-        addRing(cx, cy, 10, W * 0.46, '#fde047', 620, 4.4); addRing(cx, cy, 6, W * 0.28, '#fff7d6', 500, 2);
-        addSparks(cx, cy, 44, '#fde68a', 440, 0, 520); addFlash('#ffe9a8', 0.1, 120);
+        await waitUntil(T, 680);
+        addRing(cx, cy, 12, W * 0.46, '#fde047', 640, 4.4); addRing(cx, cy, 6, W * 0.28, '#fff7d6', 520, 2);
+        addSparks(cx, cy, 46, '#fde68a', 460, 0, 520); addGlint(cx, cy, '#fff7d6', 300, 32);
+        addFlash('#ffe9a8', 0.11, 130);
         hitStop(95); addShake(16, 620); SFX.clang(); SFX.boom();
-        await waitUntil(T, 720);
+        await waitUntil(T, 800);
         applyDuelNumbers(ev, newState);
-        await waitUntil(T, 860);
-        addDustAt(rigX('L'), G.groundY + 1, 8, -(1), 1.3); addDustAt(rigX('R'), G.groundY + 1, 8, 1, 1.3);
-        await waitUntil(T, 1150);
-        if (finished) { finishAnim(ev); await waitUntil(T, 1500); } else { $('cueBox').textContent = ev.enemy_cue || ''; $('roundBadge').textContent = 'ROUND ' + (newState.duel.round || (ev.round + 1)); }
+        await waitUntil(T, 920);
+        addDustAt(rigX('L'), G.groundY + 1, 9, 1, 1.3); addDustAt(rigX('R'), G.groundY + 1, 9, -1, 1.3);
+        await waitUntil(T, 1220);
+        if (finished) { finishAnim(ev); await waitUntil(T, 1600); }
+        else { setNextCue(ev, newState); }
         return;
       }
       // 한쪽 필살기
@@ -12555,322 +12796,348 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var uCol = myUlt ? myColor : enColor, uEnh = myUlt ? myEnh : enEnh;
       rigScript(us, [
         [0, {}],
-        [110, { x: sdX(us, HOME_U), crouch: 0.46, lean: 0.02, charge: 0.95, aura: 0.9, ghost: 0, guard: 0, jump: 0 }, 'out'],
-        [430, { crouch: 0.6, lean: -0.08, charge: 1, aura: 1, jump: 0 }, 'inout'],
-        [520, { x: sdX(us, STRIKE_U + 26), jump: 54, crouch: 0.04, lean: 0.44, charge: 0.3, aura: 1, ghost: 1, rot: 0 }, 'out'],
-        [635, { x: sdX(us, STRIKE_U - 2), jump: 2, crouch: 0.38, lean: 0.5, charge: 0, aura: 0.9, ghost: 0.5, rot: 0 }, 'in'],
-        [770, { crouch: 0.46, lean: 0.36, jump: 0, aura: 0.6, ghost: 0 }, 'out'],
-        [1120, { x: sdX(us, STRIKE_U - 2), crouch: 0.2, lean: 0.08, aura: 0.15 }, 'inout'],
-        [1480, { x: sdX(us, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0 }, 'inout']
+        [140, { x: sdX(us, HOME_U + 12), crouch: 0.55, lean: -0.24, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
+        [470, { x: sdX(us, HOME_U + 18), crouch: 0.68, lean: -0.30, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.02 }, 'inout'],
+        [560, { x: sdX(us, HOME_U + 2), jump: 48, crouch: 0.12, lean: 0.36, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.05 }, 'out'],
+        [650, { x: sdX(us, STRIKE_U - 10), jump: 12, crouch: 0.28, lean: 0.48, charge: 0, aura: 0.95, ghost: 1, atk: 1, scale: 1.11, rot: 0 }, 'lin'],
+        [720, { x: sdX(us, STRIKE_U - 4), jump: 0, crouch: 0.44, lean: 0.44, aura: 0.75, ghost: 0.5, atk: 1, scale: 1.03 }, 'out'],
+        [1000, { crouch: 0.28, lean: 0.16, aura: 0.3, atk: 1, scale: 1 }, 'inout'],
+        [1440, { x: sdX(us, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
       ]);
       var defGuard = (us === 'L' ? enMove === '방비' : myMove === '방비');
-      var defKeys = [[0, {}]];
-      if (defGuard) {
-        defKeys.push([150, { x: sdX(vs, HOME_U), crouch: 0.32, lean: 0.04, guard: 1, charge: 0, ghost: 0 }, 'out']);
-        defKeys.push([560, { crouch: 0.4, lean: 0.02, guard: 1 }, 'inout']);
-      } else {
-        defKeys.push([150, { x: sdX(vs, HOME_U), crouch: 0.26, lean: 0.05, guard: 0.4, charge: 0, ghost: 0 }, 'out']);
-        defKeys.push([560, { crouch: 0.4, lean: 0.0, guard: 0.75 }, 'inout']);
-      }
-      defKeys.push([640, { x: sdX(vs, HOME_U + 2), crouch: 0.5, lean: -0.38, guard: 0.05, ghost: 0, flash: 1 }, 'out']);
-      defKeys.push([700, { flash: 0.3 }, 'lin']);
-      defKeys.push([780, { x: sdX(vs, KNOCK_U), crouch: 0.4, lean: -0.3, guard: 0, ghost: 0.55, flash: 0.3 }, 'out']);
-      defKeys.push([1010, { x: sdX(vs, KNOCK_U - 3), crouch: 0.3, lean: -0.08, ghost: 0, flash: 0 }, 'out']);
-      defKeys.push([1350, { x: sdX(vs, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, ghost: 0, aura: 0.16, flash: 0 }, 'inout']);
-      rigScript(vs, defKeys);
-
-      await waitUntil(T, 120);
-      addRing(rigX(us), G.groundY - 60 * k, 8, 70 * k, '#fde047', 560, 4);
-      addSparks(rigX(us), G.groundY - 40 * k, 22, '#fde68a', 200, 0, -40);
-      await waitUntil(T, 430);
-      hitStop(30); addShake(6, 200);
-      await waitUntil(T, 520);
-      SFX.whoosh(); addDustAt(rigX(us), G.groundY + 1, 8, us === 'L' ? 0.6 : -0.6, 1.2);
+      rigScript(vs, [
+        [0, {}],
+        [160, { x: sdX(vs, HOME_U), crouch: 0.32, lean: 0.04, guard: defGuard ? 1 : 0.42, charge: 0, ghost: 0, atk: 0 }, 'out'],
+        [500, { crouch: 0.44, lean: 0.0, guard: defGuard ? 1 : 0.78, atk: 0 }, 'inout'],
+        [655, { x: sdX(vs, HOME_U + 6), crouch: 0.36, lean: 0.02, guard: defGuard ? 0.9 : 0.5, atk: 0 }, 'out'],
+        [730, { x: sdX(vs, HOME_U + 36), jump: 14, crouch: 0.5, lean: -0.46, guard: 0.05, ghost: 0.25, flash: 1, atk: 0 }, 'out'],
+        [770, { flash: 0.35, lean: -0.44 }, 'lin'],
+        [910, { x: sdX(vs, KNOCK_U + 14), jump: 0, crouch: 0.42, lean: -0.34, guard: 0, ghost: 0.6, flash: 0.25, atk: 0 }, 'out'],
+        [1220, { x: sdX(vs, KNOCK_U + 4), crouch: 0.3, lean: -0.10, ghost: 0, flash: 0, atk: 0 }, 'out'],
+        [1560, { x: sdX(vs, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, ghost: 0, aura: 0.16, flash: 0, atk: 0 }, 'inout']
+      ]);
+      await waitUntil(T, 150);
+      windupFx(us, uCol, true);
+      addRing(rigX(us), G.groundY - 46 * k, 8, 74 * k, '#fde047', 520, 3.4);
+      addSparks(rigX(us), G.groundY - 36 * k, 18, uCol, 210, 0, -30);
+      await waitUntil(T, 470);
+      hitStop(25); addShake(6, 220);
+      var tpU = tipPoint(us); addGlint(tpU.x, tpU.y, '#fff7d6', 280, 28);
+      await waitUntil(T, 560);
+      SFX.whoosh(); dashFx(us, uCol);
+      await waitUntil(T, 612);
       addSlash(us, 'ult', uCol, uEnh);
-      await waitUntil(T, 630);
-      var cp = contactPoint(vs);
-      addRing(cp.x, cp.y, 10, W * 0.42, '#fde047', 620, 4.4); addRing(cp.x, cp.y, 6, W * 0.26, '#fff7d6', 500, 2);
-      addSparks(cp.x, cp.y, 36, '#fde68a', 440, 0, 520); addFlash('#ffe9a8', 0.1, 120);
+      await waitUntil(T, 720);
+      var cp = contactPoint(vs, us);
+      addCracks(rigX(vs), gy, '#fde68a', 580, 88 * k);
+      addRing(cp.x, cp.y, 10, W * 0.44, '#fde047', 640, 4.4); addRing(cp.x, cp.y, 6, W * 0.26, '#fff7d6', 520, 2);
+      addSparks(cp.x, cp.y, 40, '#fde68a', 450, 0, 520); addGlint(cp.x, cp.y, '#fff7d6', 300, 28);
+      addFlash('#ffe9a8', 0.11, 120);
       hitStop(90); addShake(15, 600); SFX.clang(); SFX.boom();
       addDustAt(rigX(vs), G.groundY + 1, 14, vs === 'L' ? -1 : 1, 1.5);
-      await waitUntil(T, 730);
+      await waitUntil(T, 800);
       applyDuelNumbers(ev, newState);
-      await waitUntil(T, 1050);
-      if (finished) { finishAnim(ev); await waitUntil(T, 1500); }
-      else { $('cueBox').textContent = ev.enemy_cue || ''; $('roundBadge').textContent = 'ROUND ' + (newState.duel.round || (ev.round + 1)); }
+      await waitUntil(T, 890);
+      addDustAt(rigX(vs), G.groundY + 1, 9, vs === 'L' ? -1 : 1, 1.2);
+      await waitUntil(T, 1240);
+      if (finished) { finishAnim(ev); await waitUntil(T, 1580); }
+      else { setNextCue(ev, newState); }
       return;
     }
 
-    /* ─── 칼날 격돌 (같은 무공) ─── */
+    /* ─── 칼날 격돌 (같은 무공) — 쌍방 공격 포즈로 중앙 격돌 → 45Hz 진동 → 밀려남 ─── */
     if (ct === '격돌') {
-      var lBack = ev.dmg_to_me > 0 ? 26 : 8, rBack = ev.dmg_to_enemy > 0 ? 26 : 8;
-      rigScript('L', [
-        [0, {}],
-        [110, { x: sdX('L', HOME_U - 4), crouch: 0.3, lean: -0.06, charge: 0.4, aura: 0.4, ghost: 0, jump: 0 }, 'out'],
-        [250, { x: sdX('L', CLASH_U), crouch: 0.2, lean: 0.3, charge: 0.2, aura: 0.4, ghost: 1, jump: 0, rot: 0 }, 'in'],
-        [335, { x: sdX('L', CLASH_U), crouch: 0.3, lean: 0.26, ghost: 0.3, flash: 0.4 }, 'out'],
-        [400, { flash: 0 }, 'lin'],
-        [640, { crouch: 0.34, lean: 0.24 }, 'inout'],
-        [760, { x: sdX('L', CLASH_U + lBack), crouch: 0.3, lean: -0.22, ghost: 0.5, aura: 0 }, 'out'],
-        [940, { x: sdX('L', CLASH_U + lBack + 12), crouch: 0.2, lean: -0.08, ghost: 0 }, 'out'],
-        [1260, { x: sdX('L', HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0 }, 'inout']
-      ]);
-      rigScript('R', [
-        [0, {}],
-        [110, { x: sdX('R', HOME_U - 4), crouch: 0.3, lean: -0.06, charge: 0.4, aura: 0.4, ghost: 0, jump: 0 }, 'out'],
-        [250, { x: sdX('R', CLASH_U), crouch: 0.2, lean: 0.3, charge: 0.2, aura: 0.4, ghost: 1, jump: 0, rot: 0 }, 'in'],
-        [335, { x: sdX('R', CLASH_U), crouch: 0.3, lean: 0.26, ghost: 0.3, flash: 0.4 }, 'out'],
-        [400, { flash: 0 }, 'lin'],
-        [640, { crouch: 0.34, lean: 0.24 }, 'inout'],
-        [760, { x: sdX('R', CLASH_U + rBack), crouch: 0.3, lean: -0.22, ghost: 0.5, aura: 0 }, 'out'],
-        [940, { x: sdX('R', CLASH_U + rBack + 12), crouch: 0.2, lean: -0.08, ghost: 0 }, 'out'],
-        [1260, { x: sdX('R', HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0 }, 'inout']
-      ]);
+      var lBack = ev.dmg_to_me > 0 ? 30 : 12, rBack = ev.dmg_to_enemy > 0 ? 30 : 12;
+      ['L', 'R'].forEach(function (sd) {
+        var back = sd === 'L' ? lBack : rBack;
+        rigScript(sd, [
+          [0, {}],
+          [130, { x: sdX(sd, HOME_U + 12), crouch: 0.52, lean: -0.22, charge: 0.55, aura: 0.45, ghost: 0, jump: 0, atk: 0, scale: 1 }, 'out'],
+          [240, { x: sdX(sd, HOME_U + 18), crouch: 0.62, lean: -0.26, charge: 0.6, aura: 0.5, ghost: 0, jump: 0, atk: 0, scale: 1 }, 'inout'],
+          [360, { x: sdX(sd, CLASH_U + 10), crouch: 0.22, lean: 0.4, charge: 0.2, aura: 0.5, ghost: 1, jump: 8, atk: 1, scale: 1.07, rot: 0 }, 'lin'],
+          [420, { x: sdX(sd, CLASH_U + 16), crouch: 0.32, lean: 0.3, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.03, jump: 0 }, 'out'],
+          [480, { flash: 0, atk: 1 }, 'lin'],
+          [740, { x: sdX(sd, CLASH_U + 18), crouch: 0.36, lean: 0.24, atk: 1 }, 'inout'],
+          [900, { x: sdX(sd, CLASH_U + 20 + back), crouch: 0.32, lean: -0.3, ghost: 0.6, aura: 0, atk: 0, jump: 4 }, 'out'],
+          [1100, { x: sdX(sd, CLASH_U + 20 + back + 8), crouch: 0.22, lean: -0.1, ghost: 0, jump: 0 }, 'out'],
+          [1460, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
+        ]);
+      });
+      await waitUntil(T, 130);
+      windupFx('L', myColor, false); windupFx('R', enColor, false);
       await waitUntil(T, 250);
-      SFX.whoosh(); addSlash('L', myKind === 'ult' ? 'heavy' : myKind, myColor, myEnh); addSlash('R', enKind === 'ult' ? 'heavy' : enKind, enColor, enEnh);
-      await waitUntil(T, 335);
-      // 칼날 격돌 — 45Hz 진동 + 격렬한 불똥
-      RIG.L.tremorUntil = T + 650; RIG.L.tremorAmp = 1.3; RIG.R.tremorUntil = T + 650; RIG.R.tremorAmp = 1.3;
-      SFX.clang(); hitStop(80); addShake(8, 320);
-      addRing(cx, cy, 6, W * 0.26, '#e2e8f0', 400, 3.4); addRing(cx, cy, 4, W * 0.18, '#fde68a', 500, 2);
-      addSparks(cx, cy, 28, '#f8fafc', 340, 0, 520); addFlash('#ffffff', 0.22, 100);
+      SFX.whoosh(); dashFx('L', myColor); dashFx('R', enColor);
+      await waitUntil(T, 352);
+      addSlash('L', myKind === 'ult' ? 'heavy' : myKind, myColor, myEnh);
+      addSlash('R', enKind === 'ult' ? 'heavy' : enKind, enColor, enEnh);
+      await waitUntil(T, 420);
+      RIG.L.tremorUntil = T + 760; RIG.L.tremorAmp = 1.5; RIG.R.tremorUntil = T + 760; RIG.R.tremorAmp = 1.5;
+      SFX.clang(); hitStop(85); addShake(9, 340);
+      var cpC = { x: cx, y: cy + H * 0.04 };
+      addRing(cpC.x, cpC.y, 8, W * 0.30, '#e2e8f0', 440, 3.6); addRing(cpC.x, cpC.y, 5, W * 0.20, '#fde68a', 540, 2.2);
+      addSparks(cpC.x, cpC.y, 32, '#f8fafc', 360, 0, 520); addGlint(cpC.x, cpC.y, '#ffffff', 280, 30);
+      addFlash('#ffffff', 0.17, 90);
       floatText('격돌!', 50, 36, 'crit');
-      await waitUntil(T, 430); addSparks(cx, cy, 14, '#fde68a', 300, 0, 520);
-      await waitUntil(T, 540); addSparks(cx, cy, 12, '#fef3c7', 280, 0, 460); addRing(cx, cy, 4, W * 0.15, '#fde68a', 360, 2);
-      await waitUntil(T, 650); addSparks(cx, cy, 10, '#fb923c', 240, 0, 460);
-      await waitUntil(T, 760);
-      addDustAt(rigX('L'), G.groundY + 1, 6, -1, 1.2); addDustAt(rigX('R'), G.groundY + 1, 6, 1, 1.2);
-      await waitUntil(T, 790);
+      await waitUntil(T, 500); addSparks(cpC.x, cpC.y, 16, '#fde68a', 320, 0, 520);
+      await waitUntil(T, 620); addSparks(cpC.x, cpC.y, 14, '#fef3c7', 300, 0, 460); addRing(cpC.x, cpC.y, 5, W * 0.16, '#fde68a', 360, 2);
+      await waitUntil(T, 740); addSparks(cpC.x, cpC.y, 12, '#fb923c', 260, 0, 460);
+      await waitUntil(T, 880);
+      addDustAt(rigX('L'), G.groundY + 1, 7, -1, 1.2); addDustAt(rigX('R'), G.groundY + 1, 7, 1, 1.2);
+      await waitUntil(T, 920);
       applyDuelNumbers(ev, newState);
-      await waitUntil(T, 960);
-      addDustAt(rigX('L'), G.groundY + 1, 4, 1, 0.8); addDustAt(rigX('R'), G.groundY + 1, 4, -1, 0.8);
-      await waitUntil(T, 1180);
-      if (finished) { finishAnim(ev); await waitUntil(T, 1500); }
-      else { $('cueBox').textContent = ev.enemy_cue || ''; $('roundBadge').textContent = 'ROUND ' + (newState.duel.round || (ev.round + 1)); }
+      await waitUntil(T, 1100);
+      addDustAt(rigX('L'), G.groundY + 1, 5, 1, 0.9); addDustAt(rigX('R'), G.groundY + 1, 5, -1, 0.9);
+      await waitUntil(T, 1340);
+      if (finished) { finishAnim(ev); await waitUntil(T, 1620); }
+      else { setNextCue(ev, newState); }
       return;
     }
 
-    /* ─── 파쇄 (강격 vs 방비) ─── */
+    /* ─── 파쇄 (강격 vs 방비) — 깊은 예비동작 → 높은 포물선 도약 → 수직 내려찍기 ─── */
     if (ct === '파쇄') {
       var att = (myMove === '강격') ? 'L' : 'R', def = other(att);
       var aCol = att === 'L' ? myColor : enColor, aEnh = att === 'L' ? myEnh : enEnh;
       rigScript(att, [
         [0, {}],
-        [130, { x: sdX(att, HOME_U - 2), crouch: 0.4, lean: -0.08, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0 }, 'out'],
-        [215, { x: sdX(att, HOME_U - 30), crouch: 0.16, lean: 0.3, charge: 0.5, aura: 0.6, jump: 14, ghost: 1, rot: 0 }, 'in'],
-        [290, { x: sdX(att, STRIKE_U), jump: 28, crouch: 0.1, lean: 0.42, charge: 0.2, aura: 0.6, ghost: 1 }, 'lin'],
-        [350, { x: sdX(att, STRIKE_U), jump: 0, crouch: 0.5, lean: 0.46, charge: 0, aura: 0.6, ghost: 0.3, flash: 0.45, rot: 0 }, 'in'],
-        [410, { flash: 0 }, 'lin'],
-        [455, { crouch: 0.42, lean: 0.3, ghost: 0, aura: 0.3 }, 'inout'],
-        [820, { x: sdX(att, STRIKE_U + 22), crouch: 0.24, lean: 0.1, ghost: 0, aura: 0 }, 'inout'],
-        [1180, { x: sdX(att, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0 }, 'inout']
+        [150, { x: sdX(att, HOME_U + 12), crouch: 0.56, lean: -0.24, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
+        [260, { x: sdX(att, HOME_U + 18), crouch: 0.7, lean: -0.3, charge: 0.85, aura: 0.6, jump: 0, atk: 0 }, 'inout'],
+        [320, { x: sdX(att, HOME_U - 4), jump: 54, crouch: 0.16, lean: 0.22, charge: 0.5, aura: 0.65, ghost: 1, atk: 1, scale: 1.04 }, 'out'],
+        [378, { x: sdX(att, STRIKE_U + 14), jump: 82, crouch: 0.1, lean: 0.34, charge: 0.3, aura: 0.7, ghost: 1, atk: 1, scale: 1.06 }, 'lin'],
+        [432, { x: sdX(att, STRIKE_U), jump: 34, crouch: 0.26, lean: 0.46, charge: 0, aura: 0.7, ghost: 0.7, atk: 1, scale: 1.1 }, 'in'],
+        [482, { x: sdX(att, STRIKE_U + 2), jump: 0, crouch: 0.52, lean: 0.5, aura: 0.6, ghost: 0.3, flash: 0.45, atk: 1, scale: 1.06, rot: 0 }, 'in'],
+        [542, { flash: 0 }, 'lin'],
+        [620, { crouch: 0.44, lean: 0.32, ghost: 0, aura: 0.3, atk: 1, scale: 1 }, 'inout'],
+        [980, { x: sdX(att, STRIKE_U + 22), crouch: 0.24, lean: 0.1, ghost: 0, aura: 0, atk: 1 }, 'inout'],
+        [1380, { x: sdX(att, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
       ]);
       var defHit = (def === 'R') ? dodgeEn : dodgeMe;
       var dKeys = [
         [0, {}],
-        [100, { x: sdX(def, HOME_U), crouch: 0.34, lean: 0.04, guard: 1, ghost: 0, charge: 0 }, 'out'],
-        [340, { crouch: 0.38, lean: 0.02, guard: 1 }, 'inout']
+        [120, { x: sdX(def, HOME_U), crouch: 0.36, lean: 0.04, guard: 1, ghost: 0, charge: 0, atk: 0 }, 'out'],
+        [440, { crouch: 0.46, lean: 0.0, guard: 1, atk: 0 }, 'inout']
       ];
       if (defHit) {
-        dKeys.push([360, { x: sdX(def, DODGE_U), jump: 34, rot: -6.283, crouch: 0.5, lean: -0.18, guard: 0, ghost: 1 }, 'out']);
-        dKeys.push([620, { jump: 0, rot: 0, x: sdX(def, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0 }, 'in']);
-        dKeys.push([920, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, ghost: 0, aura: 0.16 }, 'inout']);
+        dKeys.push([470, { x: sdX(def, DODGE_U), jump: 36, rot: -6.283, crouch: 0.5, lean: -0.2, guard: 0, ghost: 1, atk: 0 }, 'out']);
+        dKeys.push([720, { jump: 0, rot: 0, x: sdX(def, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in']);
+        dKeys.push([1060, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, ghost: 0, aura: 0.16, atk: 0 }, 'inout']);
       } else {
-        dKeys.push([355, { x: sdX(def, HOME_U + 4), crouch: 0.52, lean: -0.28, guard: 0.1, flash: 1, ghost: 0 }, 'out']);
-        dKeys.push([430, { flash: 0.2 }, 'lin']);
-        dKeys.push([520, { x: sdX(def, HOME_U + 16), crouch: 0.4, lean: -0.16, flash: 0.2, ghost: 0.4, guard: 0 }, 'out']);
-        dKeys.push([760, { x: sdX(def, HOME_U + 10), crouch: 0.26, lean: 0.04, flash: 0, ghost: 0 }, 'inout']);
-        dKeys.push([1080, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, aura: 0.16 }, 'inout']);
+        dKeys.push([486, { x: sdX(def, HOME_U + 30), jump: 12, crouch: 0.5, lean: -0.46, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out']);
+        dKeys.push([522, { flash: 0.3 }, 'lin']);
+        dKeys.push([640, { x: sdX(def, HOME_U + 44), jump: 0, crouch: 0.42, lean: -0.3, flash: 0.25, ghost: 0.6, guard: 0, atk: 0 }, 'out']);
+        dKeys.push([900, { x: sdX(def, HOME_U + 34), crouch: 0.28, lean: 0.02, flash: 0, ghost: 0, atk: 0 }, 'inout']);
+        dKeys.push([1280, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, aura: 0.16, atk: 0 }, 'inout']);
       }
       rigScript(def, dKeys);
 
-      await waitUntil(T, 130);
-      SFX.whoosh(); addDustAt(rigX(att), G.groundY + 1, 6, att === 'L' ? -0.6 : 0.6, 1);
-      await waitUntil(T, 215);
-      addDustAt(rigX(att), G.groundY + 1, 8, att === 'L' ? -0.9 : 0.9, 1.3);
-      await waitUntil(T, 290);
-      addSlash(att, 'heavy', aCol, aEnh);
-      await waitUntil(T, 350);
+      await waitUntil(T, 150); windupFx(att, aCol, true);
+      await waitUntil(T, 260);
+      SFX.whoosh(); addDustAt(rigX(att), G.groundY + 1, 9, att === 'L' ? -0.85 : 0.85, 1.25);
+      addRing(rigX(att), G.groundY - 6 * k, 8, 58 * k, '#fde047', 340, 2.6);
+      await waitUntil(T, 332); addDustAt(rigX(att), G.groundY + 1, 6, att === 'L' ? -0.5 : 0.5, 1.0);
+      await waitUntil(T, 432); SFX.whoosh();
+      await waitUntil(T, 474); addSlash(att, 'heavy', aCol, aEnh);
+      await waitUntil(T, 482);
       if (defHit) {
-        SFX.whoosh(); addDustAt(rigX(def), G.groundY + 1, 8, def === 'L' ? -0.8 : 0.8, 1.2);
+        SFX.whoosh(); addDustAt(rigX(def), G.groundY + 1, 8, def === 'L' ? -0.85 : 0.85, 1.2);
+        floatText('회피!', def === 'L' ? 30 : 70, 28, 'miss');
+        addSparks(rigX(att), gy, 16, '#fbbf24', 300, 0, 620); addDustAt(rigX(att), gy, 10, 0, 1.4);
       } else {
-        var cp1 = contactPoint(def);
-        addSparks(cp1.x, cp1.y, 34, '#fbbf24', 430, 0, 620); addRing(cp1.x, cp1.y, 6, 130 * k, '#fb923c', 460, 5);
-        addFlash('#f97316', 0.13, 100); hitStop(85); addShake(10, 340);
-        addDustAt(rigX(def), G.groundY + 1, 12, def === 'L' ? -1 : 1, 1.4);
+        var cp1 = contactPoint(def, att);
+        addRing(cp1.x, gy, 12, W * 0.38, '#fb923c', 480, 5.4); addRing(cp1.x, cp1.y, 6, 126 * k, '#fb923c', 480, 5);
+        addCracks(cp1.x, gy, '#fdba74', 640, 104 * k);
+        addSparks(cp1.x, cp1.y, 40, '#fbbf24', 460, 0, 640);
+        addDustAt(cp1.x, gy, 16, 0, 1.6); addDustAt(cp1.x - 26 * k, gy, 10, -0.8, 1.4); addDustAt(cp1.x + 26 * k, gy, 10, 0.8, 1.4);
+        addGlint(cp1.x, cp1.y, '#fff7d6', 280, 26);
+        addFlash('#f97316', 0.12, 100); hitStop(95); addShake(13, 420);
         SFX.clang(); SFX.hit(); SFX.boom(); floatText('방비 파쇄!', 50, 34, 'crit');
       }
-      await waitUntil(T, 420);
-      applyDuelNumbers(ev, newState);
-      await waitUntil(T, 1000);
-      if (finished) { finishAnim(ev); await waitUntil(T, 1500); }
-      else { $('cueBox').textContent = ev.enemy_cue || ''; $('roundBadge').textContent = 'ROUND ' + (newState.duel.round || (ev.round + 1)); }
+      await waitUntil(T, 570); applyDuelNumbers(ev, newState);
+      await waitUntil(T, 720); addDustAt(rigX(def), G.groundY + 1, 8, def === 'L' ? -1 : 1, 1.1);
+      await waitUntil(T, 1080);
+      if (finished) { finishAnim(ev); await waitUntil(T, 1580); }
+      else { setNextCue(ev, newState); }
       return;
     }
 
-    /* ─── 선수 필중 (속격 vs 강격) ─── */
+    /* ─── 선수 필중 (속격 vs 강격) — 낮게 웅크린 예비동작 → 초고속 돌진 → 연속 참격 ─── */
     if (ct === '선수') {
       var qs = (myMove === '속격') ? 'L' : 'R', hs = other(qs);
       var qCol = qs === 'L' ? myColor : enColor, qEnh = qs === 'L' ? myEnh : enEnh;
-      var hsHit = (hs === 'R') ? dodgeEn : dodgeMe;   // quick 공격을 강격 쪽이 회피?
+      var hsHit = (hs === 'R') ? dodgeEn : dodgeMe;
       rigScript(qs, [
         [0, {}],
-        [110, { x: sdX(qs, HOME_U), crouch: 0.55, lean: 0.22, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0 }, 'out'],
-        [195, { x: sdX(qs, HOME_U - 34), crouch: 0.36, lean: 0.4, charge: 0.5, aura: 0.6, ghost: 1, rot: 0 }, 'in'],
-        [255, { x: sdX(qs, STRIKE_U), crouch: 0.28, lean: 0.46, charge: 0.2, aura: 0.6, ghost: 1 }, 'out'],
-        [305, { x: sdX(qs, STRIKE_U), crouch: 0.28, lean: 0.44, charge: 0, ghost: 0.7 }, 'inout'],
-        [375, { x: sdX(qs, STRIKE_U + 14), jump: 16, crouch: 0.42, lean: -0.1, ghost: 0.6 }, 'out'],
-        [500, { x: sdX(qs, HOME_U - 14), jump: 0, crouch: 0.2, lean: 0.05, ghost: 0, aura: 0 }, 'in'],
-        [800, { x: sdX(qs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0 }, 'inout']
+        [120, { x: sdX(qs, HOME_U + 10), crouch: 0.6, lean: -0.2, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
+        [210, { x: sdX(qs, HOME_U + 16), crouch: 0.68, lean: -0.26, charge: 0.8, aura: 0.6, jump: 0, atk: 0 }, 'inout'],
+        [300, { x: sdX(qs, STRIKE_U - 6), crouch: 0.26, lean: 0.46, charge: 0.2, aura: 0.7, ghost: 1, jump: 6, atk: 1, scale: 1.08 }, 'lin'],
+        [380, { x: sdX(qs, STRIKE_U - 8), crouch: 0.3, lean: 0.42, charge: 0, ghost: 0.8, jump: 0, atk: 1, scale: 1.04 }, 'inout'],
+        [520, { x: sdX(qs, STRIKE_U + 12), jump: 16, crouch: 0.42, lean: -0.14, ghost: 0.6, atk: 1 }, 'out'],
+        [700, { x: sdX(qs, HOME_U - 12), jump: 0, crouch: 0.2, lean: 0.05, ghost: 0, aura: 0, atk: 0 }, 'in'],
+        [1060, { x: sdX(qs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']
       ]);
       var hKeys = [
         [0, {}],
-        [120, { x: sdX(hs, HOME_U), crouch: 0.38, lean: -0.08, charge: 0.7, aura: 0.5, ghost: 0 }, 'out']
+        [140, { x: sdX(hs, HOME_U), crouch: 0.44, lean: -0.16, charge: 0.75, aura: 0.5, ghost: 0, atk: 0, guard: 0 }, 'out'],
+        [250, { x: sdX(hs, HOME_U + 8), crouch: 0.58, lean: -0.24, charge: 0.85, aura: 0.55, ghost: 0, atk: 0 }, 'inout']
       ];
       if (hsHit) {
-        hKeys.push([255, { x: sdX(hs, DODGE_U), jump: 34, rot: -6.283, crouch: 0.5, lean: -0.18, ghost: 1, aura: 0 }, 'out']);
-        hKeys.push([540, { jump: 0, rot: 0, x: sdX(hs, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0 }, 'in']);
-        hKeys.push([840, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, ghost: 0 }, 'inout']);
+        hKeys.push([335, { x: sdX(hs, DODGE_U), jump: 36, rot: -6.283, crouch: 0.5, lean: -0.2, ghost: 1, aura: 0, atk: 0 }, 'out']);
+        hKeys.push([615, { jump: 0, rot: 0, x: sdX(hs, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in']);
+        hKeys.push([940, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, ghost: 0, atk: 0 }, 'inout']);
       } else {
-        hKeys.push([250, { flash: 1, lean: -0.38, crouch: 0.32, charge: 0, jump: 0 }, 'out']);
-        hKeys.push([310, { flash: 0.3 }, 'lin']);
-        hKeys.push([345, { x: sdX(hs, HOME_U + 12), lean: -0.28, crouch: 0.38, flash: 0.3, ghost: 0.4 }, 'out']);
-        hKeys.push([580, { x: sdX(hs, HOME_U + 6), crouch: 0.24, lean: 0.05, flash: 0, ghost: 0 }, 'inout']);
-        hKeys.push([920, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0 }, 'inout']);
+        hKeys.push([332, { x: sdX(hs, HOME_U + 4), flash: 1, lean: -0.46, crouch: 0.42, charge: 0, jump: 10, ghost: 0.3, atk: 0 }, 'out']);
+        hKeys.push([372, { flash: 0.3 }, 'lin']);
+        hKeys.push([436, { x: sdX(hs, HOME_U + 36), jump: 0, lean: -0.36, crouch: 0.46, flash: 0.3, ghost: 0.7, atk: 0 }, 'out']);
+        hKeys.push([720, { x: sdX(hs, HOME_U + 28), crouch: 0.28, lean: 0.04, flash: 0, ghost: 0, atk: 0 }, 'inout']);
+        hKeys.push([1080, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, charge: 0, atk: 0 }, 'inout']);
       }
       rigScript(hs, hKeys);
 
-      await waitUntil(T, 100); SFX.whoosh();
-      await waitUntil(T, 195); addDustAt(rigX(qs), G.groundY + 1, 8, qs === 'L' ? -1 : 1, 1.3);
-      await waitUntil(T, 235); addSlash(qs, 'quick', qCol, qEnh); SFX.whoosh();
-      await waitUntil(T, 262);
+      await waitUntil(T, 120); windupFx(qs, qCol, false);
+      await waitUntil(T, 215); SFX.whoosh(); dashFx(qs, qCol);
+      await waitUntil(T, 285); addSlash(qs, 'quick', qCol, qEnh); SFX.whoosh();
+      await waitUntil(T, 332);
       if (hsHit) {
-        SFX.whoosh(); addDustAt(rigX(hs), G.groundY + 1, 8, hs === 'L' ? -0.8 : 0.8, 1.2);
+        SFX.whoosh(); addDustAt(rigX(hs), G.groundY + 1, 8, hs === 'L' ? -0.85 : 0.85, 1.2);
+        floatText('회피!', hs === 'L' ? 30 : 70, 28, 'miss');
       } else {
-        var cp2 = contactPoint(hs);
-        addSparks(cp2.x, cp2.y, 24, '#67e8f9', 340, 0, 520); addRing(cp2.x, cp2.y, 5, 80 * k, '#67e8f9', 320, 3);
-        hitStop(70); addShake(8, 280); addFlash('#ffffff', 0.2, 90);
+        var cp2 = contactPoint(hs, qs);
+        addSparks(cp2.x, cp2.y, 28, '#67e8f9', 360, 0, 520); addSparks(cp2.x, cp2.y, 10, '#ffffff', 300, 0, 480);
+        addRing(cp2.x, cp2.y, 5, 92 * k, '#67e8f9', 340, 3.4);
+        addGlint(cp2.x, cp2.y, '#a5f3fc', 220, 18);
+        hitStop(75); addShake(8, 280); addFlash('#ffffff', 0.17, 90);
         SFX.hit(); SFX.clang(); floatText('선수 필중!', 50, 34, 'crit');
-        addDustAt(rigX(hs), G.groundY + 1, 8, hs === 'L' ? -1 : 1, 1.1);
+        addDustAt(rigX(hs), G.groundY + 1, 9, hs === 'L' ? -1 : 1, 1.2);
       }
-      await waitUntil(T, 330); applyDuelNumbers(ev, newState);
-      await waitUntil(T, 380); addDustAt(rigX(qs), G.groundY + 1, 4, qs === 'L' ? -0.6 : 0.6, 1);
-      await waitUntil(T, 900);
-      if (finished) { finishAnim(ev); await waitUntil(T, 1500); }
-      else { $('cueBox').textContent = ev.enemy_cue || ''; $('roundBadge').textContent = 'ROUND ' + (newState.duel.round || (ev.round + 1)); }
+      await waitUntil(T, 420); applyDuelNumbers(ev, newState);
+      await waitUntil(T, 560); addDustAt(rigX(hs), G.groundY + 1, 6, hs === 'L' ? -1 : 1, 1.0);
+      await waitUntil(T, 1000);
+      if (finished) { finishAnim(ev); await waitUntil(T, 1540); }
+      else { setNextCue(ev, newState); }
       return;
     }
 
-    /* ─── 반격 (방비 vs 속격) ─── */
+    /* ─── 반격 (방비 vs 속격) — 곡선 에너지 방패로 받아내기 → 전진 반격 돌진·관통 검기 ─── */
     if (ct === '반격') {
       var gsr = (myMove === '방비') ? 'L' : 'R', qa = other(gsr);
       var gCol = gsr === 'L' ? myColor : enColor, gEnh = gsr === 'L' ? myEnh : enEnh;
-      var qaDodgedByGuard = (gsr === 'R') ? dodgeEn : dodgeMe;  // 방비 쪽이 속격을 회피
+      var qaDodgedByGuard = (gsr === 'R') ? dodgeEn : dodgeMe;
+      var qaCol = qa === 'L' ? myColor : enColor, qaEnh = qa === 'L' ? myEnh : enEnh;
       rigScript(qa, [
         [0, {}],
-        [110, { x: sdX(qa, HOME_U), crouch: 0.54, lean: 0.2, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0 }, 'out'],
-        [200, { x: sdX(qa, HOME_U - 30), crouch: 0.36, lean: 0.4, charge: 0.5, ghost: 1, rot: 0 }, 'in'],
-        [270, { x: sdX(qa, STRIKE_U), crouch: 0.28, lean: 0.46, charge: 0.2, aura: 0.5, ghost: 1 }, 'out'],
-        [335, { x: sdX(qa, STRIKE_U + 10), crouch: 0.34, lean: -0.28, charge: 0, ghost: 0.4 }, 'out'],
-        [565, { x: sdX(qa, HOME_U + 16), crouch: 0.38, lean: -0.42, flash: 1, ghost: 0.4 }, 'out'],
-        [630, { flash: 0.25 }, 'lin'],
-        [680, { x: sdX(qa, HOME_U + 24), lean: -0.26, crouch: 0.42, flash: 0.25, ghost: 0.2 }, 'out'],
-        [920, { x: sdX(qa, HOME_U + 12), lean: 0.02, crouch: 0.24, flash: 0, ghost: 0 }, 'inout'],
-        [1260, { x: sdX(qa, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0 }, 'inout']
+        [120, { x: sdX(qa, HOME_U + 8), crouch: 0.58, lean: -0.18, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1 }, 'out'],
+        [200, { x: sdX(qa, HOME_U + 14), crouch: 0.66, lean: -0.24, charge: 0.8, aura: 0.55, ghost: 0, atk: 0 }, 'inout'],
+        [300, { x: sdX(qa, STRIKE_U - 2), crouch: 0.26, lean: 0.46, charge: 0.2, aura: 0.6, ghost: 1, jump: 6, atk: 1, scale: 1.08 }, 'lin'],
+        [372, qaDodgedByGuard ? { x: sdX(qa, STRIKE_U + 8), crouch: 0.3, lean: 0.4, charge: 0, ghost: 0.5, jump: 0, atk: 1 } : { x: sdX(qa, STRIKE_U + 10), jump: 12, crouch: 0.32, lean: -0.36, charge: 0, ghost: 0.5, atk: 1 }, 'out'],
+        [500, { x: sdX(qa, HOME_U + 16), jump: 0, crouch: 0.36, lean: -0.2, flash: qaDodgedByGuard ? 0 : 0.5, ghost: 0.3, atk: 0 }, 'out'],
+        [578, { x: sdX(qa, HOME_U + 40), jump: 6, crouch: 0.5, lean: -0.46, flash: 1, ghost: 0.4, atk: 0 }, 'out'],
+        [618, { flash: 0.3 }, 'lin'],
+        [730, { x: sdX(qa, HOME_U + 46), jump: 0, crouch: 0.42, lean: -0.3, flash: 0.25, ghost: 0.5, atk: 0 }, 'out'],
+        [1010, { x: sdX(qa, HOME_U + 36), crouch: 0.28, lean: 0.02, flash: 0, ghost: 0, atk: 0 }, 'inout'],
+        [1380, { x: sdX(qa, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']
       ]);
       var gKeys = [
         [0, {}],
-        [90, { x: sdX(gsr, HOME_U), crouch: 0.34, lean: 0.04, guard: 1, ghost: 0 }, 'out'],
-        [270, { crouch: 0.4, lean: 0.0, guard: 1 }, 'out']
+        [100, { x: sdX(gsr, HOME_U), crouch: 0.36, lean: 0.04, guard: 1, ghost: 0, charge: 0, atk: 0 }, 'out'],
+        [330, { crouch: 0.44, lean: 0.0, guard: 1, atk: 0 }, 'out']
       ];
       if (qaDodgedByGuard) {
-        gKeys.push([300, { x: sdX(gsr, HOME_U + 10), jump: 28, rot: -6.283, crouch: 0.48, lean: -0.14, guard: 0.3, ghost: 1 }, 'out']);
-        gKeys.push([480, { x: sdX(gsr, HOME_U), jump: 0, rot: 0, crouch: 0.4, lean: 0.04, guard: 0.5, ghost: 0 }, 'in']);
+        gKeys.push([372, { x: sdX(gsr, HOME_U + 12), jump: 30, rot: -6.283, crouch: 0.48, lean: -0.16, guard: 0.3, ghost: 1, atk: 0 }, 'out']);
+        gKeys.push([560, { x: sdX(gsr, HOME_U), jump: 0, rot: 0, crouch: 0.4, lean: 0.04, guard: 0.5, ghost: 0, atk: 0 }, 'in']);
       } else {
-        gKeys.push([330, { x: sdX(gsr, HOME_U), crouch: 0.46, lean: -0.08, guard: 0.6, ghost: 0 }, 'out']);
+        gKeys.push([378, { x: sdX(gsr, HOME_U + 2), crouch: 0.48, lean: -0.1, guard: 0.65, ghost: 0, atk: 0 }, 'out']);
       }
-      gKeys.push([430, { x: sdX(gsr, HOME_U + 4), crouch: 0.44, lean: -0.12, charge: 0.5, guard: 0.3, ghost: 0 }, 'out']);
-      gKeys.push([540, { x: sdX(gsr, HOME_U - 40), jump: 8, crouch: 0.24, lean: 0.4, charge: 0.2, guard: 0, ghost: 1, aura: 0.5 }, 'in']);
-      gKeys.push([600, { crouch: 0.28, lean: 0.36, jump: 0, ghost: 0.3 }, 'out']);
-      gKeys.push([860, { x: sdX(gsr, HOME_U - 26), crouch: 0.22, lean: 0.08, charge: 0, ghost: 0, aura: 0 }, 'inout']);
-      gKeys.push([1180, { x: sdX(gsr, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, aura: 0.16, ghost: 0 }, 'inout']);
+      gKeys.push([420, { x: sdX(gsr, HOME_U + 16), crouch: 0.58, lean: -0.26, charge: 0.6, guard: 0.2, ghost: 0, atk: 0, jump: 0 }, 'out']);
+      gKeys.push([478, { x: sdX(gsr, HOME_U + 20), crouch: 0.66, lean: -0.3, charge: 0.7, guard: 0, atk: 0 }, 'inout']);
+      gKeys.push([560, { x: sdX(gsr, HOME_U - 36), jump: 12, crouch: 0.24, lean: 0.46, charge: 0.15, guard: 0, ghost: 1, aura: 0.6, atk: 1, scale: 1.08 }, 'lin']);
+      gKeys.push([625, { x: sdX(gsr, HOME_U - 34), jump: 0, crouch: 0.32, lean: 0.36, ghost: 0.3, atk: 1, scale: 1.02 }, 'out']);
+      gKeys.push([920, { x: sdX(gsr, HOME_U - 24), crouch: 0.22, lean: 0.08, charge: 0, ghost: 0, aura: 0, atk: 1 }, 'inout']);
+      gKeys.push([1320, { x: sdX(gsr, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']);
       rigScript(gsr, gKeys);
 
-      await waitUntil(T, 100); SFX.whoosh();
-      await waitUntil(T, 200); addDustAt(rigX(qa), G.groundY + 1, 8, qa === 'L' ? -1 : 1, 1.2);
-      await waitUntil(T, 250); addSlash(qa, 'quick', qa === 'L' ? myColor : enColor, qa === 'L' ? myEnh : enEnh);
-      await waitUntil(T, 275);
+      await waitUntil(T, 120); windupFx(qa, qaCol, false);
+      await waitUntil(T, 210); SFX.whoosh(); dashFx(qa, qaCol);
+      await waitUntil(T, 278); addSlash(qa, 'quick', qaCol, qaEnh); SFX.whoosh();
+      await waitUntil(T, 358);
       if (qaDodgedByGuard) {
-        SFX.whoosh(); addDustAt(rigX(gsr), G.groundY + 1, 8, gsr === 'L' ? -0.8 : 0.8, 1.2);
+        SFX.whoosh(); addDustAt(rigX(gsr), G.groundY + 1, 8, gsr === 'L' ? -0.85 : 0.85, 1.2);
         floatText('회피!', gsr === 'L' ? 30 : 70, 28, 'miss');
       } else {
-        var cp3 = contactPoint(gsr);
-        SFX.parry(); hitStop(60); addShake(5, 220); addRing(cp3.x, cp3.y, 6, 70 * k, '#93c5fd', 340, 3);
-        addSparks(cp3.x, cp3.y, 18, '#bfdbfe', 280, 0, 480); addFlash('#93c5fd', 0.22, 100);
+        var pcp = contactPoint(gsr, qa);
+        addSlash(gsr, 'guard', '#3b82f6', gEnh);
+        addRing(pcp.x, pcp.y, 8, 86 * k, '#93c5fd', 380, 3.4);
+        addSparks(pcp.x, pcp.y, 22, '#bfdbfe', 320, 0, 500); addSparks(pcp.x, pcp.y, 8, '#ffffff', 380, 0, 320);
+        addGlint(pcp.x, pcp.y, '#bfdbfe', 240, 20);
+        addFlash('#93c5fd', 0.16, 100); SFX.parry(); hitStop(70); addShake(6, 240);
+        floatText('받아냈다!', gsr === 'L' ? 30 : 70, 30, 'skill');
       }
-      await waitUntil(T, 500); addSlash(gsr, 'heavy', gCol, gEnh); SFX.whoosh();
-      await waitUntil(T, 560);
-      var cp4 = contactPoint(qa);
-      addSparks(cp4.x, cp4.y, 22, '#bfdbfe', 340, 0, 520); addRing(cp4.x, cp4.y, 5, 90 * k, '#93c5fd', 360, 3);
-      SFX.clang(); SFX.hit(); hitStop(70); addShake(8, 280); addFlash('#93c5fd', 0.2, 110);
+      await waitUntil(T, 420); windupFx(gsr, gCol, true);
+      await waitUntil(T, 482); SFX.whoosh(); dashFx(gsr, gCol);
+      await waitUntil(T, 548); addSlash(gsr, 'thrust', gCol, gEnh); SFX.whoosh();
+      await waitUntil(T, 578);
+      var cp4 = contactPoint(qa, gsr);
+      addSparks(cp4.x, cp4.y, 26, '#bfdbfe', 360, 0, 520); addSparks(cp4.x, cp4.y, 10, '#ffffff', 320, 0, 460);
+      addRing(cp4.x, cp4.y, 5, 100 * k, '#93c5fd', 380, 3.4);
+      SFX.clang(); SFX.hit(); hitStop(80); addShake(9, 300); addFlash('#93c5fd', 0.16, 110);
       floatText('반격!', 50, 34, 'skill');
-      addDustAt(rigX(qa), G.groundY + 1, 8, qa === 'L' ? -1 : 1, 1.2);
-      await waitUntil(T, 640);
+      addDustAt(rigX(qa), G.groundY + 1, 10, qa === 'L' ? -1 : 1, 1.25);
+      await waitUntil(T, 660);
       applyDuelNumbers(ev, newState);
-      await waitUntil(T, 1000);
-      if (finished) { finishAnim(ev); await waitUntil(T, 1500); }
-      else { $('cueBox').textContent = ev.enemy_cue || ''; $('roundBadge').textContent = 'ROUND ' + (newState.duel.round || (ev.round + 1)); }
+      await waitUntil(T, 760); addDustAt(rigX(qa), G.groundY + 1, 7, qa === 'L' ? -1 : 1, 1.0);
+      await waitUntil(T, 1140);
+      if (finished) { finishAnim(ev); await waitUntil(T, 1600); }
+      else { setNextCue(ev, newState); }
       return;
     }
 
-    /* ─── 안전망: 일반 타격 ─── */
+    /* ─── 일반 타격 (안전망) ─── */
     var atkSide = (myMove === '강격' || myMove === '속격' || myMove === '필살기') ? 'L' : 'R';
     var dSide = other(atkSide);
     var atkCol = atkSide === 'L' ? myColor : enColor;
     rigScript(atkSide, [
       [0, {}],
-      [120, { x: sdX(atkSide, HOME_U - 2), crouch: 0.4, lean: -0.06, charge: 0.65, aura: 0.5, ghost: 0, jump: 0, guard: 0 }, 'out'],
-      [220, { x: sdX(atkSide, HOME_U - 30), crouch: 0.18, lean: 0.32, charge: 0.45, aura: 0.55, jump: 12, ghost: 1, rot: 0 }, 'in'],
-      [300, { x: sdX(atkSide, STRIKE_U), crouch: 0.4, lean: 0.46, charge: 0, aura: 0.5, jump: 0, ghost: 0.4 }, 'out'],
-      [380, { crouch: 0.42, lean: 0.32, ghost: 0, aura: 0.3 }, 'out'],
-      [520, { x: sdX(atkSide, STRIKE_U + 8), crouch: 0.4, lean: 0.28, ghost: 0.2 }, 'out'],
-      [800, { x: sdX(atkSide, STRIKE_U + 22), crouch: 0.24, lean: 0.1, ghost: 0, aura: 0 }, 'inout'],
-      [1150, { x: sdX(atkSide, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0 }, 'inout']
+      [130, { x: sdX(atkSide, HOME_U + 10), crouch: 0.5, lean: -0.22, charge: 0.65, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1, rot: 0 }, 'out'],
+      [240, { x: sdX(atkSide, HOME_U + 16), crouch: 0.62, lean: -0.26, charge: 0.75, aura: 0.55, jump: 0, atk: 0 }, 'inout'],
+      [340, { x: sdX(atkSide, STRIKE_U), crouch: 0.3, lean: 0.46, charge: 0, aura: 0.6, jump: 8, ghost: 0.9, atk: 1, scale: 1.08 }, 'lin'],
+      [420, { crouch: 0.34, lean: 0.42, jump: 0, ghost: 0.4, atk: 1, scale: 1.04 }, 'out'],
+      [560, { x: sdX(atkSide, STRIKE_U + 10), crouch: 0.4, lean: 0.26, ghost: 0.2, atk: 1 }, 'out'],
+      [840, { x: sdX(atkSide, STRIKE_U + 22), crouch: 0.24, lean: 0.1, ghost: 0, aura: 0, atk: 1 }, 'inout'],
+      [1220, { x: sdX(atkSide, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
     ]);
     var dodgeDef2 = (dSide === 'R') ? dodgeEn : dodgeMe;
     if (dodgeDef2) {
       rigScript(dSide, [
         [0, {}],
-        [230, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0 }, 'out'],
-        [300, { x: sdX(dSide, DODGE_U), jump: 34, rot: -6.283, crouch: 0.48, lean: -0.18, guard: 0, ghost: 1 }, 'out'],
-        [560, { jump: 0, rot: 0, x: sdX(dSide, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0 }, 'in'],
-        [880, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, ghost: 0, aura: 0.16 }, 'inout']
+        [250, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0, atk: 0 }, 'out'],
+        [345, { x: sdX(dSide, DODGE_U), jump: 34, rot: -6.283, crouch: 0.48, lean: -0.18, guard: 0, ghost: 1, atk: 0 }, 'out'],
+        [610, { jump: 0, rot: 0, x: sdX(dSide, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in'],
+        [940, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, ghost: 0, aura: 0.16, atk: 0 }, 'inout']
       ]);
     } else {
       rigScript(dSide, [
         [0, {}],
-        [230, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0 }, 'out'],
-        [300, { x: sdX(dSide, HOME_U + 4), crouch: 0.46, lean: -0.3, guard: 0.1, flash: 1, ghost: 0, rot: 0 }, 'out'],
-        [360, { flash: 0.25 }, 'lin'],
-        [420, { x: sdX(dSide, HOME_U + 14), crouch: 0.38, lean: -0.18, flash: 0.25, ghost: 0.4, guard: 0 }, 'out'],
-        [700, { x: sdX(dSide, HOME_U + 8), crouch: 0.24, lean: 0.04, flash: 0, ghost: 0 }, 'inout'],
-        [1000, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, aura: 0.16, ghost: 0 }, 'inout']
+        [250, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0, atk: 0 }, 'out'],
+        [345, { x: sdX(dSide, HOME_U + 6), crouch: 0.46, lean: -0.34, guard: 0.1, flash: 1, ghost: 0, rot: 0, atk: 0 }, 'out'],
+        [385, { flash: 0.25 }, 'lin'],
+        [460, { x: sdX(dSide, HOME_U + 34), jump: 0, crouch: 0.4, lean: -0.24, flash: 0.25, ghost: 0.5, guard: 0, atk: 0 }, 'out'],
+        [740, { x: sdX(dSide, HOME_U + 26), crouch: 0.24, lean: 0.04, flash: 0, ghost: 0, atk: 0 }, 'inout'],
+        [1060, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, aura: 0.16, ghost: 0, atk: 0 }, 'inout']
       ]);
     }
-    await waitUntil(T, 120); SFX.whoosh();
-    await waitUntil(T, 220); addDustAt(rigX(atkSide), G.groundY + 1, 8, atkSide === 'L' ? -0.9 : 0.9, 1.2);
-    await waitUntil(T, 290); addSlash(atkSide, myMove === '속격' || enMove === '속격' ? 'quick' : 'heavy', atkCol, atkSide === 'L' ? myEnh : enEnh);
-    await waitUntil(T, 330);
-    if (dodgeDef2) { SFX.whoosh(); addDustAt(rigX(dSide), G.groundY + 1, 8, dSide === 'L' ? -0.8 : 0.8, 1.2); }
+    await waitUntil(T, 130); windupFx(atkSide, atkCol, true);
+    await waitUntil(T, 250); SFX.whoosh(); dashFx(atkSide, atkCol);
+    await waitUntil(T, 320); addSlash(atkSide, myMove === '속격' || enMove === '속격' ? 'quick' : 'heavy', atkCol, atkSide === 'L' ? myEnh : enEnh);
+    await waitUntil(T, 348);
+    if (dodgeDef2) { SFX.whoosh(); addDustAt(rigX(dSide), G.groundY + 1, 8, dSide === 'L' ? -0.85 : 0.85, 1.2); }
     else {
-      var cp5 = contactPoint(dSide);
-      addSparks(cp5.x, cp5.y, 24, '#fca5a5', 340, 0, 520); addRing(cp5.x, cp5.y, 5, 90 * k, '#fca5a5', 340, 3);
-      hitStop(70); addShake(8, 280); addFlash('#ffffff', 0.2, 90); SFX.hit();
+      var cp5 = contactPoint(dSide, atkSide);
+      addSparks(cp5.x, cp5.y, 28, '#fca5a5', 360, 0, 520); addRing(cp5.x, cp5.y, 5, 90 * k, '#fca5a5', 340, 3);
+      hitStop(75); addShake(8, 280); addFlash('#ffffff', 0.17, 90); SFX.hit(); SFX.clang();
+      addDustAt(rigX(dSide), G.groundY + 1, 9, dSide === 'L' ? -1 : 1, 1.15);
     }
-    await waitUntil(T, 420); applyDuelNumbers(ev, newState);
-    await waitUntil(T, 980);
-    if (finished) { finishAnim(ev); await waitUntil(T, 1500); }
-    else { $('cueBox').textContent = ev.enemy_cue || ''; $('roundBadge').textContent = 'ROUND ' + (newState.duel.round || (ev.round + 1)); }
+    await waitUntil(T, 430); applyDuelNumbers(ev, newState);
+    await waitUntil(T, 1020);
+    if (finished) { finishAnim(ev); await waitUntil(T, 1560); }
+    else { setNextCue(ev, newState); }
   }
 
   async function doDuelStart(tier, opponent) {
