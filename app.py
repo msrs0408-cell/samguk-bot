@@ -136,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.8.5"
+APP_VERSION = "1.9.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -680,12 +680,13 @@ CONTEST_WIN_WEEK_SCORE = 20        # 승리 시 주간 3국 점수 +20
 GENERAL_GRADES = ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"]
 GENERAL_GACHA_RATES = {"천하무쌍": 5, "일품 명장": 12, "절세 맹장": 28, "선봉 무장": 55}
 # 등급별 기본 능력 — 전투력은 calc_power 1:1 기준(병사 1명 = 10 전투력)에 맞춘 체감 병력 보너스
-#   천하무쌍 = +120명분, 일품 명장 = +70명분, 절세 맹장 = +45명분, 선봉 무장 = +25명분
+#   [v1.9.0] 체감 2배 상향 — 천하무쌍 +500명분 / 일품 명장 +300명분 / 절세 맹장 +200명분 / 선봉 무장 +120명분
+#   (가장 낮은 선봉 무장 Lv.1 +0돌도 2티어 +20강 검 기여 atk 580 / def 203 / hp 986 을 웃돈다)
 GENERAL_GRADE_INFO = {
-    "천하무쌍": {"color": "#fbbf24", "power": 1200, "hp": 1350, "atk": 155, "def": 70, "icon": "👑"},
-    "일품 명장": {"color": "#a855f7", "power": 700, "hp": 1180, "atk": 132, "def": 62, "icon": "💜"},
-    "절세 맹장": {"color": "#38bdf8", "power": 450, "hp": 1060, "atk": 118, "def": 56, "icon": "💠"},
-    "선봉 무장": {"color": "#94a3b8", "power": 250, "hp": 960, "atk": 104, "def": 52, "icon": "🗡"},
+    "천하무쌍": {"color": "#fbbf24", "power": 5000, "hp": 3900, "atk": 1100, "def": 390, "icon": "👑"},
+    "일품 명장": {"color": "#a855f7", "power": 3000, "hp": 3100, "atk": 860, "def": 310, "icon": "💜"},
+    "절세 맹장": {"color": "#38bdf8", "power": 2000, "hp": 2600, "atk": 720, "def": 260, "icon": "💠"},
+    "선봉 무장": {"color": "#94a3b8", "power": 1200, "hp": 2200, "atk": 620, "def": 220, "icon": "🗡"},
 }
 GENERAL_GRADE_ORDER = ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"]
 GENERAL_STAR_MAX = 5
@@ -821,7 +822,7 @@ GENERALS = {
 }
 # ── ⚔️ 사선 일기토 ──
 DAILY_DUEL_LIMIT = 10              # [v1.8.2] 하루 10회 — 유저 간 대결(PvP) 전용 (KST 자정 리셋 · 시즌 랭킹 점수·출전 반영)
-DUEL_AI_DAILY_LIMIT = 20           # [v1.8.2] AI 수련(초급/중급/상급/여포) 하루 20회 — PvP 10회와 별도 집계 · 시즌 랭킹 점수·출전 미반영
+DUEL_AI_DAILY_LIMIT = 20           # [v1.8.2] 연습 수련(초급/중급/상급/여포) 하루 20회 — PvP 10회와 별도 집계 · 시즌 랭킹 점수·출전 미반영
 DUEL_QI_MAX = 3
 DUEL_BASE_CRIT = 10.0
 DUEL_CRIT_MULT = 1.6
@@ -2125,7 +2126,7 @@ def weapon_resonates(player: dict, gen_name: str) -> bool:
 
 def general_power_bonus(player: dict) -> int:
     """대표 장군의 전투력 보너스 — 대표 장군이 없으면 0(기존 13명 전투력 100% 보존).
-    등급 기본(천하무쌍 1200 / 일품 700 / 절세 450 / 선봉 250) × 레벨(1+0.05×(Lv-1)) × 돌파(1+0.12×돌) × 공명(×1.15) × 관우 검 강화(+35%)."""
+    등급 기본(천하무쌍 5000 / 일품 3000 / 절세 2000 / 선봉 1200) × 레벨(1+0.05×(Lv-1)) × 돌파(1+0.12×돌) × 공명(×1.15) × 관우 검 강화(+35%)."""
     gname = active_general_name(player)
     if not gname:
         return 0
@@ -2149,8 +2150,8 @@ def general_troop_equiv(player: dict) -> int:
 
 
 def general_matchup_bonus(attacker: dict, defender: dict, mode: str = "contest") -> float:
-    """장군 대결 보정(%p, ±6.0 상한) — 양측 모두 대표 장군이 없으면 0.0(기존 규칙 100% 동일).
-    전투력 차이 비율 ×12(±6%p) + 지휘 스킬(영지쟁탈/전쟁 +2%p, 조인 수비 보정 -2%p)."""
+    """장군 대결 보정(%p, ±15.0 상한) — 양측 모두 대표 장군이 없으면 0.0(기존 규칙 100% 동일).
+    [v1.9.0] 전투력 차이 비율 ×30(±15%p, 병종 삼각상성 ±10%p보다 무겁게 체감) + 지휘 스킬(영지쟁탈/전쟁 +2%p, 조인 수비 보정 -2%p)."""
     ag = active_general_name(attacker)
     dg = active_general_name(defender)
     if not ag and not dg:
@@ -2158,11 +2159,11 @@ def general_matchup_bonus(attacker: dict, defender: dict, mode: str = "contest")
     ap = general_power_bonus(attacker)
     dp = general_power_bonus(defender)
     total = ap + dp
-    base = ((ap - dp) / total * 12.0) if total > 0 else 0.0
+    base = ((ap - dp) / total * 30.0) if total > 0 else 0.0
     afx = general_effects(ag)
     dfx = general_effects(dg)
     extra = float(afx.get(mode + "_bonus", 0.0) or 0.0) - float(dfx.get("defense_bonus", 0.0) or 0.0)
-    return round(max(-6.0, min(6.0, base + extra)), 1)
+    return round(max(-15.0, min(15.0, base + extra)), 1)
 
 
 def general_battle_line(player: dict, label: str = "대표 장군") -> str:
@@ -3621,45 +3622,80 @@ MAP_PAGE_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>삼국의 서막 — 천하 영지 지도</title>
 <style>
-  :root { color-scheme: dark; }
+  /* ══ [v1.9.0] 고지도·전략실 테마 — 따뜻한 양피지 지도 두루마리와 먹 · 주홍 도장 ══ */
+  :root { color-scheme: light; --paper:#f3ead8; --paper-2:#e6d5b8; --ink:#2c2015; --ink-soft:#5c4a37;
+          --walnut:#5e4630; --walnut-2:#8a6d4b; --cinnabar:#a83226; --brass:#9e762c;
+          --shu:#246b45; --wei:#254b82; --wu:#b33627; }
   * { box-sizing: border-box; }
-  body { margin:0; padding:14px 12px 40px; background:#0b1020; color:#e2e8f0;
-         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; }
+  body { margin:0; padding:16px 12px 44px; color:var(--ink); min-height:100vh;
+         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
+         background-color:var(--paper);
+         background-image:
+           radial-gradient(120% 90% at 50% 0%, rgba(255,251,238,.92) 0%, rgba(240,227,203,.42) 46%, rgba(214,193,155,.62) 100%),
+           repeating-linear-gradient(0deg, rgba(94,70,48,.05) 0 1px, rgba(0,0,0,0) 1px 4px),
+           repeating-linear-gradient(90deg, rgba(94,70,48,.035) 0 1px, rgba(0,0,0,0) 1px 6px),
+           linear-gradient(135deg, #f5eddc 0%, #eadcc2 56%, #e6d5b8 100%);
+         background-attachment: fixed; }
   .wrap { max-width: 980px; margin: 0 auto; }
-  h1 { font-size: 22px; margin: 4px 0 4px; color:#fbbf24; }
-  .sub { color:#94a3b8; font-size: 13px; margin: 0 0 12px; }
+  .topnav { display:flex; gap:7px; justify-content:flex-end; flex-wrap:wrap; margin-bottom:10px; }
+  .topnav a { display:inline-block; padding:6px 12px; border-radius:4px; font-size:12.5px; font-weight:800;
+              color:var(--ink); text-decoration:none; background:#fbf5e8; border:1.5px solid var(--walnut);
+              box-shadow:2px 2px 0 rgba(94,70,48,.26); }
+  .topnav a.me { background:var(--cinnabar); color:#fff8ec; border-color:#7c2017; }
+  .topnav a:active { transform:translate(1px,1px); }
+  h1 { font-family:"Batang","Nanum Myeongjo","Times New Roman",Georgia,serif; font-size:24px; line-height:1.25;
+       margin:2px 0 5px; color:#241a10; letter-spacing:-.01em; }
+  h1 .stamp { display:inline-block; font-family:inherit; font-size:12px; vertical-align:middle; padding:2px 8px 3px; margin-left:7px;
+             border-radius:4px; background:var(--cinnabar); color:#fff6e4; letter-spacing:.1em;
+             box-shadow:inset 0 0 0 1.5px rgba(255,240,214,.55), 1px 1px 0 rgba(90,20,12,.35); }
+  .sub { color:var(--ink-soft); font-size:13px; margin: 0 0 13px; line-height:1.5; }
   .factions { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:14px; }
-  .faction { border-radius:12px; padding:10px 8px; background:#111a33; border:1px solid #26304d; text-align:center; }
-  .faction .fname { font-weight:800; font-size:15px; margin-bottom:4px; }
-  .faction .fnum { font-size:12px; color:#cbd5e1; line-height:1.45; }
-  .faction.lead { outline: 2px solid #fbbf24; }
-  .grid { display:grid; grid-template-columns: 1fr; gap:10px; }
+  .faction { border-radius:8px; padding:10px 8px; text-align:center; background:#faf3e4;
+             border:1.5px solid var(--walnut-2);
+             box-shadow: inset 0 0 0 3px #f4ead7, inset 0 0 0 4px rgba(94,70,48,.32), 0 2px 0 rgba(94,70,48,.18); }
+  .faction .fname { font-family:"Batang","Nanum Myeongjo",serif; font-weight:900; font-size:16px; margin-bottom:4px; letter-spacing:.02em; }
+  .faction .fnum { font-size:12px; color:#3d2f21; line-height:1.5; }
+  .faction .fnum b { color:#1f160d; }
+  .faction.lead { border-color:var(--cinnabar); box-shadow: inset 0 0 0 3px #f8ecd8, inset 0 0 0 4px rgba(168,50,38,.5), 0 0 0 1.5px rgba(168,50,38,.35); }
+  .grid { display:grid; grid-template-columns: 1fr; gap:12px; }
   @media (min-width: 560px) { .grid { grid-template-columns: repeat(2, 1fr); } }
   @media (min-width: 900px) { .grid { grid-template-columns: repeat(3, 1fr); } }
-  .card { background:#111a33; border:1px solid #26304d; border-radius:14px; overflow:hidden; }
-  .card .art { position:relative; }
-  .card img { width:100%; height:auto; display:block; background:#0b1020; aspect-ratio: 800 / 400; object-fit:cover; }
-  .badge { position:absolute; top:8px; left:8px; font-size:11px; font-weight:800; padding:3px 8px; border-radius:99px; color:#0b1020; }
-  .lv { position:absolute; top:8px; right:8px; font-size:12px; font-weight:800; padding:3px 8px; border-radius:99px; background:#0b1020cc; color:#fde68a; border:1px solid #fbbf2455; }
+  .card { background:#fbf5e8; border:1.5px solid var(--walnut); border-radius:6px; overflow:hidden;
+          box-shadow: inset 0 0 0 3px #f5ecda, inset 0 0 0 4px rgba(94,70,48,.26), 0 3px 0 rgba(94,70,48,.16); }
+  .card .art { position:relative; border-bottom:1.5px solid var(--walnut-2); }
+  .card img { width:100%; height:auto; display:block; background:var(--paper-2); aspect-ratio: 800 / 400; object-fit:cover;
+              filter: sepia(.14) saturate(.96) contrast(1.02); }
+  .badge { position:absolute; top:8px; left:8px; font-size:11px; font-weight:900; letter-spacing:.04em;
+           padding:3px 9px; border-radius:3px; color:#fff8ec;
+           box-shadow:0 1px 0 rgba(0,0,0,.28), inset 0 0 0 1px rgba(255,244,224,.45); }
+  .lv { position:absolute; top:8px; right:8px; font-size:12px; font-weight:900; padding:3px 8px; border-radius:3px;
+        background:#fbf2dd; color:#6e4208; border:1.5px solid var(--brass); box-shadow:0 1px 0 rgba(0,0,0,.18); }
   .body { padding:10px 12px 12px; }
-  .name { font-size:17px; font-weight:800; display:flex; align-items:center; justify-content:space-between; }
-  .name small { font-size:12px; color:#94a3b8; font-weight:500; }
-  .meta { font-size:13px; color:#cbd5e1; margin-top:5px; }
-  .meta b { color:#f8fafc; }
-  .empty { color:#94a3b8; }
-  .owner-w { color:#93c5fd; } .owner-s { color:#86efac; } .owner-o { color:#fca5a5; }
-  footer { margin-top:18px; font-size:12px; color:#64748b; text-align:center; line-height:1.6; }
+  .name { font-family:"Batang","Nanum Myeongjo",serif; font-size:18px; font-weight:900; color:#241a10;
+          display:flex; align-items:center; justify-content:space-between; gap:6px; }
+  .name small { font-family:"Apple SD Gothic Neo","Noto Sans KR",sans-serif; font-size:12px; color:#6b563f; font-weight:700; }
+  .meta { font-size:13px; color:#3f3021; margin-top:5px; }
+  .meta b { color:#1f160d; }
+  .empty { color:#6b563f; font-style:italic; }
+  .owner-w { color:var(--wei); font-weight:900; } .owner-s { color:var(--shu); font-weight:900; } .owner-o { color:var(--wu); font-weight:900; }
+  footer { margin-top:20px; padding-top:10px; font-size:12px; color:var(--ink-soft); text-align:center; line-height:1.7;
+           border-top:1.5px solid rgba(94,70,48,.45); }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>🗺️ 삼국의 서막 — 천하 영지 지도</h1>
+  <nav class="topnav">
+    <a class="me" href="/지도">🗺️ 지도</a>
+    <a href="/거래소">🏪 거래소</a>
+    <a href="/전장">⚔️ 전장</a>
+  </nav>
+  <h1>🗺️ 삼국의 서막 — 천하 영지 지도 <span class="stamp">천하대세</span></h1>
   <p class="sub">총 15개 영지 (산 &lt; 일반영지 &lt; 궁) · 점령 세력 · 영지 강화 +Lv 실시간 현황</p>
 
   <div class="factions">
     {% for f in factions %}
     <div class="faction {% if f.lead %}lead{% endif %}">
-      <div class="fname" style="color: {{ f.color }};">{{ f.name }}</div>
+      <div class="fname" style="color: {{ f.map_color }};">{{ f.name }}</div>
       <div class="fnum">주간 점수 <b>{{ f.score }}점</b><br>주군 {{ f.players }}명 · 영지 {{ f.territories }}곳</div>
     </div>
     {% endfor %}
@@ -3715,18 +3751,20 @@ def world_map():
 
     best_score = max((v["score"] for v in totals.values()), default=0)
     factions = []
+    map_faction_ink = {"촉(蜀)": "#246b45", "위(魏)": "#254b82", "오(吳)": "#b33627"}
     for f in FACTIONS:
         v = totals[f]
         factions.append({
             "name": f,
             "color": FACTION_COLORS.get(f, "#fbbf24"),
+            "map_color": map_faction_ink.get(f, "#5e4630"),
             "score": v["score"],
             "players": v["players"],
             "territories": v["territories"],
             "lead": best_score > 0 and v["score"] == best_score,
         })
 
-    rank_color = {"산": "#64748b", "일반영지": "#2563eb", "궁": "#d97706"}
+    rank_color = {"산": "#6b5a3e", "일반영지": "#254b82", "궁": "#a83226"}
     cards = []
     for ter in TERRITORIES:
         name = ter["name"]
@@ -5449,7 +5487,7 @@ def _cmd_war(db, player, uid, now, args: list):
     mine_eff = mine + gen_mine
     theirs_eff = theirs + gen_theirs
     base_chance = war_win_chance(mine_eff, theirs_eff)  # 전투력 미반영 — 병력(+장군 체감 병력)만
-    # [v1.7.0] 삼각상성 보정(±10.0%p) + [v1.8.0] 장군 대결 보정(±6.0%p)을 가산 후 10~90% 클램프
+    # [v1.7.0] 삼각상성 보정(±10.0%p) + [v1.9.0] 장군 대결 보정(±15.0%p)을 가산 후 10~90% 클램프
     matchup_pct = troop_matchup_bonus_pct(player, opp)
     gen_pct = general_matchup_bonus(player, opp, "war")
     chance = round(max(0.10, min(0.90, base_chance + (matchup_pct + gen_pct) / 100.0)), 4)
@@ -6786,7 +6824,7 @@ def _territory_shield_until(db: dict, name: str) -> int:
 
 
 def territory_contest_chance(attacker: dict, defender: dict, ter_lv: int):
-    """(최종%, 기본%, 요새 차감%p) — 전투력 비율 25~85% − (Lv-1)×3%p + 병종 상성(±10%p) + 장군 대결(±6%p), 최종 20~80% 클램프.
+    """(최종%, 기본%, 요새 차감%p) — 전투력 비율 25~85% − (Lv-1)×3%p + 병종 상성(±10%p) + 장군 대결(±15%p), 최종 20~80% 클램프.
     [v1.8.0] 장군이 없으면 장군 보정은 0이라 기존 수치와 100% 동일."""
     a = max(0, calc_power(attacker))
     d = max(0, calc_power(defender))
@@ -7674,54 +7712,156 @@ TRADE_LOGIN_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>삼국의 서막 — 웹 거래소</title>
 <style>
-  :root { color-scheme: dark; }
+  /* ══ [v1.9.0] 비취·객잔 상단 저잣거리 테마 — 깊은 청자 옥빛 전표와 금화 · 주홍 가격표 ══ */
+  :root { color-scheme: dark; --jade-bg:#0e1f1c; --jade-deep:#0a1715; --jade-card:#18312d; --jade-card2:#142925;
+          --jade-line:#2e5c52; --jade-hi:#4a8578; --ivory:#f6efe2; --ivory-dim:#c8d6cb; --gold:#e8b948;
+          --gold-hi:#f8d97e; --gold-deep:#a8761f; --cinnabar:#d85a4a; }
   * { box-sizing: border-box; }
-  body { margin:0; padding:14px 12px 40px; background:radial-gradient(120% 60% at 50% 0%, #14203c 0%, #0b1020 55%, #070b16 100%); color:#e2e8f0;
-         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; min-height:100vh; }
-  .wrap { max-width: 560px; margin: 0 auto; }
-  .hero { position:relative; border-radius:18px; overflow:hidden; border:1px solid #2a3554; margin-bottom:14px;
-          box-shadow:0 14px 34px rgba(0,0,0,.45), inset 0 0 0 1px rgba(251,191,36,.08); }
-  .hero-img { display:block; width:100%; aspect-ratio:2/1; object-fit:cover; }
-  .hero-scrim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(7,11,22,.06) 0%, rgba(7,11,22,.18) 40%, rgba(7,11,22,.82) 78%, #0b1020 100%); }
+  body { margin:0; padding:14px 12px 46px; color:var(--ivory); min-height:100vh;
+         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
+         background-color:#0e1f1c;
+         background-image:
+           radial-gradient(95% 42% at 50% 0%, rgba(232,185,72,.24) 0%, rgba(232,185,72,.07) 36%, rgba(14,31,28,0) 66%),
+           radial-gradient(60% 34% at 6% 24%, rgba(226,128,64,.13) 0%, rgba(14,31,28,0) 62%),
+           radial-gradient(60% 34% at 94% 20%, rgba(226,128,64,.13) 0%, rgba(14,31,28,0) 62%),
+           linear-gradient(160deg, #162d29 0%, #0e1f1c 52%, #0a1715 100%);
+         background-attachment: fixed; }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  .topnav { display:flex; gap:7px; justify-content:flex-end; flex-wrap:wrap; margin-bottom:10px; }
+  .topnav a { display:inline-block; padding:6px 12px; border-radius:99px; font-size:12.5px; font-weight:800; text-decoration:none;
+              color:var(--ivory); background:#142925; border:1px solid var(--jade-line); box-shadow:0 2px 0 rgba(0,0,0,.38); }
+  .topnav a.me { background:linear-gradient(180deg, var(--gold-hi), var(--gold)); color:#231a05; border-color:#a67b22; }
+  .topnav a:active { transform:translateY(1px); }
+  .hero { position:relative; border-radius:18px; overflow:hidden; border:1px solid #4d7d70; margin-bottom:14px;
+          box-shadow:0 16px 36px rgba(0,0,0,.58), inset 0 0 0 1px rgba(232,185,72,.26); }
+  .hero-img { display:block; width:100%; aspect-ratio:2/1; max-height:260px; object-fit:cover; filter:saturate(1.05) contrast(1.02); }
+  .hero-scrim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(10,23,21,.2) 0%, rgba(10,23,21,.22) 38%, rgba(10,23,21,.88) 78%, #0e1f1c 100%); }
+  .hero-top { position:absolute; top:0; left:0; right:0; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; }
+  .who { font-size:14px; color:var(--ivory); font-weight:800; padding:6px 11px; border-radius:99px;
+         background:rgba(10,23,21,.66); border:1px solid rgba(232,185,72,.42); }
+  .who small { color:var(--gold-hi); font-weight:700; margin-left:5px; }
+  .logout-form { margin:0; }
+  button.small { margin:0; padding:7px 13px; font-size:13px; font-weight:700; border-radius:99px; width:auto;
+                 border:1px solid var(--jade-line); background:rgba(20,41,37,.86); color:var(--ivory-dim); cursor:pointer; box-shadow:none; }
   .hero-text { position:absolute; left:0; right:0; bottom:0; padding:14px 16px 12px; }
-  .hero-kicker { font-size:11px; letter-spacing:.14em; color:#fcd34d; opacity:.9; margin-bottom:4px; }
-  .hero-text h1 { font-size:23px; line-height:1.2; margin:0 0 5px; color:#fbbf24;
-                  text-shadow:0 2px 14px rgba(0,0,0,.75), 0 0 22px rgba(251,191,36,.25); }
-  .hero-text p { margin:0; font-size:12.5px; color:#dbe4f3; line-height:1.5; text-shadow:0 1px 6px rgba(0,0,0,.8); }
-  .hero-text p b { color:#fde68a; }
-  .panel { background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:16px; padding:15px; margin-bottom:12px;
-           box-shadow:0 8px 22px rgba(0,0,0,.28); }
-  .panel-title { font-size:14px; font-weight:800; color:#fbbf24; margin:0 0 4px; }
-  label { display:block; font-size:13px; color:#cbd5e1; margin:12px 0 6px; font-weight:600; }
-  input[type=text], input[type=password] { width:100%; padding:12px 13px; font-size:16px; border-radius:11px;
-         background:#0b1020; color:#f8fafc; border:1px solid #334155; outline:none; }
-  input:focus { border-color:#fbbf24; box-shadow:0 0 0 3px rgba(251,191,36,.16); }
-  .hint { margin:7px 2px 0; font-size:12px; color:#94a3b8; line-height:1.55; }
-  .hint b { color:#fde68a; }
-  button { width:100%; margin-top:16px; padding:14px; font-size:16px; font-weight:800; border-radius:12px;
-           border:0; background:linear-gradient(180deg,#fcd34d,#f59e0b); color:#0b1020; cursor:pointer;
-           box-shadow:0 6px 18px rgba(245,158,11,.28); }
+  .hero-kicker { font-size:11px; letter-spacing:.14em; color:var(--gold-hi); opacity:.95; margin-bottom:4px; }
+  .hero-text h1 { font-family:"Batang","Nanum Myeongjo","Times New Roman",serif; font-size:24px; line-height:1.2; margin:0 0 5px;
+                  color:var(--gold-hi); text-shadow:0 2px 14px rgba(0,0,0,.8), 0 0 24px rgba(232,185,72,.32); }
+  .hero-text p { margin:0; font-size:12.5px; color:#e9e2d3; line-height:1.5; text-shadow:0 1px 6px rgba(0,0,0,.85); }
+  .hero-text p b { color:var(--gold-hi); }
+  .panel { background:rgba(24,49,45,.92); border:1px solid var(--jade-line); border-radius:16px; padding:15px; margin-bottom:12px;
+           box-shadow:0 8px 22px rgba(0,0,0,.34), inset 0 1px 0 rgba(143,206,190,.08); }
+  .panel-title { font-size:14px; font-weight:800; color:var(--gold-hi); margin:0 0 4px; letter-spacing:.01em; }
+  .panel h2 { font-family:"Batang","Nanum Myeongjo",serif; font-size:17px; margin:0 0 6px; color:var(--gold-hi); }
+  h2.sec { font-family:"Batang","Nanum Myeongjo",serif; font-size:17px; margin:20px 2px 9px; color:var(--gold-hi); display:flex; align-items:baseline; gap:6px; }
+  h2.sec small { font-family:"Apple SD Gothic Neo","Noto Sans KR",sans-serif; font-size:12px; color:var(--ivory-dim); font-weight:600; }
+  label { display:block; font-size:13px; color:var(--ivory-dim); margin:12px 0 6px; font-weight:700; }
+  .lab-note { font-size:11px; color:#8fa79b; font-weight:500; margin-left:5px; }
+  input[type=text], input[type=password], select { width:100%; padding:12px 13px; font-size:16px; border-radius:11px;
+         background:#0b1a17; color:var(--ivory); border:1px solid #35655a; outline:none; }
+  input:focus, select:focus { border-color:var(--gold); box-shadow:0 0 0 3px rgba(232,185,72,.18); }
+  .hint { margin:7px 2px 0; font-size:12px; color:#a9bfb4; line-height:1.55; }
+  .hint b { color:var(--gold-hi); }
+  button { width:100%; margin-top:16px; padding:14px; font-size:16px; font-weight:900; border-radius:12px; border:0;
+           background:linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-deep)); color:#231a05; cursor:pointer;
+           box-shadow:0 6px 18px rgba(168,118,31,.34), inset 0 1px 0 rgba(255,245,210,.6); }
   .flash { padding:11px 13px; border-radius:11px; margin-bottom:12px; font-size:14px; line-height:1.5; }
-  .flash.err { background:#3b1219; border:1px solid #7f1d1d; color:#fecaca; }
-  .flash.ok { background:#10281c; border:1px solid #166534; color:#bbf7d0; }
+  .flash.err { background:#3a1613; border:1px solid #a13a2c; color:#ffd9cf; }
+  .flash.ok { background:#123024; border:1px solid #2f7a55; color:#c8f2d8; }
   .item-strip { display:grid; grid-template-columns:repeat(5, 1fr); gap:7px; margin-top:8px; }
   .item-chip { display:flex; flex-direction:column; align-items:center; gap:4px; padding:7px 3px 6px; border-radius:11px;
-               background:#0b1020; border:1px solid #26304d; }
-  .item-chip img { width:44px; height:44px; border-radius:9px; display:block; border:1px solid #334155; object-fit:cover; }
-  .item-chip span { font-size:10.5px; color:#cbd5e1; white-space:nowrap; }
-  ul.rules { margin:4px 0 0; padding-left:18px; font-size:13px; color:#cbd5e1; line-height:1.75; }
-  .note { font-size:12px; color:#94a3b8; line-height:1.6; margin-top:9px; }
-  a { color:#fbbf24; }
-  footer { text-align:center; font-size:12px; margin-top:16px; }
+               background:#0f221e; border:1px solid var(--jade-line); }
+  .item-chip img { width:44px; height:44px; border-radius:9px; display:block; border:1px solid #4a7d70; object-fit:cover; }
+  .item-chip span { font-size:10.5px; color:var(--ivory-dim); white-space:nowrap; }
+  ul.rules { margin:4px 0 0; padding-left:18px; font-size:13px; color:var(--ivory-dim); line-height:1.75; }
+  .balances { display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; margin-bottom:14px; }
+  @media (min-width: 700px) { .balances { grid-template-columns: repeat(5, 1fr); } }
+  .bal { display:flex; align-items:center; gap:9px; background:rgba(24,49,45,.94); border:1px solid var(--jade-line);
+         border-radius:14px; padding:9px 10px; min-width:0; box-shadow:inset 0 1px 0 rgba(143,206,190,.08); }
+  .bal-ico { width:40px; height:40px; border-radius:10px; object-fit:cover; border:1px solid #4a7d70; flex:0 0 auto; }
+  .bal-body { min-width:0; }
+  .bal .bl { font-size:11.5px; color:#a9bfb4; line-height:1.2; }
+  .bal .bv { font-size:14px; font-weight:900; color:var(--gold-hi); margin-top:2px; word-break:keep-all; line-height:1.25; }
+  .cond-native { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); border:0; }
+  .cond-grid { display:grid; grid-template-columns: repeat(2, 1fr); gap:7px; margin-top:2px; }
+  @media (min-width: 560px) { .cond-grid { grid-template-columns: repeat(5, 1fr); } }
+  .cond-card { position:relative; display:flex; flex-direction:column; align-items:center; gap:5px; padding:12px 5px 8px;
+               border-radius:12px; border:1px solid #35655a; background:#0f221e; color:var(--ivory-dim); cursor:pointer;
+               font-family:inherit; text-align:center; width:auto; margin:0; font-weight:600; box-shadow:none;
+               transition:border-color .15s, background .15s, box-shadow .15s; }
+  .cond-card.active { border-color:var(--gold); background:linear-gradient(180deg, rgba(232,185,72,.2), rgba(15,34,30,.94));
+                      box-shadow:0 0 0 2px rgba(232,185,72,.24), 0 6px 16px rgba(0,0,0,.34); }
+  .cond-icons { display:flex; align-items:center; gap:4px; }
+  .cond-icons img { width:32px; height:32px; border-radius:8px; border:1px solid #4a7d70; object-fit:cover; display:block; }
+  .cond-arrow { font-size:14px; color:var(--gold); font-weight:900; }
+  .cond-id { position:absolute; top:5px; left:6px; font-size:10px; font-weight:900; color:var(--gold-hi); opacity:.95; }
+  .cond-label { font-size:11px; line-height:1.35; color:var(--ivory); word-break:keep-all; }
+  .dirs { display:grid; grid-template-columns: 1fr; gap:6px; }
+  @media (min-width: 560px) { .dirs { grid-template-columns: 1fr 1fr; } }
+  .radio { display:flex; align-items:center; gap:7px; margin:0; padding:10px 11px; border:1px solid #35655a;
+           border-radius:11px; background:#0f221e; font-size:12.5px; color:var(--ivory); cursor:pointer; font-weight:600; }
+  .radio input { width:auto; accent-color:var(--gold); }
+  .preview { margin-top:10px; padding:10px 12px; border-radius:11px; background:#0f221e; border:1px dashed #4a7d70;
+             font-size:13px; line-height:1.6; color:var(--ivory-dim); }
+  .preview b { color:var(--gold-hi); }
+  .pv-icons { display:inline-flex; align-items:center; gap:4px; vertical-align:middle; margin-right:3px; }
+  .pv-icons img { width:24px; height:24px; border-radius:6px; border:1px solid #4a7d70; vertical-align:middle; }
+  button.big { width:100%; margin-top:12px; padding:14px; font-size:16px; font-weight:900; border-radius:12px; border:0;
+               background:linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-deep)); color:#231a05; cursor:pointer;
+               box-shadow:0 6px 18px rgba(168,118,31,.34), inset 0 1px 0 rgba(255,245,210,.6); }
+  button.ok-btn { margin:0; padding:11px 16px; font-size:14px; font-weight:900; border-radius:10px; border:0;
+                  background:linear-gradient(180deg,#2f9b74,#1f7a58); color:#f2fff8; cursor:pointer; flex:1; box-shadow:none; width:auto; }
+  button.no-btn { margin:0; padding:11px 16px; font-size:14px; font-weight:900; border-radius:10px; border:1px solid #b0473a;
+                  background:#2c1512; color:#ffd3c8; cursor:pointer; width:auto; box-shadow:none; }
+  button.cancel-btn { margin:0; padding:10px 15px; font-size:13px; font-weight:800; border-radius:10px; border:1px solid var(--jade-line);
+                      background:#142925; color:var(--ivory-dim); cursor:pointer; width:auto; box-shadow:none; }
+  .offer { background:rgba(24,49,45,.94); border:1px solid var(--jade-line); border-radius:16px; padding:13px 14px; margin-bottom:10px;
+           box-shadow:0 6px 18px rgba(0,0,0,.26), inset 0 1px 0 rgba(143,206,190,.08); }
+  .offer .otitle { font-size:14px; font-weight:900; color:var(--ivory); display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .offer .otitle .cond { display:inline-block; padding:2px 9px; border-radius:99px; background:#0f221e;
+                         border:1px solid var(--gold); color:var(--gold-hi); font-size:11.5px; font-weight:800; }
+  .swap { display:flex; align-items:stretch; gap:7px; margin-top:10px; }
+  .swap-side { flex:1; min-width:0; display:flex; align-items:center; gap:8px; padding:9px 10px; border-radius:12px; background:#0f221e; border:1px solid #2e5c52; }
+  .swap-side .ico { width:42px; height:42px; border-radius:10px; border:1px solid #4a7d70; object-fit:cover; flex:0 0 auto; }
+  .swap-meta { min-width:0; }
+  .swap-meta .k { display:block; font-size:11px; color:#a9bfb4; }
+  .swap-meta b { display:block; font-size:13.5px; color:var(--gold-hi); line-height:1.35; word-break:keep-all; }
+  .swap-arrow { display:flex; align-items:center; justify-content:center; flex:0 0 auto; width:26px; border-radius:99px;
+                background:linear-gradient(180deg, var(--gold-hi), var(--gold)); color:#231a05; font-size:15px; font-weight:900;
+                box-shadow:0 4px 10px rgba(168,118,31,.36); }
+  .pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
+  .pill { display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:99px; font-size:11.5px; font-weight:800; }
+  .pill.time { background:#0f221e; border:1px solid var(--jade-line); color:var(--ivory-dim); }
+  .pill.disc { background:rgba(216,90,74,.18); border:1px solid rgba(216,90,74,.6); color:#ffc4b8; }
+  .acts { display:flex; gap:8px; align-items:flex-end; margin-top:11px; flex-wrap:wrap; }
+  .acts form { margin:0; display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; width:100%; }
+  .accept-form { flex:1; }
+  .dl { margin:0; font-size:12px; color:var(--ivory-dim); display:flex; align-items:center; gap:6px; }
+  .dl select { width:auto; padding:8px 10px; font-size:14px; }
+  .hist { background:rgba(24,49,45,.94); border:1px solid var(--jade-line); border-radius:13px; padding:10px 12px; margin-bottom:8px; font-size:13px; color:var(--ivory-dim); }
+  .hist .hl { display:flex; justify-content:space-between; gap:8px; font-weight:800; color:var(--ivory); }
+  .hist .ht { font-size:12px; color:#a9bfb4; font-weight:600; }
+  .hist-swap { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; line-height:1.5; }
+  .hist-swap .ico-sm { width:24px; height:24px; border-radius:6px; border:1px solid #4a7d70; object-fit:cover; }
+  .hist-swap .hv { color:var(--ivory); }
+  .hist-arrow { color:var(--gold); font-weight:900; }
+  .note { font-size:12px; color:#a9bfb4; line-height:1.6; margin-top:9px; }
+  footer { margin-top:20px; font-size:12px; color:#8fa79b; text-align:center; line-height:1.7; }
+  a { color:var(--gold-hi); }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <nav class="topnav">
+    <a href="{{ map_path }}">🗺️ 지도</a>
+    <a class="me" href="/거래소">🏪 거래소</a>
+    <a href="/전장">⚔️ 전장</a>
+  </nav>
   <header class="hero">
     <img class="hero-img" src="/img/scene/trade.jpg" alt="달빛 아래 열린 삼국 시대 야시장">
     <div class="hero-scrim"></div>
     <div class="hero-text">
-      <div class="hero-kicker">달빛 야시장 · 주군간 1:1 거래</div>
+      <div class="hero-kicker">비취 상단 저잣거리 · 주군간 1:1 거래</div>
       <h1>삼국의 서막 · 웹 거래소</h1>
       <p>카카오톡에서 <b>군령 &lt;비밀번호&gt;</b>로 정한 비밀번호와 주군 이름으로 입장하십시오.</p>
     </div>
@@ -7758,7 +7898,7 @@ TRADE_LOGIN_TEMPLATE = """<!DOCTYPE html>
     </ul>
     <p class="note">판매자는 골드 거래(①~④)에서 0~10% 할인 지정 가능 · 수수료 없음 · 제안은 24시간 후 자동 만료(보관 자산 반환)</p>
   </div>
-  <footer><a href="{{ map_path }}">🗺️ 천하 영지 지도 열기</a></footer>
+  <footer><a href="{{ map_path }}">🗺️ 천하 영지 지도</a> · <a href="/전장">⚔️ 천하의 전장</a></footer>
 </div>
 </body>
 </html>"""
@@ -7771,114 +7911,151 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>삼국의 서막 — 웹 거래소</title>
 <style>
-  :root { color-scheme: dark; }
+  /* ══ [v1.9.0] 비취·객잔 상단 저잣거리 테마 — 깊은 청자 옥빛 전표와 금화 · 주홍 가격표 ══ */
+  :root { color-scheme: dark; --jade-bg:#0e1f1c; --jade-deep:#0a1715; --jade-card:#18312d; --jade-card2:#142925;
+          --jade-line:#2e5c52; --jade-hi:#4a8578; --ivory:#f6efe2; --ivory-dim:#c8d6cb; --gold:#e8b948;
+          --gold-hi:#f8d97e; --gold-deep:#a8761f; --cinnabar:#d85a4a; }
   * { box-sizing: border-box; }
-  body { margin:0; padding:12px 12px 44px; background:radial-gradient(120% 55% at 50% 0%, #14203c 0%, #0b1020 55%, #070b16 100%); color:#e2e8f0;
-         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; min-height:100vh; }
+  body { margin:0; padding:14px 12px 46px; color:var(--ivory); min-height:100vh;
+         font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
+         background-color:#0e1f1c;
+         background-image:
+           radial-gradient(95% 42% at 50% 0%, rgba(232,185,72,.24) 0%, rgba(232,185,72,.07) 36%, rgba(14,31,28,0) 66%),
+           radial-gradient(60% 34% at 6% 24%, rgba(226,128,64,.13) 0%, rgba(14,31,28,0) 62%),
+           radial-gradient(60% 34% at 94% 20%, rgba(226,128,64,.13) 0%, rgba(14,31,28,0) 62%),
+           linear-gradient(160deg, #162d29 0%, #0e1f1c 52%, #0a1715 100%);
+         background-attachment: fixed; }
   .wrap { max-width: 880px; margin: 0 auto; }
-  .hero { position:relative; border-radius:18px; overflow:hidden; border:1px solid #2a3554; margin-bottom:12px;
-          box-shadow:0 14px 34px rgba(0,0,0,.45); }
-  .hero-img { display:block; width:100%; aspect-ratio:2/1; max-height:260px; object-fit:cover; }
-  .hero-scrim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(7,11,22,.35) 0%, rgba(7,11,22,.1) 35%, rgba(7,11,22,.78) 76%, #0b1020 100%); }
-  .hero-top { position:absolute; top:0; left:0; right:0; display:flex; align-items:center; justify-content:space-between;
-              gap:8px; padding:10px 12px; }
-  .who { font-size:14px; color:#f8fafc; font-weight:800; padding:6px 11px; border-radius:99px;
-         background:rgba(7,11,22,.62); border:1px solid rgba(51,65,85,.9); }
-  .who small { color:#fcd34d; font-weight:600; margin-left:5px; }
+  .topnav { display:flex; gap:7px; justify-content:flex-end; flex-wrap:wrap; margin-bottom:10px; }
+  .topnav a { display:inline-block; padding:6px 12px; border-radius:99px; font-size:12.5px; font-weight:800; text-decoration:none;
+              color:var(--ivory); background:#142925; border:1px solid var(--jade-line); box-shadow:0 2px 0 rgba(0,0,0,.38); }
+  .topnav a.me { background:linear-gradient(180deg, var(--gold-hi), var(--gold)); color:#231a05; border-color:#a67b22; }
+  .topnav a:active { transform:translateY(1px); }
+  .hero { position:relative; border-radius:18px; overflow:hidden; border:1px solid #4d7d70; margin-bottom:14px;
+          box-shadow:0 16px 36px rgba(0,0,0,.58), inset 0 0 0 1px rgba(232,185,72,.26); }
+  .hero-img { display:block; width:100%; aspect-ratio:2/1; max-height:260px; object-fit:cover; filter:saturate(1.05) contrast(1.02); }
+  .hero-scrim { position:absolute; inset:0; background:linear-gradient(180deg, rgba(10,23,21,.2) 0%, rgba(10,23,21,.22) 38%, rgba(10,23,21,.88) 78%, #0e1f1c 100%); }
+  .hero-top { position:absolute; top:0; left:0; right:0; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; }
+  .who { font-size:14px; color:var(--ivory); font-weight:800; padding:6px 11px; border-radius:99px;
+         background:rgba(10,23,21,.66); border:1px solid rgba(232,185,72,.42); }
+  .who small { color:var(--gold-hi); font-weight:700; margin-left:5px; }
   .logout-form { margin:0; }
-  button.small { margin:0; padding:7px 13px; font-size:13px; font-weight:700; border-radius:99px;
-                 border:1px solid #334155; background:rgba(17,26,51,.82); color:#cbd5e1; cursor:pointer; }
-  .hero-text { position:absolute; left:0; right:0; bottom:0; padding:12px 16px 11px; }
-  .hero-kicker { font-size:11px; letter-spacing:.14em; color:#fcd34d; opacity:.92; margin-bottom:3px; }
-  .hero-text h1 { font-size:23px; line-height:1.2; margin:0; color:#fbbf24; text-shadow:0 2px 14px rgba(0,0,0,.75); }
+  button.small { margin:0; padding:7px 13px; font-size:13px; font-weight:700; border-radius:99px; width:auto;
+                 border:1px solid var(--jade-line); background:rgba(20,41,37,.86); color:var(--ivory-dim); cursor:pointer; box-shadow:none; }
+  .hero-text { position:absolute; left:0; right:0; bottom:0; padding:14px 16px 12px; }
+  .hero-kicker { font-size:11px; letter-spacing:.14em; color:var(--gold-hi); opacity:.95; margin-bottom:4px; }
+  .hero-text h1 { font-family:"Batang","Nanum Myeongjo","Times New Roman",serif; font-size:24px; line-height:1.2; margin:0 0 5px;
+                  color:var(--gold-hi); text-shadow:0 2px 14px rgba(0,0,0,.8), 0 0 24px rgba(232,185,72,.32); }
+  .hero-text p { margin:0; font-size:12.5px; color:#e9e2d3; line-height:1.5; text-shadow:0 1px 6px rgba(0,0,0,.85); }
+  .hero-text p b { color:var(--gold-hi); }
+  .panel { background:rgba(24,49,45,.92); border:1px solid var(--jade-line); border-radius:16px; padding:15px; margin-bottom:12px;
+           box-shadow:0 8px 22px rgba(0,0,0,.34), inset 0 1px 0 rgba(143,206,190,.08); }
+  .panel-title { font-size:14px; font-weight:800; color:var(--gold-hi); margin:0 0 4px; letter-spacing:.01em; }
+  .panel h2 { font-family:"Batang","Nanum Myeongjo",serif; font-size:17px; margin:0 0 6px; color:var(--gold-hi); }
+  h2.sec { font-family:"Batang","Nanum Myeongjo",serif; font-size:17px; margin:20px 2px 9px; color:var(--gold-hi); display:flex; align-items:baseline; gap:6px; }
+  h2.sec small { font-family:"Apple SD Gothic Neo","Noto Sans KR",sans-serif; font-size:12px; color:var(--ivory-dim); font-weight:600; }
+  label { display:block; font-size:13px; color:var(--ivory-dim); margin:12px 0 6px; font-weight:700; }
+  .lab-note { font-size:11px; color:#8fa79b; font-weight:500; margin-left:5px; }
+  input[type=text], input[type=password], select { width:100%; padding:12px 13px; font-size:16px; border-radius:11px;
+         background:#0b1a17; color:var(--ivory); border:1px solid #35655a; outline:none; }
+  input:focus, select:focus { border-color:var(--gold); box-shadow:0 0 0 3px rgba(232,185,72,.18); }
+  .hint { margin:7px 2px 0; font-size:12px; color:#a9bfb4; line-height:1.55; }
+  .hint b { color:var(--gold-hi); }
+  button { width:100%; margin-top:16px; padding:14px; font-size:16px; font-weight:900; border-radius:12px; border:0;
+           background:linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-deep)); color:#231a05; cursor:pointer;
+           box-shadow:0 6px 18px rgba(168,118,31,.34), inset 0 1px 0 rgba(255,245,210,.6); }
   .flash { padding:11px 13px; border-radius:11px; margin-bottom:12px; font-size:14px; line-height:1.5; }
-  .flash.err { background:#3b1219; border:1px solid #7f1d1d; color:#fecaca; }
-  .flash.ok { background:#10281c; border:1px solid #166534; color:#bbf7d0; }
+  .flash.err { background:#3a1613; border:1px solid #a13a2c; color:#ffd9cf; }
+  .flash.ok { background:#123024; border:1px solid #2f7a55; color:#c8f2d8; }
+  .item-strip { display:grid; grid-template-columns:repeat(5, 1fr); gap:7px; margin-top:8px; }
+  .item-chip { display:flex; flex-direction:column; align-items:center; gap:4px; padding:7px 3px 6px; border-radius:11px;
+               background:#0f221e; border:1px solid var(--jade-line); }
+  .item-chip img { width:44px; height:44px; border-radius:9px; display:block; border:1px solid #4a7d70; object-fit:cover; }
+  .item-chip span { font-size:10.5px; color:var(--ivory-dim); white-space:nowrap; }
+  ul.rules { margin:4px 0 0; padding-left:18px; font-size:13px; color:var(--ivory-dim); line-height:1.75; }
   .balances { display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; margin-bottom:14px; }
   @media (min-width: 700px) { .balances { grid-template-columns: repeat(5, 1fr); } }
-  .bal { display:flex; align-items:center; gap:9px; background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:14px; padding:9px 10px; min-width:0; }
-  .bal-ico { width:40px; height:40px; border-radius:10px; object-fit:cover; border:1px solid #334155; flex:0 0 auto; }
+  .bal { display:flex; align-items:center; gap:9px; background:rgba(24,49,45,.94); border:1px solid var(--jade-line);
+         border-radius:14px; padding:9px 10px; min-width:0; box-shadow:inset 0 1px 0 rgba(143,206,190,.08); }
+  .bal-ico { width:40px; height:40px; border-radius:10px; object-fit:cover; border:1px solid #4a7d70; flex:0 0 auto; }
   .bal-body { min-width:0; }
-  .bal .bl { font-size:11.5px; color:#94a3b8; line-height:1.2; }
-  .bal .bv { font-size:14px; font-weight:800; color:#f8fafc; margin-top:2px; word-break:keep-all; line-height:1.25; }
-  .panel { background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:16px; padding:15px; margin-bottom:12px; box-shadow:0 8px 22px rgba(0,0,0,.28); }
-  .panel h2 { font-size:16px; margin:0 0 6px; color:#fbbf24; }
-  h2.sec { font-size:16px; margin:20px 2px 9px; color:#fde68a; display:flex; align-items:baseline; gap:6px; }
-  h2.sec small { font-size:12px; color:#94a3b8; font-weight:500; }
-  label { display:block; font-size:13px; color:#cbd5e1; margin:12px 0 6px; font-weight:600; }
-  .lab-note { font-size:11px; color:#64748b; font-weight:500; margin-left:5px; }
-  select, input[type=text], input[type=password] { width:100%; padding:11px 12px; font-size:16px; border-radius:11px;
-         background:#0b1020; color:#f8fafc; border:1px solid #334155; outline:none; }
-  select:focus, input:focus { border-color:#fbbf24; box-shadow:0 0 0 3px rgba(251,191,36,.16); }
+  .bal .bl { font-size:11.5px; color:#a9bfb4; line-height:1.2; }
+  .bal .bv { font-size:14px; font-weight:900; color:var(--gold-hi); margin-top:2px; word-break:keep-all; line-height:1.25; }
   .cond-native { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); border:0; }
   .cond-grid { display:grid; grid-template-columns: repeat(2, 1fr); gap:7px; margin-top:2px; }
   @media (min-width: 560px) { .cond-grid { grid-template-columns: repeat(5, 1fr); } }
   .cond-card { position:relative; display:flex; flex-direction:column; align-items:center; gap:5px; padding:12px 5px 8px;
-               border-radius:12px; border:1px solid #2b3757; background:#0b1020; color:#cbd5e1; cursor:pointer;
-               font-family:inherit; text-align:center; transition:border-color .15s, background .15s, box-shadow .15s; }
-  .cond-card.active { border-color:#fbbf24; background:linear-gradient(180deg, rgba(251,191,36,.16), rgba(11,16,32,.9));
-                      box-shadow:0 0 0 2px rgba(251,191,36,.22), 0 6px 16px rgba(0,0,0,.3); }
+               border-radius:12px; border:1px solid #35655a; background:#0f221e; color:var(--ivory-dim); cursor:pointer;
+               font-family:inherit; text-align:center; width:auto; margin:0; font-weight:600; box-shadow:none;
+               transition:border-color .15s, background .15s, box-shadow .15s; }
+  .cond-card.active { border-color:var(--gold); background:linear-gradient(180deg, rgba(232,185,72,.2), rgba(15,34,30,.94));
+                      box-shadow:0 0 0 2px rgba(232,185,72,.24), 0 6px 16px rgba(0,0,0,.34); }
   .cond-icons { display:flex; align-items:center; gap:4px; }
-  .cond-icons img { width:32px; height:32px; border-radius:8px; border:1px solid #334155; object-fit:cover; display:block; }
-  .cond-arrow { font-size:14px; color:#fbbf24; font-weight:800; }
-  .cond-id { position:absolute; top:5px; left:6px; font-size:10px; font-weight:800; color:#fbbf24; opacity:.9; }
-  .cond-label { font-size:11px; line-height:1.35; color:#e2e8f0; word-break:keep-all; }
+  .cond-icons img { width:32px; height:32px; border-radius:8px; border:1px solid #4a7d70; object-fit:cover; display:block; }
+  .cond-arrow { font-size:14px; color:var(--gold); font-weight:900; }
+  .cond-id { position:absolute; top:5px; left:6px; font-size:10px; font-weight:900; color:var(--gold-hi); opacity:.95; }
+  .cond-label { font-size:11px; line-height:1.35; color:var(--ivory); word-break:keep-all; }
   .dirs { display:grid; grid-template-columns: 1fr; gap:6px; }
   @media (min-width: 560px) { .dirs { grid-template-columns: 1fr 1fr; } }
-  .radio { display:flex; align-items:center; gap:7px; margin:0; padding:10px 11px; border:1px solid #334155;
-           border-radius:11px; background:#0b1020; font-size:12.5px; color:#e2e8f0; cursor:pointer; font-weight:500; }
-  .radio input { width:auto; accent-color:#fbbf24; }
-  .preview { margin-top:10px; padding:10px 12px; border-radius:11px; background:#0b1020; border:1px dashed #334155;
-             font-size:13px; line-height:1.6; color:#cbd5e1; }
-  .preview b { color:#fde68a; }
+  .radio { display:flex; align-items:center; gap:7px; margin:0; padding:10px 11px; border:1px solid #35655a;
+           border-radius:11px; background:#0f221e; font-size:12.5px; color:var(--ivory); cursor:pointer; font-weight:600; }
+  .radio input { width:auto; accent-color:var(--gold); }
+  .preview { margin-top:10px; padding:10px 12px; border-radius:11px; background:#0f221e; border:1px dashed #4a7d70;
+             font-size:13px; line-height:1.6; color:var(--ivory-dim); }
+  .preview b { color:var(--gold-hi); }
   .pv-icons { display:inline-flex; align-items:center; gap:4px; vertical-align:middle; margin-right:3px; }
-  .pv-icons img { width:24px; height:24px; border-radius:6px; border:1px solid #334155; vertical-align:middle; }
-  button.big { width:100%; margin-top:12px; padding:14px; font-size:16px; font-weight:800; border-radius:12px;
-               border:0; background:linear-gradient(180deg,#fcd34d,#f59e0b); color:#0b1020; cursor:pointer;
-               box-shadow:0 6px 18px rgba(245,158,11,.28); }
-  button.ok-btn { margin:0; padding:11px 16px; font-size:14px; font-weight:800; border-radius:10px; border:0;
-                  background:linear-gradient(180deg,#22c55e,#16a34a); color:#f0fdf4; cursor:pointer; flex:1; }
-  button.no-btn { margin:0; padding:11px 16px; font-size:14px; font-weight:800; border-radius:10px; border:1px solid #7f1d1d;
-                  background:#2a1216; color:#fecaca; cursor:pointer; }
-  button.cancel-btn { margin:0; padding:10px 15px; font-size:13px; font-weight:700; border-radius:10px; border:1px solid #334155;
-                      background:#111a33; color:#cbd5e1; cursor:pointer; }
-  .offer { background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:16px; padding:13px 14px; margin-bottom:10px;
-           box-shadow:0 6px 18px rgba(0,0,0,.22); }
-  .offer .otitle { font-size:14px; font-weight:800; color:#f8fafc; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
-  .offer .otitle .cond { display:inline-block; padding:2px 9px; border-radius:99px; background:#0b1020;
-                         border:1px solid #334155; color:#fde68a; font-size:11.5px; font-weight:700; }
+  .pv-icons img { width:24px; height:24px; border-radius:6px; border:1px solid #4a7d70; vertical-align:middle; }
+  button.big { width:100%; margin-top:12px; padding:14px; font-size:16px; font-weight:900; border-radius:12px; border:0;
+               background:linear-gradient(180deg, var(--gold-hi), var(--gold) 55%, var(--gold-deep)); color:#231a05; cursor:pointer;
+               box-shadow:0 6px 18px rgba(168,118,31,.34), inset 0 1px 0 rgba(255,245,210,.6); }
+  button.ok-btn { margin:0; padding:11px 16px; font-size:14px; font-weight:900; border-radius:10px; border:0;
+                  background:linear-gradient(180deg,#2f9b74,#1f7a58); color:#f2fff8; cursor:pointer; flex:1; box-shadow:none; width:auto; }
+  button.no-btn { margin:0; padding:11px 16px; font-size:14px; font-weight:900; border-radius:10px; border:1px solid #b0473a;
+                  background:#2c1512; color:#ffd3c8; cursor:pointer; width:auto; box-shadow:none; }
+  button.cancel-btn { margin:0; padding:10px 15px; font-size:13px; font-weight:800; border-radius:10px; border:1px solid var(--jade-line);
+                      background:#142925; color:var(--ivory-dim); cursor:pointer; width:auto; box-shadow:none; }
+  .offer { background:rgba(24,49,45,.94); border:1px solid var(--jade-line); border-radius:16px; padding:13px 14px; margin-bottom:10px;
+           box-shadow:0 6px 18px rgba(0,0,0,.26), inset 0 1px 0 rgba(143,206,190,.08); }
+  .offer .otitle { font-size:14px; font-weight:900; color:var(--ivory); display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .offer .otitle .cond { display:inline-block; padding:2px 9px; border-radius:99px; background:#0f221e;
+                         border:1px solid var(--gold); color:var(--gold-hi); font-size:11.5px; font-weight:800; }
   .swap { display:flex; align-items:stretch; gap:7px; margin-top:10px; }
-  .swap-side { flex:1; min-width:0; display:flex; align-items:center; gap:8px; padding:9px 10px; border-radius:12px; background:#0b1020; border:1px solid #26304d; }
-  .swap-side .ico { width:42px; height:42px; border-radius:10px; border:1px solid #334155; object-fit:cover; flex:0 0 auto; }
+  .swap-side { flex:1; min-width:0; display:flex; align-items:center; gap:8px; padding:9px 10px; border-radius:12px; background:#0f221e; border:1px solid #2e5c52; }
+  .swap-side .ico { width:42px; height:42px; border-radius:10px; border:1px solid #4a7d70; object-fit:cover; flex:0 0 auto; }
   .swap-meta { min-width:0; }
-  .swap-meta .k { display:block; font-size:11px; color:#94a3b8; }
-  .swap-meta b { display:block; font-size:13.5px; color:#f8fafc; line-height:1.35; word-break:keep-all; }
+  .swap-meta .k { display:block; font-size:11px; color:#a9bfb4; }
+  .swap-meta b { display:block; font-size:13.5px; color:var(--gold-hi); line-height:1.35; word-break:keep-all; }
   .swap-arrow { display:flex; align-items:center; justify-content:center; flex:0 0 auto; width:26px; border-radius:99px;
-                background:linear-gradient(180deg,#fcd34d,#f59e0b); color:#0b1020; font-size:15px; font-weight:900;
-                box-shadow:0 4px 10px rgba(245,158,11,.3); }
+                background:linear-gradient(180deg, var(--gold-hi), var(--gold)); color:#231a05; font-size:15px; font-weight:900;
+                box-shadow:0 4px 10px rgba(168,118,31,.36); }
   .pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
-  .pill { display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:99px; font-size:11.5px; font-weight:700; }
-  .pill.time { background:rgba(11,16,32,.9); border:1px solid #334155; color:#cbd5e1; }
-  .pill.disc { background:rgba(251,191,36,.14); border:1px solid rgba(251,191,36,.45); color:#fde68a; }
+  .pill { display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:99px; font-size:11.5px; font-weight:800; }
+  .pill.time { background:#0f221e; border:1px solid var(--jade-line); color:var(--ivory-dim); }
+  .pill.disc { background:rgba(216,90,74,.18); border:1px solid rgba(216,90,74,.6); color:#ffc4b8; }
   .acts { display:flex; gap:8px; align-items:flex-end; margin-top:11px; flex-wrap:wrap; }
   .acts form { margin:0; display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; width:100%; }
   .accept-form { flex:1; }
-  .dl { margin:0; font-size:12px; color:#cbd5e1; display:flex; align-items:center; gap:6px; }
+  .dl { margin:0; font-size:12px; color:var(--ivory-dim); display:flex; align-items:center; gap:6px; }
   .dl select { width:auto; padding:8px 10px; font-size:14px; }
-  .hist { background:rgba(17,26,51,.92); border:1px solid #26304d; border-radius:13px; padding:10px 12px; margin-bottom:8px; font-size:13px; color:#cbd5e1; }
-  .hist .hl { display:flex; justify-content:space-between; gap:8px; font-weight:700; color:#f8fafc; }
-  .hist .ht { font-size:12px; color:#94a3b8; font-weight:500; }
+  .hist { background:rgba(24,49,45,.94); border:1px solid var(--jade-line); border-radius:13px; padding:10px 12px; margin-bottom:8px; font-size:13px; color:var(--ivory-dim); }
+  .hist .hl { display:flex; justify-content:space-between; gap:8px; font-weight:800; color:var(--ivory); }
+  .hist .ht { font-size:12px; color:#a9bfb4; font-weight:600; }
   .hist-swap { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:6px; line-height:1.5; }
-  .hist-swap .ico-sm { width:24px; height:24px; border-radius:6px; border:1px solid #334155; object-fit:cover; }
-  .hist-swap .hv { color:#e2e8f0; }
-  .hist-arrow { color:#fbbf24; font-weight:800; }
-  .note { font-size:12px; color:#94a3b8; line-height:1.6; margin-top:8px; }
-  footer { margin-top:20px; font-size:12px; color:#64748b; text-align:center; line-height:1.7; }
-  a { color:#fbbf24; }
+  .hist-swap .ico-sm { width:24px; height:24px; border-radius:6px; border:1px solid #4a7d70; object-fit:cover; }
+  .hist-swap .hv { color:var(--ivory); }
+  .hist-arrow { color:var(--gold); font-weight:900; }
+  .note { font-size:12px; color:#a9bfb4; line-height:1.6; margin-top:9px; }
+  footer { margin-top:20px; font-size:12px; color:#8fa79b; text-align:center; line-height:1.7; }
+  a { color:var(--gold-hi); }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <nav class="topnav">
+    <a href="{{ map_path }}">🗺️ 지도</a>
+    <a class="me" href="/거래소">🏪 거래소</a>
+    <a href="/전장">⚔️ 전장</a>
+  </nav>
   <header class="hero">
     <img class="hero-img" src="/img/scene/trade.jpg" alt="달빛 아래 열린 삼국 시대 야시장">
     <div class="hero-scrim"></div>
@@ -7890,7 +8067,7 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
       </form>
     </div>
     <div class="hero-text">
-      <div class="hero-kicker">달빛 야시장 · 주군간 1:1 거래</div>
+      <div class="hero-kicker">비취 상단 저잣거리 · 주군간 1:1 거래</div>
       <h1>삼국의 서막 · 웹 거래소</h1>
     </div>
   </header>
@@ -8051,7 +8228,7 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
 
   <footer>
     삼국의 서막 · 웹 거래소 · 수수료 없음 · 제안 24시간 만료<br>
-    <a href="{{ map_path }}">🗺️ 천하 영지 지도</a>
+    <a href="{{ map_path }}">🗺️ 천하 영지 지도</a> · <a href="/전장">⚔️ 천하의 전장</a>
   </footer>
 </div>
 <script>
@@ -9177,7 +9354,7 @@ DUEL_CUE_TEMPLATES = {
 
 
 def _duel_ensure_day(player: dict, now: int) -> None:
-    """[v1.8.2] KST 자정 리셋 — 유저 대결(PvP 10회)과 AI 수련(20회)을 따로 집계한다."""
+    """[v1.8.2] KST 자정 리셋 — 유저 대결(PvP 10회)과 연습 수련(20회)을 따로 집계한다."""
     today = kst_date_str(now)
     if player.get("duel_date") != today:
         player["duel_date"] = today
@@ -9195,7 +9372,7 @@ def duel_remaining(player: dict, now: int) -> int:
 
 
 def duel_ai_remaining(player: dict, now: int) -> int:
-    """[v1.8.2] 오늘 남은 AI 수련 횟수 — PvP 10회와 별도로 하루 20회 (시즌 랭킹 미반영)."""
+    """[v1.8.2] 오늘 남은 연습 수련 횟수 — PvP 10회와 별도로 하루 20회 (시즌 랭킹 미반영)."""
     today = kst_date_str(now)
     used = _safe_int(player.get("duel_ai_daily_count", 0), 0) if player.get("duel_ai_daily_date") == today else 0
     return max(0, DUEL_AI_DAILY_LIMIT - used)
@@ -9447,7 +9624,7 @@ def start_duel(db: dict, player: dict, uid: str, now: int, tier_key: str = "", o
     enemy_faction = ""
     if opp_name:
         if duel_remaining(player, now) <= 0:
-            return False, f"⏳ 오늘의 유저 대결 {DAILY_DUEL_LIMIT}회를 모두 마치셨습니다. (AI 수련은 별도 {DUEL_AI_DAILY_LIMIT}회 가능) 자정(KST)에 다시 검을 들 수 있습니다."
+            return False, f"⏳ 오늘의 유저 대결 {DAILY_DUEL_LIMIT}회를 모두 마치셨습니다. (연습 수련은 별도 {DUEL_AI_DAILY_LIMIT}회 가능) 자정(KST)에 다시 검을 들 수 있습니다."
         found = find_player_by_name(db, opp_name, exclude_uid=uid)
         if found is None:
             return False, f"❌ '{opp_name}'이라는 주군을 찾지 못했습니다. '천하비무'로 상대 목록을 확인하십시오."
@@ -9461,7 +9638,7 @@ def start_duel(db: dict, player: dict, uid: str, now: int, tier_key: str = "", o
         if tier_key not in DUEL_AI_TIERS:
             return False, "도전할 상대를 고르십시오: '천하비무 초급' · '천하비무 중급' · '천하비무 상급' · '천하비무 여포'"
         if duel_ai_remaining(player, now) <= 0:
-            return False, f"⏳ 오늘의 AI 수련 {DUEL_AI_DAILY_LIMIT}회를 모두 마치셨습니다. 자정(KST)에 다시 검을 들 수 있습니다. (유저 대결은 하루 {DAILY_DUEL_LIMIT}회 별도 · 시즌 랭킹 반영)"
+            return False, f"⏳ 오늘의 연습 수련 {DUEL_AI_DAILY_LIMIT}회를 모두 마치셨습니다. 자정(KST)에 다시 검을 들 수 있습니다. (유저 대결은 하루 {DAILY_DUEL_LIMIT}회 별도 · 시즌 랭킹 반영)"
         enemy = _duel_ai_stats(tier_key)
         if enemy.get("general") in GENERALS:
             enemy_faction = str(GENERALS[enemy["general"]].get("faction", "") or "")
@@ -9504,7 +9681,7 @@ def start_duel(db: dict, player: dict, uid: str, now: int, tier_key: str = "", o
         player["duel_count"] = _safe_int(player.get("duel_count", 0), 0) + 1
         player["duel_season_plays"] = _safe_int(player.get("duel_season_plays", 0), 0) + 1
     else:
-        # AI 수련은 별도 20회 한도만 소모 — 시즌 랭킹 점수·출전 수는 그대로
+        # 연습 수련은 별도 20회 한도만 소모 — 시즌 랭킹 점수·출전 수는 그대로
         player["duel_ai_daily_count"] = _safe_int(player.get("duel_ai_daily_count", 0), 0) + 1
     token = _store_duel_frame(session, None)
     session["frame_token"] = token
@@ -10081,7 +10258,7 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int) -> dict:
         if won:
             gold = cfg["win_gold"]
             xp = cfg["win_xp"]
-            season_pts = 0  # [v1.8.2] AI 수련 — 시즌 랭킹 점수·출전 수 미반영
+            season_pts = 0  # [v1.8.2] 연습 수련 — 시즌 랭킹 점수·출전 수 미반영
             if cfg.get("win_iron"):
                 reward["iron"] = int(cfg["win_iron"])
                 player["iron"] = _safe_int(player.get("iron", 0), 0) + reward["iron"]
@@ -10099,8 +10276,8 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int) -> dict:
         else:
             gold = cfg["lose_gold"]
             xp = cfg["lose_xp"]
-            season_pts = 0  # [v1.8.2] AI 수련 — 시즌 랭킹 점수 미반영
-        mode_txt = f"AI 수련 {tier_key} — {cfg['name']} (시즌 랭킹 제외)"
+            season_pts = 0  # [v1.8.2] 연습 수련 — 시즌 랭킹 점수 미반영
+        mode_txt = f"연습 수련 {tier_key} — {cfg['name']} (시즌 랭킹 제외)"
     player["gold"] = _safe_int(player.get("gold", 0), 0) + gold
     _duel_add_season_score(player, season_pts, now)
     gname = active_general_name(player)
@@ -10149,8 +10326,8 @@ def _duel_hub_text(db: dict, player: dict, uid: str, now: int) -> str:
     season_key, season_num, start_s, end_s, remain = kst_duel_season_info(now)
     lines = [
         "⚔️ [천하비무 — 달빛 아래 사선 검무]",
-        f"• 오늘 남은 유저 대결(시즌 랭킹): {left}/{DAILY_DUEL_LIMIT}회 · AI 수련: {ai_left}/{DUEL_AI_DAILY_LIMIT}회 (KST 자정 초기화)",
-        "※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (AI 수련 제외)",
+        f"• 오늘 남은 유저 대결(시즌 랭킹): {left}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {ai_left}/{DUEL_AI_DAILY_LIMIT}회 (KST 자정 초기화)",
+        "※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)",
         f"• 대표 장군: {_general_label(player, gname)}" + (f" — 전투력 +{general_power_bonus(player):,} (병력 +{general_troop_equiv(player)}명 체감!)" if gname else " — '장군'에서 명장을 세우면 훨씬 강해집니다"),
         f"• 현재 검: {_weapon_name(player)} +{int(player.get('enhance_level', 0))}강 ({int(player.get('tier', 1))}티어)",
         f"• 천하비무 시즌 {season_key} — {start_s} ~ {end_s} (남은 {fmt_duration(remain)}) · 내 점수 {_safe_int(player.get('duel_season_score', 0), 0)}점",
@@ -10166,7 +10343,7 @@ def _duel_hub_text(db: dict, player: dict, uid: str, now: int) -> str:
     for key in DUEL_AI_ORDER:
         cfg = DUEL_AI_TIERS[key]
         lines.append(
-            f"• 천하비무 {key} — {cfg['name']} ({cfg['desc']}) · [AI 수련 · 시즌 랭킹 제외] 승리 {fmt_gold(cfg['win_gold'])} + 장군 XP {cfg['win_xp']}"
+            f"• 천하비무 {key} — {cfg['name']} ({cfg['desc']}) · [연습 수련 · 시즌 랭킹 제외] 승리 {fmt_gold(cfg['win_gold'])} + 장군 XP {cfg['win_xp']}"
             + (f" + 현철 {cfg['win_iron']}개" if cfg.get("win_iron") else "")
             + (" + 파괴방지권 1장(첫 승리)" if cfg.get("win_ticket") else "")
             + f" · 패배 {fmt_gold(cfg['lose_gold'])}"
@@ -10208,7 +10385,7 @@ def _cmd_duel(db, player, uid, now, arg: str = ""):
             buttons.append(btn("천하비무 랭킹", "천하비무 랭킹"))
         return kakao_card(
             title="⚔️ 천하비무 — 사선 검무 대결",
-            description="달빛 아래 두 장수가 검을 맞부딪칩니다. 강격·방비·속격의 수읽기와 검기 필살기로 승부하십시오! (유저 대결 하루 10회 · 시즌 랭킹 반영 / AI 수련 하루 20회 · 랭킹 제외)",
+            description="달빛 아래 두 장수가 검을 맞부딪칩니다. 강격·방비·속격의 수읽기와 검기 필살기로 승부하십시오! (유저 대결 하루 10회 · 시즌 랭킹 반영 / 연습 수련 하루 20회 · 랭킹 제외)",
             image_url=scene_image_url("duel"),
             intro_text=msg[:1000],
             buttons=buttons,
@@ -10294,10 +10471,10 @@ def _duel_status_reply(player: dict, session: dict, event: dict, now: int):
             _ss = int(reward.get("season_score", 0) or 0)
             if reward.get("ranked") or _ss > 0:
                 lines.append(f"· 천하비무 시즌 점수 +{_ss}점 (현재 {_safe_int(player.get('duel_season_score', 0), 0)}점)")
-                lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · AI 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
+                lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
             else:
-                lines.append("· AI 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)")
-                lines.append(f"· 오늘 남은 AI 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회 · 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회")
+                lines.append("· 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)")
+                lines.append(f"· 오늘 남은 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회 · 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회")
             title = f"🏆 천하비무 승리! {session.get('opp_name', '적')} 격파"
         elif result == "forfeit":
             title = "🏳️ 천하비무 포기"
@@ -10309,12 +10486,12 @@ def _duel_status_reply(player: dict, session: dict, event: dict, now: int):
                     f"💀 패배 위로금: +{fmt_gold_full(reward.get('gold', 0))} · 장군 XP +{reward.get('xp', 0)}"
                     f" · 천하비무 시즌 점수 +{_ss2}점"
                 )
-                lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · AI 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
+                lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
             else:
                 lines.append(
                     f"💀 패배 위로금: +{fmt_gold_full(reward.get('gold', 0))} · 장군 XP +{reward.get('xp', 0)}"
                 )
-                lines.append("· AI 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)")
+                lines.append("· 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)")
             lines.append("· 검·영지·병력 손실은 없습니다. '천하비무'로 다시 도전하십시오.")
             title = f"💀 천하비무 패배… {session.get('opp_name', '적')}"
         desc = f"나 {my_hp:,}/{my_max:,} · 적 {en_hp:,}/{en_max:,} · 검기 {my_qi}/{DUEL_QI_MAX} · 무기 스킬 {my_ws['skill_name']}"
@@ -10355,8 +10532,8 @@ def _cmd_duel_ranking(db: dict, player: dict, now: int):
         f"🏆 [천하비무 시즌 {season_key} 랭킹 — 3주 시즌제]",
         f"• 기간: {start_s} ~ {end_s} (남은 시간 {fmt_duration(remain)})",
         f"• 내 순위: {my_rank if my_rank else '-'}위 · 내 점수: {_safe_int(player.get('duel_season_score', 0), 0)}점 · 출전 {_safe_int(player.get('duel_season_plays', 0), 0)}회 · 연승 {_safe_int(player.get('duel_streak', 0), 0)}",
-        "※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (AI 수련 제외)",
-        f"• 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · AI 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회",
+        "※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)",
+        f"• 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회",
         "",
         "── 현재 순위 (상위 10명) ──",
     ]
@@ -10550,7 +10727,7 @@ def render_duel_frame(session: dict, event: dict | None = None) -> bytes:
             if rw.get("tickets"):
                 gain += f" · 파괴방지권 +{rw['tickets']}"
             _ssf = int(rw.get("season_score", 0) or 0)
-            _gain_line = gain + ((f" · 시즌 +{_ssf}점") if (rw.get("ranked") or _ssf > 0) else " · AI 수련(랭킹 제외)")
+            _gain_line = gain + ((f" · 시즌 +{_ssf}점") if (rw.get("ranked") or _ssf > 0) else " · 연습 수련(랭킹 제외)")
             _txt((18, 372), _clip(_gain_line, 72), f_small, (253, 224, 71))
 
         buf = io.BytesIO()
@@ -10745,7 +10922,7 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
             "key": key, "name": cfg["name"], "desc": cfg["desc"],
             "win_gold": cfg["win_gold"], "lose_gold": cfg["lose_gold"], "win_xp": cfg["win_xp"],
             "win_iron": int(cfg.get("win_iron", 0) or 0), "win_ticket": int(cfg.get("win_ticket", 0) or 0),
-            "win_score": 0, "lose_score": 0,  # [v1.8.2] AI 수련은 시즌 랭킹 점수에 반영되지 않는다
+            "win_score": 0, "lose_score": 0,  # [v1.8.2] 연습 수련은 시즌 랭킹 점수에 반영되지 않는다
         })
     players = []
     for ouid, op in player_items(db):
@@ -11146,7 +11323,7 @@ def _pvp_create_room(db: dict, uid: str, player: dict, now: int):
     rooms = _pvp_rooms_map(db)
     if duel_remaining(player, now) <= 0:
         return False, (f"⏳ 오늘의 유저 대결 {DAILY_DUEL_LIMIT}회를 모두 마치셨습니다. "
-                       f"(AI 수련은 별도 {DUEL_AI_DAILY_LIMIT}회 가능) 자정(KST)에 다시 검을 들 수 있습니다."), None
+                       f"(연습 수련은 별도 {DUEL_AI_DAILY_LIMIT}회 가능) 자정(KST)에 다시 검을 들 수 있습니다."), None
     for r2 in rooms.values():
         if not isinstance(r2, dict):
             continue
@@ -11207,7 +11384,7 @@ def _pvp_join_room(db: dict, uid: str, player: dict, now: int, code: str):
     _duel_season_reset_check(host_player, now)
     if duel_remaining(player, now) <= 0:
         return False, (f"⏳ 오늘의 유저 대결 {DAILY_DUEL_LIMIT}회를 모두 마치셨습니다. "
-                       f"(AI 수련은 별도 {DUEL_AI_DAILY_LIMIT}회 가능) 자정(KST)에 다시 검을 들 수 있습니다."), "no_ticket"
+                       f"(연습 수련은 별도 {DUEL_AI_DAILY_LIMIT}회 가능) 자정(KST)에 다시 검을 들 수 있습니다."), "no_ticket"
     if duel_remaining(host_player, now) <= 0:
         return False, "상대 주군의 오늘 유저 대결 횟수가 모두 소진되어 입장할 수 없습니다.", "host_no_ticket"
     gstats = copy.deepcopy(duel_player_stats(player))
@@ -11890,6 +12067,25 @@ ARENA_LOGIN_TEMPLATE = """<!DOCTYPE html>
   .flash.err { background:#3b1219; border:1px solid #7f1d1d; color:#fecaca; }
   a { color:#fbbf24; }
   .links { display:flex; gap:10px; justify-content:center; margin-top:14px; font-size:13px; }
+
+  /* ══ [v1.9.0] 흑요석·화염 연무장 입장 ══ */
+  :root { color-scheme: dark; --gold:#f4b242; --crimson:#e0412d; --line:#61312f; }
+  body { background:radial-gradient(120% 60% at 50% 0%, #35120f 0%, #1a0d0f 48%, #0b0708 100%); background-attachment: fixed; color:#f3e6e1; }
+  .hero { border-color:#7c2e24; box-shadow:0 14px 34px rgba(0,0,0,.6), 0 0 26px rgba(224,65,45,.2); }
+  .hero-scrim { background:linear-gradient(180deg, rgba(10,5,6,.08) 0%, rgba(10,5,6,.28) 45%, rgba(26,13,15,.95) 100%); }
+  .hero-kicker { color:#f4b242; }
+  .hero-text h1 { color:#f4b242; text-shadow:0 2px 14px rgba(0,0,0,.85), 0 0 22px rgba(224,65,45,.45); }
+  .hero-text p b { color:#ffd98a; }
+  .panel { background:rgba(22,12,14,.9); border-color:#61312f; }
+  .panel-title { color:#f4b242; }
+  label { color:#d9c7c1; }
+  input[type=text], input[type=password] { background:#110809; border-color:#5b2d28; color:#f3e6e1; }
+  input:focus { border-color:#f4b242; box-shadow:0 0 0 3px rgba(244,178,66,.18); }
+  .hint { color:#b9a7a2; }
+  .hint b { color:#ffd98a; }
+  button { background:linear-gradient(180deg,#f8d97e,#e8b948 55%,#b07f22); color:#231305; box-shadow:0 6px 18px rgba(176,127,34,.4); }
+  .flash.err { background:#3a1613; border-color:#a13a2c; color:#ffd9cf; }
+  a { color:#f4b242; }
 </style>
 </head>
 <body>
@@ -12117,6 +12313,77 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   .pvpNearWrap { display:flex; align-items:center; gap:8px; background:#0e1730; border:1px solid #2b3554; border-radius:11px; padding:6px 9px; margin-top:6px; font-size:12px; font-weight:800; color:#cbd5e1; }
   .pvpNearCol { flex:1; min-width:0; }
 
+
+  /* ══ [v1.9.0] 흑요석·화염 연무장 테마 — 화로 불빛 아래 흑요석과 주홍 벼림 ══ */
+  :root { color-scheme: dark; --gold:#f4b242; --panel:#160c0e; --line:#61312f; --crimson:#e0412d; --brass:#f4b242; --steel:#98b4c9; }
+  html, body { background:#0b0708; color:#f3e6e1; }
+  body { background:radial-gradient(130% 55% at 50% 0%, #35120f 0%, #1a0d0f 46%, #0b0708 100%); background-attachment: fixed; }
+  .brand { color:var(--brass); text-shadow:0 0 18px rgba(224,65,45,.55), 0 1px 0 #2a0a07; }
+  .chip { background:rgba(22,12,14,.88); border:1px solid var(--line); color:#e9d7d2; }
+  .chip b { color:#ffd98a; }
+  .icon-btn { background:rgba(22,12,14,.88); border:1px solid var(--line); color:#f3e6e1; }
+  .icon-btn:hover { border-color:var(--crimson); }
+  .tab { background:#170b0d; border:1px solid #4a2523; color:#b9a7a2; }
+  .tab.on { background:linear-gradient(180deg,#5e1a11,#2c0d0a); color:#ffd9a0; border-color:var(--crimson); box-shadow:0 0 20px rgba(224,65,45,.35); }
+  .panel { background:rgba(22,12,14,.86); border:1px solid #61312f; box-shadow:0 8px 22px rgba(0,0,0,.42), inset 0 1px 0 rgba(244,178,66,.08); }
+  .panel.pvpPanel { border-color:#7c3c36; }
+  .mini { color:#b9a7a2; }
+  .stage { border-color:#7c2e24; background:#120708; box-shadow:0 12px 30px rgba(0,0,0,.65), 0 0 24px rgba(224,65,45,.2); }
+  .scrim { background:linear-gradient(180deg, rgba(10,5,6,.42) 0%, rgba(10,5,6,0) 30%, rgba(10,5,6,0) 60%, rgba(10,5,6,.78) 100%); }
+  .fighter .fcard { background:rgba(18,9,11,.76); border:1px solid rgba(244,178,66,.28); }
+  #duelStage .fighter .fcard { background:linear-gradient(180deg, rgba(26,11,13,.8) 0%, rgba(15,7,9,.6) 100%); border:1px solid rgba(244,178,66,.26); box-shadow:0 6px 18px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,210,150,.12); }
+  #duelStage #fLeft .fcard { border-left:3px solid #f4b242; }
+  #duelStage #fRight .fcard { border-right:3px solid #e0412d; }
+  .hpbar { background:#140a0b; border-color:#5b2d28; }
+  .hp-trail { background:linear-gradient(90deg,#ffd98a,#e0412d); }
+  .hp-fill { background:linear-gradient(90deg,#3ea576,#8fd9a8); }
+  #fRight .hp-fill { background:linear-gradient(90deg,#e0412d,#ff8a6b); }
+  .qi { background:#281214; border-color:#5b2d28; }
+  .qi.on { background:radial-gradient(circle at 35% 30%, #ffe0a0, #d98a2b); border-color:#f4b242; box-shadow:0 0 8px #e0412d; }
+  .roundBadge { background:rgba(18,8,10,.82); border-color:rgba(244,178,66,.62); color:#ffd98a; }
+  .btn { border:1px solid #65302c; background:linear-gradient(180deg,#2c1416,#180b0d); color:#f3e6e1; }
+  .btn.heavy { border-color:#e0412d; color:#ffe3d8; background:linear-gradient(180deg,#6b1b0f,#2e0b07); }
+  .btn.guard { border-color:#7fa2bc; color:#dbe9f4; background:linear-gradient(180deg,#1d2d39,#0e1820); }
+  .btn.quick { border-color:#d99a35; color:#ffe7b8; background:linear-gradient(180deg,#3c2510,#1c1107); }
+  .btn.ult { border-color:#f4b242; color:#fff7ea; background:linear-gradient(180deg,#e0412d,#8e1c12); box-shadow:0 0 18px rgba(224,65,45,.45); }
+  .btn.go { border-color:#a8761f; background:linear-gradient(180deg,#f8d97e,#e8b948 55%,#b07f22); color:#231305; }
+  .btn.ghost { color:#c9b6b0; }
+  .log { background:#110809; border:1px solid #4a2523; color:#ecddd8; }
+  .log b { color:#ffd98a; }
+  .sc { background:#190d0f; border-color:#5b2d28; color:#e9d7d2; }
+  .sc.wind { border-color:#98b4c9; color:#dbe9f6; } .sc.terrain { border-color:#d98a2b; color:#ffe0a8; } .sc.form { border-color:#f4b242; color:#ffd98a; }
+  .tierCard { background:#190d0f; border:1px solid #4a2523; color:#e9d7d2; }
+  .tierCard b { color:#ffd98a; } .tierCard small { color:#b9a7a2; }
+  .tierCard button { background:linear-gradient(180deg,#f8d97e,#e8b948 55%,#b07f22); color:#231305; }
+  .pChip { background:#190d0f; border:1px solid #4a2523; color:#e0cfc9; }
+  .pChip:hover { border-color:#f4b242; color:#ffd98a; }
+  table.lb th { color:#b9a7a2; }
+  table.lb th, table.lb td { border-bottom:1px solid #3c1e1c; }
+  table.lb td.rk { color:#ffd98a; } table.lb td.sc { color:#ff9d86; }
+  .me-row { background:rgba(224,65,45,.14); }
+  .reward { background:#110809; border:1px solid #3c1e1c; }
+  .reward b { color:#ffd98a; }
+  .endBox { background:rgba(244,178,66,.1); border:1px solid rgba(244,178,66,.42); }
+  footer { color:#8f7c77; }
+  a { color:#f4b242; }
+  .pvpCodeIn { background:#110809; border-color:#5b2d28; color:#f3e6e1; }
+  .pvpCodeIn:focus { border-color:#f4b242; }
+  .pvpSub { color:#d9c7c1; }
+  .pvpH { color:#f4b242; }
+  .pvpH small { color:#b9a7a2; }
+  .pvpRoom { background:#150b0d; border-color:#4a2523; }
+  .pvpRoom .pr-code { color:#ffd98a; background:#2c1408; border-color:#a8761f; }
+  .pvpRoom .pr-info { color:#c9b6b0; } .pvpRoom .pr-info b { color:#f3e6e1; }
+  .pvpRoom button { background:linear-gradient(180deg,#f8d97e,#e8b948 55%,#b07f22); color:#231305; }
+  .pvpRoom .pr-mine { color:#f4b242; }
+  .pvpOppBadge { background:#150b0d; border-color:#4a2523; color:#98b4c9; }
+  .pvpOppBadge.ready { background:#2a120c; border-color:#e0412d; color:#ffd0a0; }
+  .pvpTimerWrap { background:#110809; border-color:#4a2523; }
+  .pvpTimerBar { background:linear-gradient(90deg,#98b4c9,#f4b242,#e0412d); }
+  .pvpWaitCode b { color:#ffd98a; text-shadow:0 0 20px rgba(224,65,45,.55); }
+  .pvpWaitingInd { color:#f4b242; }
+  .pvpNearWrap { background:#150b0d; border-color:#4a2523; color:#d9c7c1; }
+  #duelStage .cueBox { background:linear-gradient(180deg, rgba(26,10,12,.84), rgba(20,8,10,.9)); border:1px solid rgba(224,65,45,.5); color:#ffc9bf; }
 </style>
 </head>
 <body>
@@ -12208,11 +12475,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         <div class="row" style="margin-bottom:8px">
           <button class="btn go hidden" id="bSummon">👑 장군 소환</button>
         </div>
-        <div style="font-weight:900;font-size:14px;color:#fbbf24;margin-bottom:6px">🤖 AI 수련 상대 <small style="font-weight:700;font-size:11px;color:#94a3b8">하루 20회 · 시즌 랭킹 점수·보상 제외</small></div>
+        <div style="font-weight:900;font-size:14px;color:#f4b242;margin-bottom:6px">🪵 연습 수련 상대 <small style="font-weight:700;font-size:11px;color:#b9a7a2">하루 20회 · 시즌 랭킹 점수·보상 제외</small></div>
         <div id="tierList"></div>
-        <div style="font-weight:900;font-size:13px;color:#93c5fd;margin:10px 0 6px">⚔️ 유저 대결 — 이름을 누르면 도전 <small style="font-weight:700;font-size:11px;color:#94a3b8">하루 10회 · 시즌 랭킹 반영</small></div>
+        <div style="font-weight:900;font-size:13px;color:#98b4c9;margin:10px 0 6px">⚔️ 유저 대결 — 이름을 누르면 도전 <small style="font-weight:700;font-size:11px;color:#b9a7a2">하루 10회 · 시즌 랭킹 반영</small></div>
         <div class="pList" id="pList"></div>
-        <div class="mini" style="margin-top:8px">상성: <b>강격 &gt; 방비(파쇄) · 방비 &gt; 속격(반격) · 속격 &gt; 강격(선수)</b> · 같으면 칼날 격돌 · 강격/방비로 검기 +1 → 검기 3에 필살기 · 적의 예고를 읽으십시오.<br>※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (AI 수련 제외)</div>
+        <div class="mini" style="margin-top:8px">상성: <b>강격 &gt; 방비(파쇄) · 방비 &gt; 속격(반격) · 속격 &gt; 강격(선수)</b> · 같으면 칼날 격돌 · 강격/방비로 검기 +1 → 검기 3에 필살기 · 적의 예고를 읽으십시오.<br>※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)</div>
         <div class="mini" id="wsLine" style="margin-top:6px"></div>
       </div>
       <div id="duelControls" class="hidden">
@@ -12229,7 +12496,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       </div>
       <div id="duelEnd" class="hidden"></div>
     </div>
-    <div class="panel"><div style="font-weight:900;font-size:13px;color:#fbbf24;margin-bottom:5px">전투 기록</div><div class="log" id="duelLog">대결을 시작하십시오.</div></div>
+    <div class="panel"><div style="font-weight:900;font-size:13px;color:#f4b242;margin-bottom:5px">전투 기록</div><div class="log" id="duelLog">대결을 시작하십시오.</div></div>
   </section>
 
   <!-- ══ 적벽 화계 탭 ══ -->
@@ -12265,21 +12532,21 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   <!-- ══ 랭킹 탭 ══ -->
   <section id="secRank" class="hidden">
     <div class="panel">
-      <div style="font-weight:900;font-size:15px;color:#fbbf24">🏆 천하비무 시즌 랭킹</div>
+      <div style="font-weight:900;font-size:15px;color:#f4b242">🏆 천하비무 시즌 랭킹</div>
       <div class="mini" id="rankHead"></div>
       <div style="overflow-x:auto;margin-top:8px"><table class="lb" id="rankTable"></table></div>
     </div>
     <div class="panel">
-      <div style="font-weight:900;font-size:14px;color:#fbbf24;margin-bottom:6px">시즌 보상 (영지·국가 랭킹과 별개!)</div>
+      <div style="font-weight:900;font-size:14px;color:#f4b242;margin-bottom:6px">시즌 보상 (영지·국가 랭킹과 별개!)</div>
       <div id="rankRewards"></div>
     </div>
     <div class="panel">
-      <div style="font-weight:900;font-size:14px;color:#fbbf24;margin-bottom:6px">지난 시즌 결산</div>
+      <div style="font-weight:900;font-size:14px;color:#f4b242;margin-bottom:6px">지난 시즌 결산</div>
       <div id="rankLast" class="mini">아직 결산된 시즌이 없습니다.</div>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v1.8.3 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v1.9.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -12945,18 +13212,27 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       meta: null, sig: '', cue: '', result: '',
       kf: [], kfEnd: 0, endPose: null, idle: null, emPhase: side === 'L' ? 0.7 : 2.9,
       px: 0, py: 0, cx: 0, cy: 0, sH: 0, sW: 0, ax: 0.45,
-      trail: [], tremorUntil: 0, tremorAmp: 0, flashUntil: 0, vx: 0, lastPx: null, lastT: null
+      trail: [], tremorUntil: 0, tremorAmp: 0, flashUntil: 0, vx: 0, lastPx: null, lastT: null, fx: null
     };
   }
   function initRigs() { RIG = { L: makeRig('L'), R: makeRig('R') }; }
 
+  /* [v1.9.0] 애니메이션 타이밍 곡선 — 선형 로봇처럼 움직이지 않게 구간별 전용 이징 */
+  function easeOutExpo(u) { return u >= 1 ? 1 : 1 - Math.pow(2, -10 * u); }
+  function easeInCubic(u) { return u * u * u; }
+  function easeOutBack(u) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2); }
+  function easeInOutSine(u) { return -(Math.cos(Math.PI * u) - 1) / 2; }
   function ease(u, kind) {
     u = clamp(u, 0, 1);
     if (kind === 'in') { return u * u * u; }
     if (kind === 'out') { return 1 - Math.pow(1 - u, 3); }
     if (kind === 'inout') { return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2; }
-    if (kind === 'back') { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2); }
+    if (kind === 'back') { return easeOutBack(u); }
     if (kind === 'soft') { return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; }
+    if (kind === 'expo') { return easeOutExpo(u); }
+    if (kind === 'inc') { return easeInCubic(u); }
+    if (kind === 'oback') { return easeOutBack(u); }
+    if (kind === 'sine') { return easeInOutSine(u); }
     if (kind === 'lin') { return u; }
     return 1 - Math.pow(1 - u, 3);
   }
@@ -13261,7 +13537,210 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     ctx.restore();
   }
 
-  /* ── [v1.8.3] 원화 스프라이트 파이터 렌더 (idle ↔ *_atk 포즈 스왑 · 높이 추적 그림자) ── */
+  /* ── [v1.9.0] 2.5D 수평 스트립 메시 변형 + poseBlend 렌더 엔진 ──
+     · 18겹 수평 슬라이스(+1px 겹침 · DPR2 이음선 0) — 발은 지면에 고정, 허리/몸통/머리로 갈수록 굽힘·지연이 커진다
+     · 호흡(가슴 sin(t*2.1) · 머리/깃발 +0.9rad 지연) · 바람/망토 2차 리플 · 속도 추종 follow-through 스프링
+     · 임팩트 스쿼시&스트레치(체적 보존) · 피격 채찍 리코일 파동 · 포즈 블렌드(하드 컷 제거) + 스윙 모션 스미어 */
+  var STRIP_N = 18;
+  var STRIP_OVL = 1.0;
+
+  function smooth01(a, b, x) {
+    var u = clamp((x - a) / (b - a), 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  function ensureFx(rg) {
+    if (rg.fx) { return rg.fx; }
+    rg.fx = {
+      lag: 0, lagV: 0, bend: 0, bendV: 0, squash: 0, squashV: 0,
+      recAmp: 0, recT0: -1e9, poseBlend: 0, atkOn: false,
+      blendFrom: 0, blendT0: -1, blendDur: 1, blendKind: 'expo',
+      whipT0: -1e9, atkKey: '', lastFlash: 0, lastCharge: 0, lastJump: 0,
+      dustT: -1e9, skidT: -1e9, glintT: -1e9, prevSpd: 0, blendVel: 0, prevBlend: 0
+    };
+    rg._ym = new Float32Array(STRIP_N + 1);
+    rg._dx = new Float32Array(STRIP_N);
+    rg._ws = new Float32Array(STRIP_N);
+    return rg.fx;
+  }
+
+  /* [v1.9.0] 프레임 물리 — 포즈 블렌드 상태 기계 + 감쇠 스프링(지연·굽힘·스쿼시) + 리코일/먼지/글린트 트리거 */
+  function stepFighterFx(rg, p, now, dtMs, dir, jumpPx, k, px, footY, sW, sH, gy) {
+    var fx = ensureFx(rg);
+    var dt = clamp(dtMs / 1000, 0, 0.034);
+    if (dt <= 0) { return fx; }
+    var key0 = (rg.meta && rg.meta.sprite_key) || 'wanderer';
+    var atkOn = (p.atk || 0) >= 0.5 && !!SPRITE_IMG[key0 + '_atk'];
+    var pre = (p.charge || 0) > 0.05 ? 0.18 * clamp((p.charge || 0) / 0.85, 0, 1) : 0;
+    var preB = atkOn ? 1 : pre;
+    // ── 1) poseBlend 상태 기계: 발동 110ms easeOutExpo / 복귀 250ms easeInOutSine (하드 컷 0) ──
+    if (atkOn && !fx.atkOn) {
+      fx.atkOn = true;
+      fx.blendFrom = fx.poseBlend; fx.blendT0 = now; fx.blendDur = 110; fx.blendKind = 'expo';
+      fx.whipT0 = now; fx.atkKey = key0 + '_atk';
+      // 발동 순간: 상체가 아주 살짝 뒤로 젖혔다가(마이크로 예비동작) 스윙 방향으로 채찍처럼 휘어진다
+      fx.lagV -= 1.15; fx.bendV += 2.7; fx.squashV += 1.9;
+    } else if (!atkOn && fx.atkOn) {
+      fx.atkOn = false;
+      fx.blendFrom = fx.poseBlend; fx.blendT0 = now; fx.blendDur = 250; fx.blendKind = 'sine';
+      fx.squashV += 0.85;   // 복귀 후 가벼운 숨 고르기 오버슈트
+    }
+    if (fx.blendT0 >= 0) {
+      var bu = clamp((now - fx.blendT0) / fx.blendDur, 0, 1);
+      fx.poseBlend = lerp(fx.blendFrom, preB, ease(bu, fx.blendKind));
+      if (bu >= 1) { fx.poseBlend = preB; fx.blendT0 = -1; }
+    } else {
+      fx.poseBlend += (preB - fx.poseBlend) * (1 - Math.exp(-dt * 12));
+    }
+    fx.blendVel = (fx.poseBlend - fx.prevBlend) / dt;
+    fx.prevBlend = fx.poseBlend;
+
+    // ── 2) 피격 리코일 파동 트리거 — 화이트 플래시가 솟는 순간 ──
+    var fl = p.flash || 0;
+    if (fl > 0.45 && fx.lastFlash <= 0.45) {
+      fx.recAmp = 1; fx.recT0 = now;
+      fx.bendV -= 2.5; fx.lagV -= 1.0; fx.squashV -= 2.1;
+    }
+    fx.lastFlash = fl;
+
+    // ── 3) 착지 스쿼시 ──
+    if (fx.lastJump > 10 && jumpPx <= 3) { fx.squashV -= 2.2; }
+    fx.lastJump = jumpPx;
+
+    // ── 4) 속도 추종 지연(follow-through & overlapping action) — 가속 중 뒤로 처지고 감속때 앞으로 넘어온다 ──
+    var vxL = (rg.vx || 0) * dir;
+    var lagTarget = clamp(-vxL * 0.0010, -0.26, 0.26);
+    fx.lagV += ((lagTarget - fx.lag) * 78 - fx.lagV * 11.5) * dt;
+    fx.lag += fx.lagV * dt;
+    fx.lag = clamp(fx.lag, -0.42, 0.42);
+
+    // ── 5) 몸통 굽힘(bend) 스프링 — 키프레임 기울기 의도를 곡선으로 추종, 휘두르기 임펄스에 오버슈트 ──
+    var tiltIntent = (p.lean || 0) + (p.tilt || 0) + (p.rot || 0);
+    var bendGoal = clamp(tiltIntent * 0.82, -0.30, 0.30);
+    fx.bendV += ((bendGoal - fx.bend) * 108 - fx.bendV * 13) * dt;
+    fx.bend += fx.bendV * dt;
+    fx.bend = clamp(fx.bend, -0.5, 0.5);
+
+    // ── 6) 임팩트 스쿼시 & 스트레치 스프링 (렌더에서 sx=1+k · sy=1/(1+k) 체적 보존) ──
+    fx.squashV += ((-fx.squash) * 150 - fx.squashV * 15) * dt;
+    fx.squash += fx.squashV * dt;
+    fx.squash = clamp(fx.squash, -0.11, 0.11);
+
+    // ── 7) 예비동작 정점 글린트 + 속도 연동 발밑 먼지/스키드 ──
+    var ch = p.charge || 0;
+    if (!fx.atkOn && ch > 0.78 && fx.lastCharge <= 0.78 && now - fx.glintT > 420) {
+      addGlint(px + dir * sW * 0.44, footY - sH * 0.66, '#fff7d6', 300, 22);
+      fx.glintT = now;
+    }
+    fx.lastCharge = ch;
+    var spd = Math.abs(rg.vx || 0);
+    var grounded = jumpPx < 8 * k;
+    if (grounded && spd > 260 && now - fx.dustT > 85) {
+      addDustAt(px - dir * 5 * k, gy + 1, 2, -(rg.vx >= 0 ? 1 : -1) * 0.7, 0.55 + Math.min(0.7, spd * 0.00035));
+      fx.dustT = now;
+    }
+    if (fx.prevSpd > 420 && spd < fx.prevSpd * 0.45 && grounded && now - fx.skidT > 160) {
+      addDustAt(px, gy + 1, 4, dir * 0.5, 0.9);
+      fx.skidT = now; fx.squashV -= 0.8;
+    }
+    fx.prevSpd = spd;
+    return fx;
+  }
+
+  /* [v1.9.0] 스트립별 변형 프로파일 계산 — h∈[0=발, 1=머리/깃발] */
+  function buildDeform(rg, p, now) {
+    var fx = ensureFx(rg);
+    var t = now * 0.001, ph = rg.emPhase;
+    var brC = Math.sin(t * 2.1 + ph);          // 가슴 호흡
+    var brH = Math.sin(t * 2.1 + ph + 0.9);    // 머리·깃발은 +0.9rad 늦게 따라온다
+    var swA = Math.sin(t * 1.65 + ph * 1.3);
+    var swB = Math.sin(t * 2.75 + ph * 0.7);
+    var swC = Math.sin(t * 3.9 + ph * 1.9);
+    var recAge = (now - fx.recT0) / 1000;
+    var rec = (recAge >= 0 && recAge < 0.7) ? fx.recAmp * Math.exp(-recAge * 6.5) : 0;
+    var ym = rg._ym, dxa = rg._dx, wsa = rg._ws, N = STRIP_N;
+    var riseK = 0.0072 * brC;
+    for (var b = 0; b <= N; b++) {
+      var hb = b / N;
+      var ramp = smooth01(0.38, 0.74, hb);
+      ym[b] = hb + riseK * ramp + 0.0012 * brH * hb * hb;   // 가슴·상체가 살짝 솟는다 (발 h=0 고정)
+    }
+    for (var i = 0; i < N; i++) {
+      var hc = (i + 0.5) / N;
+      var plant = smooth01(0.04, 0.26, hc);   // h=0 발은 0 — 지면에 붙박이
+      var wChest = Math.exp(-Math.pow((hc - 0.66) / 0.17, 2));
+      var wHead = Math.exp(-Math.pow((hc - 0.93) / 0.09, 2));
+      var wPlume = hc > 0.78 ? Math.pow((hc - 0.78) / 0.22, 1.5) : 0;
+      wsa[i] = 1 + 0.027 * brC * wChest + 0.011 * brH * wHead;
+      var upper = hc > 0.42 ? Math.pow((hc - 0.42) / 0.58, 1.5) : 0;
+      var ripple = upper * (0.010 * swA + 0.006 * swB * Math.sin(hc * 5.2 + ph) + 0.004 * swC);
+      var plume = wPlume * 0.018 * Math.sin(t * 2.4 + ph + 0.9 + hc * 2.2);
+      var lagD = fx.lag * Math.pow(hc, 1.35);      // 엉덩이는 적게, 상체·머리는 크게 지연
+      var bendD = fx.bend * Math.pow(hc, 1.55);    // 몸통 굽힘 곡선 (허리 < 가슴 < 어깨)
+      var recD = 0;
+      if (rec > 0.01) {
+        var env = Math.exp(-Math.pow((hc - 0.62) / 0.34, 2));   // 가슴(h≈0.6)에서 시작해 머리로 번지는 채찍 파동
+        recD = -rec * 0.15 * Math.sin(recAge * 34 - hc * 5.0) * env;
+      }
+      dxa[i] = plant * (lagD + bendD + recD) + ripple + plume;
+    }
+    return { ym: ym, dx: dxa, ws: wsa };
+  }
+
+  /* [v1.9.0] 18겹 수평 스트립 렌더 — 1px 겹침으로 DPR2 이음선 제거 */
+  function drawStripBody(ctx, img, ax, sW, sH, def, overlap) {
+    if (!img) { return; }
+    var srcW = img.naturalWidth || img.width, srcH = img.naturalHeight || img.height;
+    if (!srcW || !srcH) { return; }
+    var N = STRIP_N, ym = def.ym, dxa = def.dx, wsa = def.ws;
+    var srcOvl = srcH * (overlap / Math.max(1, sH));
+    for (var i = 0; i < N; i++) {
+      var h0 = i / N, h1 = (i + 1) / N;
+      var yb = -sH * ym[i], yt = -sH * ym[i + 1];
+      var bh = yb - yt;
+      if (bh <= 0.01) { continue; }
+      var sy0 = srcH * (1 - h1), sy1 = srcH * (1 - h0);
+      var ext = Math.min(srcOvl, srcH - sy1);
+      var srcHH = (sy1 - sy0) + ext;
+      var dstH = bh * (srcHH / (sy1 - sy0));
+      var wS = wsa[i];
+      ctx.drawImage(img, 0, sy0, srcW, srcHH, -ax * sW * wS + dxa[i] * sW, yt, sW * wS, dstH);
+    }
+  }
+
+  /* [v1.9.0] 스윙 모션 스미어 — 발동 순간 스윙 벡터 뒤로 밀려나는 3겹 잔상 + 가로 블러 잔광 */
+  function drawPoseSmear(ctx, rg, now, imgAtk, ax, sW, sH) {
+    var fx = rg.fx;
+    if (!fx || !imgAtk) { return; }
+    var age = now - fx.whipT0;
+    if (age < 0 || age > 190) { return; }
+    var kk = Math.exp(-age / 105);
+    if (kk < 0.05) { return; }
+    var tint = spriteTint(fx.atkKey, '#ffe9c4') || imgAtk;
+    var dirK = fx.blendVel >= 0 ? 1 : -1;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var s = 1; s <= 3; s++) {
+      var off = -dirK * s * (6 + 10 * kk);
+      var stx = 1 + 0.085 * s;
+      ctx.globalAlpha = clamp(0.30 * kk / (0.65 + s * 0.62), 0, 1);
+      ctx.save();
+      ctx.translate(off, 0);
+      ctx.scale(stx, 1);
+      ctx.drawImage(tint, -ax * sW, -sH, sW, sH);
+      ctx.restore();
+    }
+    var gw = sW * 1.25, gy = -sH * 0.58, ghh = sH * 0.42;
+    var lg = ctx.createLinearGradient(-gw, 0, gw, 0);
+    lg.addColorStop(0, 'rgba(255,238,196,0)');
+    lg.addColorStop(0.5, 'rgba(255,244,214,' + (0.16 * kk).toFixed(3) + ')');
+    lg.addColorStop(1, 'rgba(255,238,196,0)');
+    ctx.globalAlpha = 1; ctx.fillStyle = lg;
+    ctx.fillRect(-gw, gy, gw * 2, ghh);
+    ctx.restore();
+  }
+
+  /* ── [v1.8.3] 원화 스프라이트 파이터 렌더 (v1.9.0: 스트립 변형 · poseBlend · 높이 추적 그림자) ── */
   function drawFighterSprite(ctx, side, now, w, h) {
     var rg = RIG[side], meta = rg.meta;
     if (!meta) { return; }
@@ -13270,16 +13749,23 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var dir = side === 'L' ? 1 : -1;
     var key = meta.sprite_key || 'wanderer';
     var atkKey = key + '_atk';
-    var useAtk = (p.atk || 0) >= 0.5 && !!SPRITE_IMG[atkKey];
-    var imgKey = useAtk ? atkKey : key;
-    var img = SPRITE_IMG[imgKey] || SPRITE_IMG[key] || null;
-    var aspect = img ? (img.naturalWidth / img.naturalHeight) : 0.78;
-    var atkScale = useAtk ? ((meta.sprite_atk_scale != null && meta.sprite_atk_scale > 0) ? Number(meta.sprite_atk_scale) : 1) : 1;
-    var sH = G.h * SPRITE_SCALE * (p.scale || 1) * atkScale;
-    var sW = sH * aspect;
-    var ax = useAtk ? ((meta.sprite_atk_ax != null && meta.sprite_atk_ax > 0) ? Number(meta.sprite_atk_ax) : 0.45)
-                    : ((meta.sprite_ax != null && meta.sprite_ax > 0) ? Number(meta.sprite_ax) : 0.45);
-    var px = clamp(p.x * w, sW * 0.28, w - sW * 0.28);
+    var imgIdle = SPRITE_IMG[key] || null;
+    var imgAtk = SPRITE_IMG[atkKey] || null;
+    var fx = ensureFx(rg);
+    var aspectIdle = imgIdle ? (imgIdle.naturalWidth / imgIdle.naturalHeight) : 0.78;
+    var aspectAtk = imgAtk ? (imgAtk.naturalWidth / imgAtk.naturalHeight) : aspectIdle;
+    var atkScaleMeta = (meta.sprite_atk_scale != null && meta.sprite_atk_scale > 0) ? Number(meta.sprite_atk_scale) : 1;
+    var axIdle = (meta.sprite_ax != null && meta.sprite_ax > 0) ? Number(meta.sprite_ax) : 0.45;
+    var axAtk = (meta.sprite_atk_ax != null && meta.sprite_atk_ax > 0) ? Number(meta.sprite_atk_ax) : 0.45;
+    var baseH = G.h * SPRITE_SCALE * (p.scale || 1);
+    var sHIdle = baseH, sWIdle = sHIdle * aspectIdle;
+    var sHAtk = baseH * atkScaleMeta, sWAtk = sHAtk * aspectAtk;
+    var blend = imgAtk ? clamp(fx.poseBlend, 0, 1) : 0;   // [v1.9.0] idle ↔ atk 크로스페이드 0..1
+    var sH = lerp(sHIdle, sHAtk, blend);
+    var sW = lerp(sWIdle, sWAtk, blend);
+    var ax = lerp(axIdle, axAtk, blend);
+    var maxW = Math.max(sWIdle, sWAtk);
+    var px = clamp(p.x * w, maxW * 0.28, w - maxW * 0.28);
     var crouch = clamp(p.crouch, 0, 1.3), kneel = clamp(p.kneel, 0, 1);
     var sx = (1 + 0.145 * crouch) / (1 + 0.06 * crouch);
     var sy = 1 - 0.215 * crouch - 0.11 * kneel;
@@ -13295,12 +13781,17 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (tiltAbs <= 1.4) { tiltAbs = Math.min(tiltAbs, 0.32); }
     var rot = tiltAbs * (tiltSum < 0 ? -1 : 1) * dir;
     // [v1.8.3] 이동 속도 추정 — 대시 중 그림자가 가로로 늘어나고, 도약 중에는 작아지고 옅어진다
-    var dt = Math.max(1, now - (rg.lastT == null ? now : rg.lastT));
-    if (rg.lastPx != null && dt < 90) {
-      var vx = (px - rg.lastPx) / dt * 1000;
+    var dtMs = now - (rg.lastT == null ? now : rg.lastT);
+    if (rg.lastPx != null && dtMs > 0 && dtMs < 90) {
+      var vx = (px - rg.lastPx) / dtMs * 1000;
       rg.vx = (rg.vx || 0) * 0.7 + vx * 0.3;
     } else { rg.vx = (rg.vx || 0) * 0.6; }
     rg.lastPx = px; rg.lastT = now;
+    // [v1.9.0] 애니메이션 물리 스텝 · 스트립 변형 프로파일 · 체적 보존 스쿼시&스트레치
+    stepFighterFx(rg, p, now, dtMs, dir, jumpPx, k, px, footY, sW, sH, G.groundY);
+    var def = buildDeform(rg, p, now);
+    var sq = fx.squash;
+    var sxAll = sx * (1 + sq), syAll = sy / (1 + sq);
     rg.px = px; rg.py = footY; rg.sH = sH; rg.sW = sW; rg.ax = ax; rg.dir = dir;
     rg.cx = px + dir * sW * 0.12; rg.cy = footY - sH * 0.52;
     var grade = meta.general_grade || '';
@@ -13312,6 +13803,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var dead = rg.result === 'lose' || p.desat > 0.4;
     var jumpK = 1 / (1 + jumpPx / (44 * k));
     var stretch = 1 + clamp(Math.abs(rg.vx || 0) * 0.002, 0, 0.6);
+    var imgKey = blend >= 0.5 ? atkKey : key;
 
     // 1) 접지 그림자 — 높이(도약)·속도(대시) 추적
     ctx.save();
@@ -13351,33 +13843,43 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     drawChargeAura(ctx, rg, p, px, footY, sW, sH, now, dir, wcol, gcol, k);
     drawGhosts(ctx, rg, now, p, wcol);
 
-    // 6) 본체 스프라이트 (idle ↔ atk 포즈 스왑)
+    // 6) 본체 스프라이트 — [v1.9.0] 18겹 스트립 메시 변형 + poseBlend 크로스페이드 + 스윙 스미어
     ctx.save();
     ctx.translate(px, footY);
     ctx.rotate(rot);
     if (p.skew) { ctx.transform(1, 0, -p.skew, 1, 0, 0); }
-    ctx.scale(dir * sx, sy);
-    if (p.alpha < 0.999) { ctx.globalAlpha = clamp(p.alpha, 0, 1); }
+    ctx.scale(dir * sxAll, syAll);
     if (p.desat > 0.05 && HAS_FILTER) {
       ctx.filter = 'saturate(' + (1 - 0.82 * clamp(p.desat, 0, 1)).toFixed(2) + ') brightness(' + (1 - 0.36 * clamp(p.desat, 0, 1)).toFixed(2) + ')';
     }
-    if (img) {
-      ctx.drawImage(img, -ax * sW, -sH, sW, sH);
+    if (imgIdle || imgAtk) {
+      var pa = clamp(p.alpha == null ? 1 : p.alpha, 0, 1);
+      if (blend > 0.02 && imgAtk) { drawPoseSmear(ctx, rg, now, imgAtk, axAtk, sWAtk, sHAtk); }
+      if (imgIdle && blend < 0.995) {
+        ctx.globalAlpha = pa;
+        drawStripBody(ctx, imgIdle, axIdle, sWIdle, sHIdle, def, STRIP_OVL);
+      }
+      if (imgAtk && blend > 0.015) {
+        ctx.globalAlpha = clamp(blend * 1.12, 0, 1) * pa;
+        drawStripBody(ctx, imgAtk, axAtk, sWAtk, sHAtk, def, STRIP_OVL);
+      }
+      ctx.globalAlpha = 1;
     } else {
       ctx.fillStyle = hexA(wcol, 0.5);
       ctx.beginPath(); ctx.ellipse(0, -sH * 0.5, sW * 0.28, sH * 0.44, 0, 0, 6.283); ctx.fill();
     }
     ctx.restore();
 
-    // 7) 피격 화이트/골드 실루엣 플래시
+    // 7) 피격 화이트/골드 실루엣 플래시 (같은 스트립 변형으로 정렬)
     var fl = Math.max(p.flash || 0, now < rg.flashUntil ? 0.72 : 0);
     if (fl > 0.03) {
       var tint = spriteTint(imgKey, fl > 0.7 ? '#fff6d8' : '#ffd27a');
       if (tint) {
         ctx.save(); ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = clamp(fl, 0, 1) * 0.46;
-        ctx.translate(px, footY); ctx.rotate(rot); ctx.scale(dir * sx, sy);
-        ctx.drawImage(tint, -ax * sW, -sH, sW, sH);
+        ctx.translate(px, footY); ctx.rotate(rot); ctx.scale(dir * sxAll, syAll);
+        if (blend >= 0.5 && imgAtk) { drawStripBody(ctx, tint, axAtk, sWAtk, sHAtk, def, STRIP_OVL); }
+        else if (imgIdle) { drawStripBody(ctx, tint, axIdle, sWIdle, sHIdle, def, STRIP_OVL); }
         ctx.restore();
       }
     }
@@ -13387,7 +13889,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (p.guard > 0.03) { drawGuardShield(ctx, px, footY, sW, sH, dir, now, p.guard); }
 
     // 10) 잔상용 궤적 기록
-    rg.trail.push({ t: now, px: px, footY: footY, rot: rot, sx: sx, sy: sy, dir: dir, sH: sH, sW: sW, ax: ax, key: imgKey });
+    rg.trail.push({ t: now, px: px, footY: footY, rot: rot, sx: sxAll, sy: syAll, dir: dir, sH: sH, sW: sW, ax: ax, key: imgKey });
     while (rg.trail.length && now - rg.trail[0].t > 340) { rg.trail.shift(); }
     if (rg.trail.length > 44) { rg.trail.splice(0, rg.trail.length - 44); }
   }
@@ -13520,7 +14022,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     }
     var sig = [meta.general_name, meta.general_grade, meta.faction, meta.weapon_base, meta.is_t2 ? 1 : 0, meta.enhance_level, meta.name, meta.sprite_key].join('|');
     if (rg.sig !== sig) {
-      rg.sig = sig; rg.meta = meta; clearScript(rg); rg.idle = null; rg.trail.length = 0;
+      rg.sig = sig; rg.meta = meta; clearScript(rg); rg.idle = null; rg.trail.length = 0; rg.fx = null;
     }
     rg.meta = meta;
     rg.home = X(side === 'L' ? -HOME_U : HOME_U);
@@ -13545,7 +14047,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   function resetRigsForNewDuel() {
     ['L', 'R'].forEach(function (sd) {
       var rg = RIG[sd];
-      clearScript(rg); rg.idle = null; rg.trail.length = 0; rg.result = ''; rg.cue = ''; rg.tremorUntil = 0; rg.flashUntil = 0;
+      clearScript(rg); rg.idle = null; rg.trail.length = 0; rg.result = ''; rg.cue = ''; rg.tremorUntil = 0; rg.flashUntil = 0; rg.fx = null; rg.vx = 0;
     });
   }
 
@@ -13559,7 +14061,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       '<span class="chip">🛡️ 파방 <b>' + me.protect_tickets + '</b>장</span>' +
       '<span class="chip">🎫 소환권 <b>' + me.general_tickets + '</b>장</span>' +
       '<span class="chip" title="유저 간 대결 — 시즌 랭킹 반영">⚔️ 유저 대결 <b>' + me.duel_remaining + '</b>/' + me.duel_limit + '</span>' +
-      '<span class="chip" title="AI 수련 — 시즌 랭킹 제외">🤖 AI 수련 <b>' + me.duel_ai_remaining + '</b>/' + me.duel_ai_limit + '</span>' +
+      '<span class="chip" title="연습 수련 — 시즌 랭킹 제외">🪵 연습 수련 <b>' + me.duel_ai_remaining + '</b>/' + me.duel_ai_limit + '</span>' +
       '<span class="chip">🏆 시즌 <b>' + me.duel_season_score + '</b>점</span>';
     var sb = $('bSummon');
     if (sb) {
@@ -13595,7 +14097,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       (S.state.tiers || []).forEach(function (t) {
         th += '<div class="tierCard"><div><b>천하비무 ' + esc(t.key) + '</b> — ' + esc(t.name) +
           '<small>' + esc(t.desc) + ' · 승리 ' + esc(fmtWon(t.win_gold)) + ' + XP ' + t.win_xp + (t.win_iron ? ' + 현철 ' + t.win_iron : '') + (t.win_ticket ? ' + 파방 1장(첫 승)' : '') +
-          ' · 패배 ' + esc(fmtWon(t.lose_gold)) + ' · AI 수련(시즌 점수 제외)</small></div>' +
+          ' · 패배 ' + esc(fmtWon(t.lose_gold)) + ' · 연습 수련(시즌 점수 제외)</small></div>' +
           '<button data-tier="' + esc(t.key) + '">도전</button></div>';
       });
       $('tierList').innerHTML = th;
@@ -13656,7 +14158,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       if (rw.tickets) { html += ' · 파괴방지권 +' + rw.tickets + '장 (' + esc(rw.ticket_note || '') + ')'; }
       if (rw.xp) { html += '<br>장군 XP +' + rw.xp + (rw.level_ups ? ' · 레벨업 +' + rw.level_ups : ''); }
       if (rw.week_score) { html += ' · 주간 3국 점수 +' + rw.week_score; }
-      if (rw.ranked === false) { html += '<br>※ AI 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)'; }
+      if (rw.ranked === false) { html += '<br>※ 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)'; }
       else if (rw.season_score) { html += ' · 시즌 점수 +' + rw.season_score; }
       html += '</div>';
       $('duelEnd').innerHTML = html;
@@ -13697,7 +14199,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
 
   function renderRank() {
     var lb = S.state.leaderboard;
-    $('rankHead').innerHTML = '시즌 <b>' + esc(lb.season_key) + ' (S' + lb.season_num + ')</b> · ' + esc(lb.start) + ' ~ ' + esc(lb.end) + ' · 남은 시간 <b>' + esc(lb.remaining_text) + '</b><br>내 순위 <b>' + (lb.my_rank ? (lb.my_rank + '위') : '-') + '</b> · 내 점수 <b>' + lb.my_score + '점</b> · 유저 대결 출전 ' + lb.my_plays + '회<br>※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (AI 수련 제외)';
+    $('rankHead').innerHTML = '시즌 <b>' + esc(lb.season_key) + ' (S' + lb.season_num + ')</b> · ' + esc(lb.start) + ' ~ ' + esc(lb.end) + ' · 남은 시간 <b>' + esc(lb.remaining_text) + '</b><br>내 순위 <b>' + (lb.my_rank ? (lb.my_rank + '위') : '-') + '</b> · 내 점수 <b>' + lb.my_score + '점</b> · 유저 대결 출전 ' + lb.my_plays + '회<br>※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)';
     var rows = '<tr><th>순위</th><th>주군</th><th>대표 장군</th><th>점수</th><th>예상 보상</th></tr>';
     if (!lb.rows.length) { rows += '<tr><td colspan="5" class="mini">아직 이번 시즌에 검을 든 주군이 없습니다 — 첫 승리로 1위를 차지하십시오!</td></tr>'; }
     lb.rows.forEach(function (r) {
@@ -13708,7 +14210,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     lb.rewards.forEach(function (w) {
       rh += '<div class="reward"><span><b>' + esc(w.label) + ' · ' + esc(w.title) + '</b></span><span>파방 ' + w.tickets + '장 + ' + esc(fmtWon(w.gold)) + ' + 군량 ' + w.food + '석</span></div>';
     });
-    $('rankRewards').innerHTML = rh + '<div class="mini" style="margin-top:6px">※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (AI 수련 제외)<br>점수(유저 대결): 승리 +50 (+연승×10, 최대 +30) · 패배 +10 · 참가상은 유저 대결 출전 1회 이상 · 시즌 21일마다 월요일 00:00 KST 결산<br>하루 한도: 유저 대결 10회 · AI 수련 20회 (별도 집계)</div>';
+    $('rankRewards').innerHTML = rh + '<div class="mini" style="margin-top:6px">※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)<br>점수(유저 대결): 승리 +50 (+연승×10, 최대 +30) · 패배 +10 · 참가상은 유저 대결 출전 1회 이상 · 시즌 21일마다 월요일 00:00 KST 결산<br>하루 한도: 유저 대결 10회 · 연습 수련 20회 (별도 집계)</div>';
     if (lb.last_results && lb.last_results.length) {
       var lh = '';
       lb.last_results.slice(0, 3).forEach(function (r) {
@@ -13945,15 +14447,15 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         ['L', 'R'].forEach(function (sd) {
           rigScript(sd, [
             [0, {}],
-            [140, { x: sdX(sd, HOME_U + 18), crouch: 0.6, lean: -0.108, rot: -0.172, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'out'],
+            [140, { x: sdX(sd, HOME_U + 18), crouch: 0.6, lean: -0.108, rot: -0.172, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'inc'],
             [470, { x: sdX(sd, HOME_U + 26), crouch: 0.72, lean: -0.107, rot: -0.173, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.06 }, 'inout'],
             [560, { x: sdX(sd, HOME_U - 18), jump: 54, crouch: 0.14, lean: 0.144, rot: 0.116, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.12 }, 'out'],
-            [660, { x: sdX(sd, 26), jump: 4, crouch: 0.36, lean: 0.125, rot: 0.135, charge: 0, aura: 0.95, ghost: 0.6, atk: 1, scale: 1.17 }, 'lin'],
+            [660, { x: sdX(sd, 26), jump: 4, crouch: 0.36, lean: 0.125, rot: 0.135, charge: 0, aura: 0.95, ghost: 0.6, atk: 1, scale: 1.17 }, 'expo'],
             [820, { x: sdX(sd, 18), jump: 0, crouch: 0.44, lean: 0.109, rot: 0.151, aura: 0.7, ghost: 0.3, atk: 1, scale: 1.08 }, 'out'],
             [1010, { x: sdX(sd, HOME_U + 46), jump: 8, crouch: 0.44, lean: -0.146, rot: -0.134, ghost: 0.65, aura: 0.3, atk: 1, flash: 0.4 }, 'out'],
-            [1060, { flash: 0 }, 'lin'],
-            [1280, { x: sdX(sd, HOME_U + 38), jump: 0, crouch: 0.3, lean: -0.12, rot: -0.1, ghost: 0, atk: 0 }, 'out'],
-            [1650, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
+            [1060, { flash: 0 }, 'sine'],
+            [1280, { x: sdX(sd, HOME_U + 38), jump: 0, crouch: 0.3, lean: -0.12, rot: -0.1, ghost: 0, atk: 0 }, 'oback'],
+            [1650, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'sine']
           ]);
         });
         await waitUntil(T, 150);
@@ -13986,25 +14488,25 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var uCol = myUlt ? myColor : enColor, uEnh = myUlt ? myEnh : enEnh;
       rigScript(us, [
         [0, {}],
-        [140, { x: sdX(us, HOME_U + 18), crouch: 0.6, lean: -0.105, rot: -0.175, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'out'],
+        [140, { x: sdX(us, HOME_U + 18), crouch: 0.6, lean: -0.105, rot: -0.175, charge: 0.95, aura: 0.92, ghost: 0, guard: 0, jump: 0, atk: 0, scale: 1.04 }, 'inc'],
         [470, { x: sdX(us, HOME_U + 28), crouch: 0.72, lean: -0.107, rot: -0.173, charge: 1, aura: 1, jump: 0, atk: 0, scale: 1.06 }, 'inout'],
         [560, { x: sdX(us, HOME_U - 4), jump: 50, crouch: 0.12, lean: 0.152, rot: 0.108, charge: 0.4, aura: 1, ghost: 1, atk: 1, scale: 1.1 }, 'out'],
-        [650, { x: sdX(us, STRIKE_U - 2), jump: 12, crouch: 0.28, lean: 0.128, rot: 0.132, charge: 0, aura: 0.95, ghost: 1, atk: 1, scale: 1.17 }, 'lin'],
+        [650, { x: sdX(us, STRIKE_U - 2), jump: 12, crouch: 0.28, lean: 0.128, rot: 0.132, charge: 0, aura: 0.95, ghost: 1, atk: 1, scale: 1.17 }, 'expo'],
         [720, { x: sdX(us, STRIKE_U + 4), jump: 0, crouch: 0.44, lean: 0.115, rot: 0.145, aura: 0.75, ghost: 0.5, atk: 1, scale: 1.1 }, 'out'],
         [1000, { crouch: 0.28, lean: 0.149, rot: 0.111, aura: 0.3, atk: 1, scale: 1.02 }, 'inout'],
-        [1440, { x: sdX(us, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
+        [1440, { x: sdX(us, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'sine']
       ]);
       var defGuard = (us === 'L' ? enMove === '방비' : myMove === '방비');
       rigScript(vs, [
         [0, {}],
-        [160, { x: sdX(vs, HOME_U), crouch: 0.32, lean: 0.04, guard: defGuard ? 1 : 0.42, charge: 0, ghost: 0, atk: 0 }, 'out'],
+        [160, { x: sdX(vs, HOME_U), crouch: 0.32, lean: 0.04, guard: defGuard ? 1 : 0.42, charge: 0, ghost: 0, atk: 0 }, 'sine'],
         [500, { crouch: 0.44, lean: 0.0, guard: defGuard ? 1 : 0.78, atk: 0 }, 'inout'],
         [655, { x: sdX(vs, HOME_U + 6), crouch: 0.36, lean: 0.02, guard: defGuard ? 0.9 : 0.5, atk: 0 }, 'out'],
         [730, { x: sdX(vs, HOME_U + 58), jump: 16, crouch: 0.5, lean: -0.145, rot: -0.135, guard: 0.05, ghost: 0.25, flash: 1, atk: 0 }, 'out'],
-        [770, { flash: 0.35, lean: -0.28 }, 'lin'],
+        [770, { flash: 0.35, lean: -0.28 }, 'sine'],
         [910, { x: sdX(vs, KNOCK_U + 44), jump: 0, crouch: 0.42, lean: -0.11, rot: -0.17, guard: 0, ghost: 0.6, flash: 0.25, atk: 0 }, 'out'],
-        [1220, { x: sdX(vs, KNOCK_U + 26), crouch: 0.3, lean: -0.10, rot: -0.14, ghost: 0, flash: 0, atk: 0 }, 'out'],
-        [1560, { x: sdX(vs, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, ghost: 0, aura: 0.16, flash: 0, atk: 0 }, 'inout']
+        [1220, { x: sdX(vs, KNOCK_U + 26), crouch: 0.3, lean: -0.10, rot: -0.14, ghost: 0, flash: 0, atk: 0 }, 'oback'],
+        [1560, { x: sdX(vs, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, ghost: 0, aura: 0.16, flash: 0, atk: 0 }, 'sine']
       ]);
       await waitUntil(T, 150);
       windupFx(us, uCol, true);
@@ -14043,15 +14545,15 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
         var back = sd === 'L' ? lBack : rBack;
         rigScript(sd, [
           [0, {}],
-          [130, { x: sdX(sd, HOME_U + 18), crouch: 0.58, lean: -0.114, charge: 0.55, aura: 0.45, ghost: 0, jump: 0, atk: 0, scale: 1.05, rot: -0.166 }, 'out'],
+          [130, { x: sdX(sd, HOME_U + 18), crouch: 0.58, lean: -0.114, charge: 0.55, aura: 0.45, ghost: 0, jump: 0, atk: 0, scale: 1.05, rot: -0.166 }, 'inc'],
           [240, { x: sdX(sd, HOME_U + 28), crouch: 0.68, lean: -0.112, charge: 0.62, aura: 0.5, ghost: 0, jump: 0, atk: 0, scale: 1.08, rot: -0.168 }, 'inout'],
-          [360, { x: sdX(sd, CLASH_U + 6), crouch: 0.22, lean: 0.127, charge: 0.2, aura: 0.55, ghost: 1, jump: 8, atk: 1, scale: 1.13, rot: 0.133 }, 'lin'],
+          [360, { x: sdX(sd, CLASH_U + 6), crouch: 0.22, lean: 0.127, charge: 0.2, aura: 0.55, ghost: 1, jump: 8, atk: 1, scale: 1.13, rot: 0.133 }, 'expo'],
           [420, { x: sdX(sd, CLASH_U + 14), crouch: 0.32, lean: 0.1, rot: 0.16, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.08, jump: 0 }, 'out'],
-          [480, { flash: 0, atk: 1 }, 'lin'],
+          [480, { flash: 0, atk: 1 }, 'sine'],
           [740, { x: sdX(sd, CLASH_U + 18), crouch: 0.36, lean: 0.094, rot: 0.166, atk: 1 }, 'inout'],
           [900, { x: sdX(sd, CLASH_U + 20 + back), crouch: 0.32, lean: -0.14, rot: -0.14, ghost: 0.6, aura: 0, atk: 0, jump: 6 }, 'out'],
           [1100, { x: sdX(sd, CLASH_U + 20 + back + 16), crouch: 0.22, lean: -0.12, rot: -0.12, ghost: 0, jump: 0 }, 'out'],
-          [1460, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
+          [1460, { x: sdX(sd, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'sine']
         ]);
       });
       await waitUntil(T, 130);
@@ -14092,33 +14594,33 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       /* [v1.8.5] 예비동작(몸통 합계 -0.28 rad) → 전방 휘두르기(+0.26 rad · scale 1.18) → 오버슈트 후 복귀 — 큰 검기는 drawCrescent 가 담당, 몸통은 ±18° 이내 */
       rigScript(att, [
         [0, {}],
-        [150, { x: sdX(att, HOME_U + 20), crouch: 0.62, lean: -0.119, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.161 }, 'out'],
+        [150, { x: sdX(att, HOME_U + 20), crouch: 0.62, lean: -0.119, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.161 }, 'inc'],
         [260, { x: sdX(att, HOME_U + 30), crouch: 0.78, lean: -0.118, charge: 0.85, aura: 0.62, jump: 0, atk: 0, scale: 1.1, rot: -0.162 }, 'inout'],
         [320, { x: sdX(att, HOME_U - 12), jump: 58, crouch: 0.16, lean: 0.28, charge: 0.5, aura: 0.68, ghost: 1, atk: 1, scale: 1.1, rot: -0.12 }, 'out'],
-        [378, { x: sdX(att, STRIKE_U + 4), jump: 86, crouch: 0.1, lean: 0.161, charge: 0.3, aura: 0.72, ghost: 1, atk: 1, scale: 1.14, rot: 0.099 }, 'lin'],
+        [378, { x: sdX(att, STRIKE_U + 4), jump: 86, crouch: 0.1, lean: 0.161, charge: 0.3, aura: 0.72, ghost: 1, atk: 1, scale: 1.14, rot: 0.099 }, 'expo'],
         [432, { x: sdX(att, STRIKE_U + 2), jump: 34, crouch: 0.24, lean: 0.13, charge: 0, aura: 0.72, ghost: 0.75, atk: 1, scale: 1.18, rot: 0.13 }, 'in'],
         [482, { x: sdX(att, STRIKE_U + 6), jump: 0, crouch: 0.5, lean: 0.112, aura: 0.6, ghost: 0.35, flash: 0.45, atk: 1, scale: 1.12, rot: 0.148 }, 'in'],
-        [542, { flash: 0 }, 'lin'],
+        [542, { flash: 0 }, 'sine'],
         [620, { crouch: 0.42, lean: 0.1, ghost: 0, aura: 0.3, atk: 1, scale: 1.04, rot: 0.16 }, 'inout'],
-        [980, { x: sdX(att, STRIKE_U + 16), crouch: 0.22, lean: 0.08, ghost: 0, aura: 0, atk: 1, rot: 0.08, scale: 1 }, 'inout'],
-        [1380, { x: sdX(att, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'inout']
+        [980, { x: sdX(att, STRIKE_U + 16), crouch: 0.22, lean: 0.08, ghost: 0, aura: 0, atk: 1, rot: 0.08, scale: 1 }, 'oback'],
+        [1380, { x: sdX(att, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, jump: 0, ghost: 0, rot: 0, atk: 0, scale: 1 }, 'sine']
       ]);
       var defHit = (def === 'R') ? dodgeEn : dodgeMe;
       var dKeys = [
         [0, {}],
-        [120, { x: sdX(def, HOME_U), crouch: 0.36, lean: 0.04, guard: 1, ghost: 0, charge: 0, atk: 0 }, 'out'],
+        [120, { x: sdX(def, HOME_U), crouch: 0.36, lean: 0.04, guard: 1, ghost: 0, charge: 0, atk: 0 }, 'sine'],
         [440, { crouch: 0.46, lean: 0.0, guard: 1, atk: 0 }, 'inout']
       ];
       if (defHit) {
         dKeys.push([470, { x: sdX(def, DODGE_U), jump: 36, rot: -6.283, crouch: 0.5, lean: -0.2, guard: 0, ghost: 1, atk: 0 }, 'out']);
         dKeys.push([720, { jump: 0, rot: 0, x: sdX(def, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in']);
-        dKeys.push([1060, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, ghost: 0, aura: 0.16, atk: 0 }, 'inout']);
+        dKeys.push([1060, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, guard: 0, ghost: 0, aura: 0.16, atk: 0 }, 'sine']);
       } else {
         dKeys.push([486, { x: sdX(def, HOME_U + 46), jump: 14, crouch: 0.5, lean: -0.146, rot: -0.134, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out']);
-        dKeys.push([522, { flash: 0.3 }, 'lin']);
+        dKeys.push([522, { flash: 0.3 }, 'sine']);
         dKeys.push([640, { x: sdX(def, HOME_U + 80), jump: 0, crouch: 0.44, lean: -0.106, rot: -0.174, flash: 0.25, ghost: 0.65, guard: 0, atk: 0 }, 'out']);
-        dKeys.push([900, { x: sdX(def, HOME_U + 62), crouch: 0.3, lean: 0.02, rot: -0.12, flash: 0, ghost: 0, atk: 0 }, 'inout']);
-        dKeys.push([1280, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, atk: 0 }, 'inout']);
+        dKeys.push([900, { x: sdX(def, HOME_U + 62), crouch: 0.3, lean: 0.02, rot: -0.12, flash: 0, ghost: 0, atk: 0 }, 'oback']);
+        dKeys.push([1280, { x: sdX(def, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, atk: 0 }, 'sine']);
       }
       rigScript(def, dKeys);
 
@@ -14161,29 +14663,29 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var hsHit = (hs === 'R') ? dodgeEn : dodgeMe;
       rigScript(qs, [
         [0, {}],
-        [120, { x: sdX(qs, HOME_U + 18), crouch: 0.64, lean: -0.114, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.166 }, 'out'],
+        [120, { x: sdX(qs, HOME_U + 18), crouch: 0.64, lean: -0.114, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.166 }, 'inc'],
         [210, { x: sdX(qs, HOME_U + 28), crouch: 0.74, lean: -0.113, charge: 0.8, aura: 0.62, jump: 0, atk: 0, rot: -0.167 }, 'inout'],
-        [300, { x: sdX(qs, STRIKE_U + 0), crouch: 0.26, lean: 0.133, charge: 0.2, aura: 0.72, ghost: 1, jump: 6, atk: 1, scale: 1.14, rot: 0.127 }, 'lin'],
+        [300, { x: sdX(qs, STRIKE_U + 0), crouch: 0.26, lean: 0.133, charge: 0.2, aura: 0.72, ghost: 1, jump: 6, atk: 1, scale: 1.14, rot: 0.127 }, 'expo'],
         [380, { x: sdX(qs, STRIKE_U + 6), crouch: 0.3, lean: 0.115, charge: 0, ghost: 0.8, jump: 0, atk: 1, scale: 1.08, rot: 0.145 }, 'inout'],
         [520, { x: sdX(qs, STRIKE_U + 14), jump: 16, crouch: 0.42, lean: -0.16, ghost: 0.6, atk: 1, rot: -0.1 }, 'out'],
         [700, { x: sdX(qs, HOME_U - 12), jump: 0, crouch: 0.2, lean: 0.05, ghost: 0, aura: 0, atk: 0, rot: 0 }, 'in'],
-        [1060, { x: sdX(qs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, atk: 0, scale: 1, rot: 0 }, 'inout']
+        [1060, { x: sdX(qs, HOME_U), crouch: 0.06, lean: 0.035, aura: 0.16, ghost: 0, atk: 0, scale: 1, rot: 0 }, 'sine']
       ]);
       var hKeys = [
         [0, {}],
-        [140, { x: sdX(hs, HOME_U), crouch: 0.44, lean: -0.16, charge: 0.75, aura: 0.5, ghost: 0, atk: 0, guard: 0 }, 'out'],
+        [140, { x: sdX(hs, HOME_U), crouch: 0.44, lean: -0.16, charge: 0.75, aura: 0.5, ghost: 0, atk: 0, guard: 0 }, 'inc'],
         [250, { x: sdX(hs, HOME_U + 8), crouch: 0.58, lean: -0.24, charge: 0.85, aura: 0.55, ghost: 0, atk: 0 }, 'inout']
       ];
       if (hsHit) {
         hKeys.push([335, { x: sdX(hs, DODGE_U), jump: 36, rot: -6.283, crouch: 0.5, lean: -0.2, ghost: 1, aura: 0, atk: 0 }, 'out']);
         hKeys.push([615, { jump: 0, rot: 0, x: sdX(hs, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in']);
-        hKeys.push([940, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, ghost: 0, atk: 0 }, 'inout']);
+        hKeys.push([940, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, charge: 0, aura: 0.16, ghost: 0, atk: 0 }, 'sine']);
       } else {
         hKeys.push([332, { x: sdX(hs, HOME_U + 8), flash: 1, lean: -0.148, rot: -0.132, crouch: 0.42, charge: 0, jump: 12, ghost: 0.3, atk: 0 }, 'out']);
-        hKeys.push([372, { flash: 0.3 }, 'lin']);
+        hKeys.push([372, { flash: 0.3 }, 'sine']);
         hKeys.push([436, { x: sdX(hs, HOME_U + 78), jump: 0, lean: -0.119, rot: -0.161, crouch: 0.46, flash: 0.3, ghost: 0.72, atk: 0 }, 'out']);
         hKeys.push([720, { x: sdX(hs, HOME_U + 60), crouch: 0.28, lean: 0.04, rot: -0.1, flash: 0, ghost: 0, atk: 0 }, 'inout']);
-        hKeys.push([1080, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, aura: 0.16, ghost: 0, charge: 0, atk: 0 }, 'inout']);
+        hKeys.push([1080, { x: sdX(hs, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, aura: 0.16, ghost: 0, charge: 0, atk: 0 }, 'sine']);
       }
       rigScript(hs, hKeys);
 
@@ -14220,20 +14722,20 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var qaCol = qa === 'L' ? myColor : enColor, qaEnh = qa === 'L' ? myEnh : enEnh;
       rigScript(qa, [
         [0, {}],
-        [120, { x: sdX(qa, HOME_U + 14), crouch: 0.62, lean: -0.104, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.05, rot: -0.176 }, 'out'],
+        [120, { x: sdX(qa, HOME_U + 14), crouch: 0.62, lean: -0.104, charge: 0.7, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.05, rot: -0.176 }, 'inc'],
         [200, { x: sdX(qa, HOME_U + 24), crouch: 0.72, lean: -0.108, charge: 0.8, aura: 0.58, ghost: 0, atk: 0, rot: -0.172 }, 'inout'],
-        [300, { x: sdX(qa, STRIKE_U + 0), crouch: 0.26, lean: 0.133, charge: 0.2, aura: 0.62, ghost: 1, jump: 6, atk: 1, scale: 1.13, rot: 0.127 }, 'lin'],
+        [300, { x: sdX(qa, STRIKE_U + 0), crouch: 0.26, lean: 0.133, charge: 0.2, aura: 0.62, ghost: 1, jump: 6, atk: 1, scale: 1.13, rot: 0.127 }, 'expo'],
         [372, qaDodgedByGuard ? { x: sdX(qa, STRIKE_U + 8), crouch: 0.3, lean: 0.114, charge: 0, ghost: 0.5, jump: 0, atk: 1, rot: 0.146 } : { x: sdX(qa, STRIKE_U + 8), jump: 14, crouch: 0.32, lean: -0.145, rot: -0.135, charge: 0, ghost: 0.5, atk: 1 }, 'out'],
         [500, { x: sdX(qa, HOME_U + 16), jump: 0, crouch: 0.36, lean: -0.187, rot: -0.093, flash: qaDodgedByGuard ? 0 : 0.5, ghost: 0.3, atk: 0 }, 'out'],
         [578, { x: sdX(qa, HOME_U + 64), jump: 8, crouch: 0.5, lean: -0.143, rot: -0.137, flash: 1, ghost: 0.45, atk: 0 }, 'out'],
-        [618, { flash: 0.3 }, 'lin'],
+        [618, { flash: 0.3 }, 'sine'],
         [730, { x: sdX(qa, HOME_U + 90), jump: 0, crouch: 0.44, lean: -0.113, rot: -0.167, flash: 0.25, ghost: 0.55, atk: 0 }, 'out'],
         [1010, { x: sdX(qa, HOME_U + 70), crouch: 0.28, lean: 0.02, rot: -0.08, flash: 0, ghost: 0, atk: 0 }, 'inout'],
-        [1380, { x: sdX(qa, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']
+        [1380, { x: sdX(qa, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'sine']
       ]);
       var gKeys = [
         [0, {}],
-        [100, { x: sdX(gsr, HOME_U), crouch: 0.36, lean: 0.04, guard: 1, ghost: 0, charge: 0, atk: 0 }, 'out'],
+        [100, { x: sdX(gsr, HOME_U), crouch: 0.36, lean: 0.04, guard: 1, ghost: 0, charge: 0, atk: 0 }, 'sine'],
         [330, { crouch: 0.44, lean: 0.0, guard: 1, atk: 0 }, 'out']
       ];
       if (qaDodgedByGuard) {
@@ -14244,10 +14746,10 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       }
       gKeys.push([420, { x: sdX(gsr, HOME_U + 20), crouch: 0.62, lean: -0.112, rot: -0.168, charge: 0.6, guard: 0.2, ghost: 0, atk: 0, jump: 0 }, 'out']);
       gKeys.push([478, { x: sdX(gsr, HOME_U + 28), crouch: 0.72, lean: -0.113, rot: -0.167, charge: 0.7, guard: 0, atk: 0 }, 'inout']);
-      gKeys.push([560, { x: sdX(gsr, HOME_U - 56), jump: 12, crouch: 0.24, lean: 0.128, rot: 0.132, charge: 0.15, guard: 0, ghost: 1, aura: 0.62, atk: 1, scale: 1.16 }, 'lin']);
+      gKeys.push([560, { x: sdX(gsr, HOME_U - 56), jump: 12, crouch: 0.24, lean: 0.128, rot: 0.132, charge: 0.15, guard: 0, ghost: 1, aura: 0.62, atk: 1, scale: 1.16 }, 'expo']);
       gKeys.push([625, { x: sdX(gsr, HOME_U - 52), jump: 0, crouch: 0.32, lean: 0.103, rot: 0.157, ghost: 0.3, atk: 1, scale: 1.08 }, 'out']);
-      gKeys.push([920, { x: sdX(gsr, HOME_U - 32), crouch: 0.22, lean: 0.08, rot: 0.1, charge: 0, ghost: 0, aura: 0, atk: 1 }, 'inout']);
-      gKeys.push([1320, { x: sdX(gsr, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'inout']);
+      gKeys.push([920, { x: sdX(gsr, HOME_U - 32), crouch: 0.22, lean: 0.08, rot: 0.1, charge: 0, ghost: 0, aura: 0, atk: 1 }, 'oback']);
+      gKeys.push([1320, { x: sdX(gsr, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, ghost: 0, atk: 0, scale: 1 }, 'sine']);
       rigScript(gsr, gKeys);
 
       await waitUntil(T, 120); windupFx(qa, qaCol, false);
@@ -14293,32 +14795,32 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     var atkCol = atkSide === 'L' ? myColor : enColor;
     rigScript(atkSide, [
       [0, {}],
-      [130, { x: sdX(atkSide, HOME_U + 18), crouch: 0.56, lean: -0.114, charge: 0.65, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.166 }, 'out'],
+      [130, { x: sdX(atkSide, HOME_U + 18), crouch: 0.56, lean: -0.114, charge: 0.65, aura: 0.5, ghost: 0, jump: 0, guard: 0, atk: 0, scale: 1.06, rot: -0.166 }, 'inc'],
       [240, { x: sdX(atkSide, HOME_U + 26), crouch: 0.68, lean: -0.11, charge: 0.75, aura: 0.58, jump: 0, atk: 0, rot: -0.17 }, 'inout'],
-      [340, { x: sdX(atkSide, STRIKE_U + 0), crouch: 0.3, lean: 0.13, charge: 0, aura: 0.62, jump: 8, ghost: 0.9, atk: 1, scale: 1.14, rot: 0.13 }, 'lin'],
+      [340, { x: sdX(atkSide, STRIKE_U + 0), crouch: 0.3, lean: 0.13, charge: 0, aura: 0.62, jump: 8, ghost: 0.9, atk: 1, scale: 1.14, rot: 0.13 }, 'expo'],
       [420, { x: sdX(atkSide, STRIKE_U + 6), crouch: 0.34, lean: 0.114, rot: 0.146, jump: 0, ghost: 0.4, atk: 1, scale: 1.08 }, 'out'],
       [560, { x: sdX(atkSide, STRIKE_U + 12), crouch: 0.4, lean: 0.109, rot: 0.151, ghost: 0.2, atk: 1 }, 'out'],
-      [840, { x: sdX(atkSide, STRIKE_U + 18), crouch: 0.24, lean: 0.1, rot: 0.08, ghost: 0, aura: 0, atk: 1 }, 'inout'],
-      [1220, { x: sdX(atkSide, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'inout']
+      [840, { x: sdX(atkSide, STRIKE_U + 18), crouch: 0.24, lean: 0.1, rot: 0.08, ghost: 0, aura: 0, atk: 1 }, 'oback'],
+      [1220, { x: sdX(atkSide, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, charge: 0, aura: 0.16, jump: 0, ghost: 0, atk: 0, scale: 1 }, 'sine']
     ]);
     var dodgeDef2 = (dSide === 'R') ? dodgeEn : dodgeMe;
     if (dodgeDef2) {
       rigScript(dSide, [
         [0, {}],
-        [250, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0, atk: 0 }, 'out'],
+        [250, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0, atk: 0 }, 'sine'],
         [345, { x: sdX(dSide, DODGE_U), jump: 34, rot: -6.283, crouch: 0.48, lean: -0.18, guard: 0, ghost: 1, atk: 0 }, 'out'],
         [610, { jump: 0, rot: 0, x: sdX(dSide, DODGE_U), crouch: 0.28, lean: 0.05, ghost: 0, atk: 0 }, 'in'],
-        [940, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, ghost: 0, aura: 0.16, atk: 0 }, 'inout']
+        [940, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, ghost: 0, aura: 0.16, atk: 0 }, 'sine']
       ]);
     } else {
       rigScript(dSide, [
         [0, {}],
-        [250, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0, atk: 0 }, 'out'],
+        [250, { x: sdX(dSide, HOME_U), crouch: 0.3, lean: 0.04, guard: 0.6, charge: 0, ghost: 0, atk: 0 }, 'sine'],
         [345, { x: sdX(dSide, HOME_U + 8), crouch: 0.46, lean: -0.14, rot: -0.14, guard: 0.1, flash: 1, ghost: 0, atk: 0 }, 'out'],
-        [385, { flash: 0.25 }, 'lin'],
+        [385, { flash: 0.25 }, 'sine'],
         [460, { x: sdX(dSide, HOME_U + 74), jump: 0, crouch: 0.42, lean: -0.111, rot: -0.169, flash: 0.25, ghost: 0.55, guard: 0, atk: 0 }, 'out'],
         [740, { x: sdX(dSide, HOME_U + 58), crouch: 0.24, lean: 0.04, rot: -0.1, flash: 0, ghost: 0, atk: 0 }, 'inout'],
-        [1060, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, ghost: 0, atk: 0 }, 'inout']
+        [1060, { x: sdX(dSide, HOME_U), crouch: 0.06, lean: 0.035, rot: 0, guard: 0, aura: 0.16, ghost: 0, atk: 0 }, 'sine']
       ]);
     }
     await waitUntil(T, 130); windupFx(atkSide, atkCol, true);
