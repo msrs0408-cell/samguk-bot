@@ -2319,9 +2319,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -3208,9 +3208,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -4312,7 +4312,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4930,7 +4930,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6305,7 +6305,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6434,7 +6434,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
 
 
 
@@ -6786,7 +6786,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertEqual(h["scenes"], 18)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7578,7 +7578,7 @@ class TestV160Workshop(SamgukTestCase):
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertEqual(h["scenes"], 18)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -8167,7 +8167,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
@@ -8234,9 +8234,9 @@ class TestV181ArenaRig(SamgukTestCase):
 
     # ── 01: 버전 · 파이터 리그 메타(내 편 + 상대) · cue_kind · 0 비밀 누설 ──────
     def test_v181_01_fighter_rig_metadata_and_cue_kind(self):
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
         self._give_general("u1", "여포", stars=2, level=10)
@@ -8395,9 +8395,9 @@ class TestV182SpriteArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.2 · 스프라이트 11종 파일(투명 WebP, 높이 560px, 폴더 < 1.5MB) ──────
     def test_v182_01_version_and_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 11)
         self.assertEqual(set(samguk.SPRITE_IDLE_KEYS), {"lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan",
                                                         "zhouyu", "wei_elite", "shu_elite", "wu_elite", "wanderer"})
@@ -8859,9 +8859,9 @@ class TestV183AttackPoseArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.3 · 공격 포즈 11종 파일(투명 WebP, 높이 560px) · idle 유지 · 폴더 < 2MB ──
     def test_v183_01_version_and_attack_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 11)
         self.assertEqual(len(samguk.SPRITE_ATK_KEYS), 11)
         self.assertEqual(set(samguk.SPRITE_ATK_KEYS), {k + "_atk" for k in samguk.SPRITE_IDLE_KEYS})
@@ -9075,7 +9075,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 01: 버전 · 씬 18종 · 명장 22인 4등급 카탈로그 ─────────────────────────
     def test_v180_01_version_scenes_and_general_catalog(self):
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         self.assertEqual(len(samguk.SCENE_ASSETS), 18)
         for key in ("fire_attack", "general_summon", "duel"):
             self.assertIn(key, samguk.SCENE_ASSETS)
@@ -9086,7 +9086,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             im = Image.open(path)
             self.assertEqual(im.size, (800, 400), key)
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertEqual(h["scenes"], 18)
         # 등급 4단계 + 확률 합 100%
         self.assertEqual(samguk.GENERAL_GRADES, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
@@ -10717,9 +10717,9 @@ class TestV184LivePvPRooms(SamgukTestCase):
 
     # ── 01: 버전 · NON_PLAYER_DB_KEYS · 기본값 · players 불변 ─────────────────
     def test_v184_01_version_non_player_key_and_players_unchanged(self):
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertIn("pvp_rooms", samguk.NON_PLAYER_DB_KEYS)
         self.assertEqual(samguk.PVP_ROOMS_KEY, "pvp_rooms")
         self.assertNotIn("pvp_rooms", [k for k, _ in samguk.player_items({"pvp_rooms": {"ABCD": {}}, "u1": {"name": "가"}})])
@@ -11404,9 +11404,9 @@ class TestV185SwingPolish(SamgukTestCase):
 
     # ── 01: 버전 1.8.5 · /health ────────────────────────────────────────────────
     def test_v185_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
 
@@ -11512,9 +11512,9 @@ class TestV190SmoothAnim(SamgukTestCase):
 
     # ── 01: 버전 1.9.0 · /health ────────────────────────────────────────────────
     def test_v190_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -11856,9 +11856,9 @@ class TestV191BossTicketCap(SamgukTestCase):
 
     # ── 01: 버전 · 상수 · 기존 여포 스탯 보존 ─────────────────────────────────
     def test_v191_01_version_constant_and_boss_stats_untouched(self):
-        self.assertEqual(samguk.APP_VERSION, "1.9.1")
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "1.9.1")
+        self.assertEqual(h["version"], "2.0.0")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertEqual(samguk.DUEL_AI_DAILY_TICKET_CAP, 3)
@@ -12048,7 +12048,7 @@ class TestV191BossTicketCap(SamgukTestCase):
         self.assertEqual(r.status_code, 302)
         page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
         self.assertIn("파방 1장(첫 승) + ' + (t.boss_ticket_rate || 35) + '% 추가 (하루 최대 ' + (t.boss_ticket_cap || 3) + '장)", page)
-        self.assertIn("삼국의 서막 v1.9.1", page)
+        self.assertIn("삼국의 서막 v2.0.0", page)
         # /전장/state — boss_tickets_today / boss_ticket_cap 노출
         st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
         self.assertTrue(st.get("ok"))
@@ -12075,3 +12075,279 @@ class TestV191BossTicketCap(SamgukTestCase):
         # state 에도 오늘 3장 반영
         st2 = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
         self.assertEqual(st2["state"]["me"]["boss_tickets_today"], 3)
+
+
+class TestV200SkillVfx(SamgukTestCase):
+    """[v2.0.0] 스킬별 고유 연출(Signature VFX) + 칼날 스윕 리본 + 스킬 안무 이동 + 무대 퀄리티.
+    · 다섯 무기 스킬(청룡 파천참·흑사 연환돌·화극 파쇄격·뇌정 반격파·태양 삼연광)이
+      완전히 다른 코러그래피로 렌더된다 (playSkillVfx 디스패처 + drawSig* 핸들러 5종)
+    · 장군 필살기 오버레이(천하무쌍격·단기구주·적벽화검·청룡언월참) + 등급 오라
+    · 각 스킬이 캐릭터를 실제로 무대 너머까지 이동시킨다 (choreoSkill/choreoUlt · freeXUntil · _zFrontUntil)
+    · 무기 원소 색 칼날 스윕 리본(addSweep/drawSweep) + 화이트 핫 선단 + 임팩트 스타버스트 + 클랜그 스파크
+    · 수동 이동 조작(후퇴/전진/도약 바, 방향키)은 넣지 않는다
+    """
+
+    ARENA = "/%EC%A0%84%EC%9E%A5"
+
+    def setUp(self):
+        super().setUp()
+        samguk.reset_trade_rate_limits()
+        samguk.reset_duel_frame_cache()
+        self.now = self.ts(2027, 1, 1, 13, 30, 0)
+        samguk.now_ts = lambda: self.now
+        samguk._rng = lambda: 0.5
+
+    def _seed(self, uid="u1", name="관운장", pw="pw-2000", faction="촉(蜀)", weapon="청룡신월도",
+              tier=2, enh=15, general="관우", stars=2, level=8):
+        self.post("내정보", uid)
+        self.post("군령 " + pw, uid)
+
+        def _mut(db):
+            p = db[uid]
+            p["name"] = name
+            p["faction"] = faction
+            p["weapon"] = weapon
+            p["tier"] = tier
+            p["enhance_level"] = enh
+            p["generals"] = ({general: {"stars": stars, "level": level, "xp": 0}} if general else {})
+            p["active_general"] = general or ""
+        self.edit_db(_mut)
+        return name, pw
+
+    def _client_and_page(self, **kw):
+        n1, pw1 = self._seed(**kw)
+        c = samguk.app.test_client()
+        r = c.post(self.ARENA + "/login", data={"name": n1, "password": pw1}, headers=BASE_HEADERS)
+        self.assertEqual(r.status_code, 302)
+        page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
+        return c, page
+
+    # ── 01: 버전 2.0.0 · /health ────────────────────────────────────────────────
+    def test_v200_01_version_and_health(self):
+        self.assertEqual(samguk.APP_VERSION, "2.0.0")
+        h = self.client.get("/health", headers=BASE_HEADERS).get_json()
+        self.assertEqual(h["version"], "2.0.0")
+        self.assertTrue(h.get("storage_ok"))
+        self.assertIsNone(h.get("storage_error"))
+        self.assertIn("players", h)
+
+    # ── 02: 다섯 무기 스킬 고유 연출 핸들러 + 디스패처 ─────────────────────────
+    def test_v200_02_five_signature_weapon_skill_vfx(self):
+        _c, page = self._client_and_page()
+        for must in ("v2.0.0", "function playSkillVfx(skillName, fxType, attacker, defender, ctx)",
+                     "function drawSigVfx(ctx, w, h, s, now)", "function drawV200Effects(ctx, w, h, now)",
+                     "drawV200Effects(ctx, w, h, now);",
+                     # 무기 → 스킬 → 연출 타입 매핑 (다섯 스킬 전부)
+                     "SKILL_OF_WEAPON = { '청룡언월도': '청룡 파천참', '장팔사모': '흑사 연환돌', '방천화극': '화극 파쇄격', '철척사모': '뇌정 반격파', '삼첨도': '태양 삼연광' }",
+                     "SKILL_FX_TYPE = { '청룡 파천참': 'dragon', '흑사 연환돌': 'serpent', '화극 파쇄격': 'meteor', '뇌정 반격파': 'thunder', '태양 삼연광': 'solar' }",
+                     "SKILL_PAL = {",
+                     "'청룡 파천참': { main: '#10b981', hi: '#6ee7b7', lite: '#ecfdf5', glow: '#34d399', acc: '#22d3ee' }",
+                     "'흑사 연환돌': { main: '#6d28d9', hi: '#a78bfa', lite: '#ede9fe', glow: '#8b5cf6', acc: '#cbd5e1' }",
+                     "'화극 파쇄격': { main: '#f97316', hi: '#fb923c', lite: '#fff7ed', glow: '#ef4444', acc: '#fde047' }",
+                     "'뇌정 반격파': { main: '#22d3ee', hi: '#fde047', lite: '#f0fdff', glow: '#38bdf8', acc: '#facc15' }",
+                     "'태양 삼연광': { main: '#fbbf24', hi: '#fde68a', lite: '#fffbeb', glow: '#f59e0b', acc: '#fff7d6' }",
+                     "function skillPal(name)", "function skillFxType(name)", "function weaponSkillOf(side)",
+                     # 청룡 파천참 — 이중 나선 용 파동 + 청록 번개 아크 + 비늘 불티
+                     "function drawSigDragon(ctx, s, now)", "for (var f = 0; f < 2; f++) {",
+                     "var phs = qa * 16 - el * 0.022 + f * Math.PI;", "ctx.strokeStyle = pal.acc; ctx.shadowColor = pal.acc;",
+                     # 흑사 연환돌 — 3연속 지그재그 관통 창기류 + 독사 휘감기
+                     "function drawSigSerpent(ctx, s, now)", "var offs = [-0.17, 0.12, -0.04];",
+                     "var pi = (el - i * 150) / 330;", "var zz = Math.sin(q * 26 + i * 1.9) * 9 * (1 - q * 0.4) * dir;",
+                     "ctx.ellipse(s.dx, yy, rr, rr * 0.24, -0.32 * dir, st, st + 3.6);",
+                     # 화극 파쇄격 — 유성 낙하 궤적 + 용암 지면 균열 + 마그마 기둥 + 잿불 파편
+                     "function drawSigMeteor(ctx, s, now)", "var impact = s.impactMs || 300;",
+                     "for (var c = 0; c < 9; c++) {", "var mg = ctx.createLinearGradient(0, gy2 - hgt, 0, gy2);",
+                     "ctx.fillStyle = '#3b1008'; ctx.strokeStyle = '#fb923c';",
+                     # 뇌정 반격파 — 하늘에서 내리꽂는 갈라진 뇌전 + 바닥 전기 충격 링 + 정전기 아크
+                     "function drawSigThunder(ctx, s, now)", "var strokeBolt = function (pts, lw, col, alpha, blur)",
+                     "var xTop = dx + (prand(seed) - 0.5) * sH * 0.36;",
+                     "ctx.ellipse(dx, gy + 1, rr, rr * 0.3, 0, 0, 6.283);",
+                     # 태양 삼연광 — 3연속 대각선 황금 광선 + 렌즈플레어 + 금빛 티끌
+                     "function drawSigSolar(ctx, s, now)", "var angles = [-0.62, 0.56, -0.06];",
+                     "var pi = (el - i * 120) / 330;", "beamRibbon(ctx, px0, py0, nx2, ny2, sH * 0.085, qT, qH, 0.75); ctx.fill();"):
+            self.assertIn(must, page, must)
+        # 다섯 종류가 drawSigVfx 에서 서로 다른 핸들러로 분기된다
+        for k in ("if (s.kind === 'dragon')", "else if (s.kind === 'serpent')", "else if (s.kind === 'meteor')",
+                  "else if (s.kind === 'thunder')", "else if (s.kind === 'solar')"):
+            self.assertIn(k, page, k)
+
+    # ── 03: 장군 필살기 오버레이(여포·조운·주유·관우) ───────────────────────────
+    def test_v200_03_general_ultimate_overlays(self):
+        _c, page = self._client_and_page()
+        for must in ("ULT_SKILL_BY_GEN = { '여포': '천하무쌍격', '조운': '단기구주', '주유': '적벽화검', '관우': '청룡언월참' }",
+                     "ULT_KIND_BY_SKILL = { '천하무쌍격': 'ult_lubu', '단기구주': 'ult_zhaoyun', '적벽화검': 'ult_zhouyu', '청룡언월참': 'ult_guanyu' }",
+                     "function playUltVfx(side, banner, opt)",
+                     "'천하무쌍격': { main: '#b45309', hi: '#fbbf24', lite: '#fef3c7', glow: '#dc2626', acc: '#fde047' }",
+                     "'단기구주': { main: '#93c5fd', hi: '#e2e8f0', lite: '#ffffff', glow: '#60a5fa', acc: '#bae6fd' }",
+                     "'적벽화검': { main: '#ef4444', hi: '#fb923c', lite: '#fff1d0', glow: '#f97316', acc: '#fde047' }",
+                     "'청룡언월참': { main: '#10b981', hi: '#6ee7b7', lite: '#ecfdf5', glow: '#34d399', acc: '#a7f3d0' }",
+                     # 여포 천하무쌍격 — 핏빛 보름달 + 거대 X 참격 + 암흑 충격파 + 진홍·금 파편
+                     "function drawUltLubu(ctx, s, now)", "var angs = [0.72, -0.72];",
+                     "mg.addColorStop(0, 'rgba(127,29,29,'", "ctx.globalAlpha = (1 - rp) * 0.7; ctx.strokeStyle = '#450a0a';",
+                     # 조운 단기구주 — 은빛 회오리 토네이도 + 3연속 잔상 돌진 참격
+                     "function drawUltZhaoyun(ctx, s, now)", "for (var d2 = 0; d2 < 3; d2++) {",
+                     "var ang = (d2 % 2 === 0 ? -0.34 : 0.3) * s.dir + (d2 === 2 ? 0.06 : 0);",
+                     "var ang = q * 10.5 + el * 0.020 + j * (Math.PI * 2 / 5);",
+                     # 주유 적벽화검 — 적군 진영을 가로지르는 거대한 불길 장벽 + 소용돌이 재
+                     "function drawUltZhouyu(ctx, s, now)", "var cx = s.dx - s.dir * sH * 0.34;",
+                     "var nT = 11, wallW = sH * 1.05;", "ctx.fillStyle = j % 3 === 0 ? '#fb923c' : (j % 3 === 1 ? '#fde68a' : '#4b5563');",
+                     # 관우 청룡언월참 — 거대한 청록 초승달 용아크 + 청록 바람잎
+                     "function drawUltGuanyu(ctx, s, now)", "var cx = s.dx - s.dir * sH * 0.78, cy = s.dy;",
+                     "if (crescentPath(ctx, R, a0, a1, uT, uH, thick)) { ctx.globalAlpha = fade * 0.95; ctx.fillStyle = pal.main; ctx.fill(); }",
+                     # 그 외 장군 — 등급 색 오라 링
+                     "function drawUltHalo(ctx, s, now)", "GRADE_AURA[rg.meta.general_grade || '']",
+                     "if (s.kind === 'ult_lubu') { drawUltLubu(ctx, s, now); }",
+                     "else if (s.kind === 'ult_zhaoyun') { drawUltZhaoyun(ctx, s, now); }",
+                     "else if (s.kind === 'ult_zhouyu') { drawUltZhouyu(ctx, s, now); }",
+                     "else if (s.kind === 'ult_guanyu') { drawUltGuanyu(ctx, s, now); }",
+                     "else if (s.kind === 'ult_halo') { drawUltHalo(ctx, s, now); }"):
+            self.assertIn(must, page, must)
+
+    # ── 04: 스킬마다 캐릭터가 실제로 무대를 가로질러 이동한다 (안무 트래버설) ──────
+    def test_v200_04_skill_choreography_traversal(self):
+        _c, page = self._client_and_page()
+        for must in ("function choreoSkill(side, type, opt)", "function choreoUlt(side, kind, opt)",
+                     "function choreoZFront(side, until)",
+                     "rg.freeXUntil = now + dur + 70;", "rg._zFrontUntil",
+                     "if (!opt.noMove) { choreoSkill(att, type, opt); }", "if (!opt.noMove) { choreoUlt(att, kind, opt); }",
+                     "var fxFreeX = rg.freeXUntil && rg.freeXUntil > now;",
+                     "var padX = fxFreeX ? 10 : maxW * 0.28;",
+                     "var lFirst = RIG.L.px <= RIG.R.px;",
+                     "var lFrontZ = (RIG.L._zFrontUntil || 0) > t, rFrontZ = (RIG.R._zFrontUntil || 0) > t;",
+                     # 청룡 파천참 — 스키드 대시 활공 → 중앙 너머 → 백스텝 귀환
+                     "} else if (type === 'dragon') {", "x: mir(0.42), jump: 16, crouch: 0.22, lean: 0.15", "x: mir(0.56), jump: 0, crouch: 0.36",
+                     # 흑사 연환돌 — 3연속 지그재그 대시-블링크 관통 → 공중 백호프
+                     "} else if (type === 'serpent') {", "x: mir(0.6), jump: 8, crouch: 0.2", "x: mir(0.7), jump: 0, crouch: 0.5",
+                     "x: mir(0.9), jump: 20, crouch: 0.18", "x: mir(0.52), jump: 44, crouch: 0.12", "choreoZFront(side, now + 900);",
+                     # 화극 파쇄격 — 포물선 공중 도약 → 정점 체공 실루엣 → 수직 유성 급강하 → 반동 후퇴
+                     "} else if (type === 'meteor') {", "x: mir(0.4), jump: 68, crouch: 0.12", "x: mir(0.55), jump: 84, crouch: 0.05",
+                     "x: mir(0.58), jump: 80, crouch: 0.08", "x: mir(0.62), jump: 20, crouch: 0.3", "x: mir(0.63), jump: 0, crouch: 0.64",
+                     # 뇌정 반격파 — 백스텝 자세 → 번개 플래시 스텝(적 측면) → 귀환 대시
+                     "} else if (type === 'thunder') {", "x: mir(0.72), jump: 10, crouch: 0.22, lean: 0.16", "x: mir(0.74), jump: 0, crouch: 0.36",
+                     # 태양 삼연광 — 3연속 다각도 플래시 대시(좌상 → 고공 우측 → 정면 버스트) → 소프트 착지
+                     "} else if (type === 'solar') {", "x: mir(0.5), jump: 62, crouch: 0.12", "x: mir(0.68), jump: 80, crouch: 0.08",
+                     "x: mir(0.86), jump: 66, crouch: 0.1", "x: mir(0.6), jump: 12, crouch: 0.3",
+                     # 격돌 — 양측 중앙 격돌 안무
+                     "if (opt.clash) {", "x: mir(0.46), jump: 30, crouch: 0.2, lean: 0.16",
+                     # 필살기 안무 4종 + 등급 오라
+                     "if (kind === 'ult_lubu') {", "x: mir(0.44), jump: 70, crouch: 0.06", "x: mir(0.5), jump: 84, crouch: 0.04",
+                     "x: mir(0.6), jump: 24, crouch: 0.24", "x: mir(0.62), jump: 0, crouch: 0.66",
+                     "} else if (kind === 'ult_zhaoyun') {", "x: mir(0.5), jump: 14, crouch: 0.16", "x: mir(0.92), jump: 30, crouch: 0.12",
+                     "x: mir(0.92), jump: 4, crouch: 0.4, lean: -0.14",
+                     "} else if (kind === 'ult_zhouyu') {", "x: mir(0.42), jump: 14, crouch: 0.16", "x: mir(0.3), jump: 46, crouch: 0.1",
+                     "x: mir(0.16), jump: 22, crouch: 0.2",
+                     "} else if (kind === 'ult_guanyu') {", "x: mir(0.46), jump: 12, crouch: 0.24", "x: mir(0.64), jump: 0, crouch: 0.36",
+                     "x: mir(0.54), jump: 22, crouch: 0.14",
+                     # 모든 안무는 홈으로 복귀한다
+                     "[980, { x: home, jump: 0, crouch: 0.08", "[1070, { x: home, jump: 0, crouch: 0.08",
+                     "[1120, { x: home, jump: 0, crouch: 0.08", "[840, { x: home, jump: 0, crouch: 0.08",
+                     "[860, { x: home, jump: 0, crouch: 0.08", "[920, { x: home, jump: 0, crouch: 0.08",
+                     "[900, { x: home, jump: 0, crouch: 0.08"):
+            self.assertIn(must, page, must)
+        # 자동 유기적 미세 발놀림(호흡 스웨이) — 수동 조작 없이도 무대가 살아 있다
+        self.assertIn("p.x = rg.home + Math.sin(t * 0.8 + ph * 1.4) * 0.007 + Math.sin(t * 0.33 + ph) * 0.004;", page)
+
+    # ── 05: 칼날 스윕 리본 · 화이트 핫 선단 · 스타버스트 · 클랜그 스파크 ────────
+    def test_v200_05_blade_sweep_ribbon_and_impact_fx(self):
+        _c, page = self._client_and_page()
+        for must in ("function addSweep(side, kind, color, opt)", "function drawSweep(ctx, w, h, s, now)",
+                     "function addStar(x, y, color, size, dur)", "function drawStar(ctx, st, now)",
+                     "function addClangSparks(x, y, dir, pal, mult)",
+                     "function beamRibbon(ctx, x0, y0, x1, y1, halfWMax, qa, qb, envPow)",
+                     "addSweep(side, kind, color, { enhance: enhance });",
+                     "VFX.sweeps.push({ dir: dir, px: px, py: py, sH: sH, sW: sW, kind: kind,",
+                     "var pal = skillPal(weaponSkillOf(side));",
+                     "heavy: { a0: -2.18, a1: 0.72, thick: 0.21, dur: 340, R: 0.52, hitY: 0.58 }",
+                     "quick: { a0: -1.28, a1: 0.86, thick: 0.14, dur: 250, R: 0.54, hitY: 0.6 }",
+                     "ult: { a0: -2.5, a1: 0.92, thick: 0.25, dur: 440, R: 0.56, hitY: 0.56 }",
+                     # 화이트 핫 선단 띠 + 선단 플레어 + 금속 불티
+                     "grd.addColorStop(1, '#ffffff');", "ribbon(ctx, R * 1.02, s.thick * 0.52, lq0, uHead); ctx.fill();",
+                     "addStar(cx, cy, pal.lite, (kind === 'ult' ? 22 : 15) + Math.min(9, enh * 0.35), kind === 'ult' ? 240 : 190);",
+                     "addClangSparks(cx, cy, dir, pal, (kind === 'ult' ? 1.35 : 1) + Math.min(0.4, enh * 0.015));",
+                     "addDustAt(px + dir * sW * 0.16, G.groundY + 1, kind === 'ult' ? 7 : 4, dir, 0.7);",
+                     "var a = (dir > 0 ? 0 : Math.PI) + rnd(-0.95, 0.95);",
+                     "ctx.moveTo(0, -wd); ctx.lineTo(len, 0); ctx.lineTo(0, wd); ctx.closePath(); ctx.fill();"):
+            self.assertIn(must, page, must)
+
+    # ── 06: 무대 퀄리티 — 화로 림라이트·깊이 층·떠도는 불티·히트 블룸·스킬 배지 ──
+    def test_v200_06_stage_polish_and_skill_badge(self):
+        _c, page = self._client_and_page()
+        for must in ("rlv.addColorStop(1, 'rgba(120,32,10,0.34)');",
+                     "var bl = x.createRadialGradient(-w * 0.06, h * 0.96, 4, -w * 0.06, h * 0.96, w * 0.62);",
+                     "var fld = x.createLinearGradient(0, h * 0.62, 0, h);",
+                     "for (var fy = 0; fy < 5; fy++) {",
+                     "for (i = 0; i < 22; i++) {\n      var aph = ((t * (0.12 + prand(i + 3) * 0.16) + prand(i + 40)) % 1);",
+                     "ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = fl.alpha * (1 - p3) * 0.85; ctx.fillStyle = fl.color; ctx.fillRect(0, 0, w, h); ctx.restore();",
+                     '<div class="skillPill" id="skillPill"></div>', "#duelStage .skillPill {", "@keyframes skillPillPop",
+                     "function showSkillPill(name, color, icon)",
+                     "setTimeout(function () { addStar(dPx, rec.dy, pal.lite, 20, 230); addRing(dPx, rec.dy, 10, sH * 0.66, pal.main, 560, 3.4);",
+                     "SFX.dragon", "SFX.serpent", "SFX.meteor", "SFX.thunder", "SFX.solar"):
+            self.assertIn(must, page, must)
+
+    # ── 07: playDuelEvent 훅 — AI 연습 수련·실시간 PvP 모두 같은 playDuelEvent 를 탄다 ──
+    def test_v200_07_duel_event_hooks(self):
+        c, page = self._client_and_page()
+        for must in ("var wsFxMe = (ev.weapon_skill_fx && ev.weapon_skill_fx.side === 'me') ? ev.weapon_skill_fx : null;",
+                     "var fireSig = function (sd, opt) {", "var fireUlt = function (sd, opt) {",
+                     "await waitUntil(T, 474); addSlash(att, 'heavy', aCol, aEnh); fireSig(att);",
+                     "await waitUntil(T, 285); addSlash(qs, 'quick', qCol, qEnh); fireSig(qs); SFX.whoosh();",
+                     "await waitUntil(T, 548); addSlash(gsr, 'thrust', gCol, gEnh); fireSig(gsr); SFX.whoosh();",
+                     "fireSig('L', { clash: 1 }); fireSig('R', { clash: 1 });",
+                     "fireSig(us, { noMove: 1 });\n      await waitUntil(T, 660); fireUlt(us);",
+                     "fireSig('L', { noMove: 1 }); fireSig('R', { noMove: 1 }); fireUlt('L', { noMove: 1 }); fireUlt('R', { noMove: 1 });",
+                     "fireSig(atkSide);",
+                     "window.__arenaV200 = {"):
+            self.assertIn(must, page, must)
+        # 백엔드 이벤트는 그대로 — 대결 시작·수 선택 이벤트 정상 동작
+        st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
+        csrf = st["csrf"]
+        d = c.post(self.ARENA + "/duel/start", json={"tier": "초급", "csrf": csrf}, headers=BASE_HEADERS).get_json()
+        self.assertTrue(d["ok"])
+        mv = c.post(self.ARENA + "/duel/move", json={"move": "강격", "csrf": csrf}, headers=BASE_HEADERS).get_json()
+        self.assertTrue(mv["ok"])
+        self.assertIn("clash_type", mv["event"])
+        self.assertIn("weapon_skill_fx", mv["event"])
+
+    # ── 08: 인라인 JS esprima 구문 검증 ─────────────────────────────────────────
+    def test_v200_08_inline_js_esprima_syntax_ok(self):
+        try:
+            import esprima
+        except Exception as e:  # pragma: no cover
+            self.skipTest("esprima 미설치: %s" % e)
+        import re
+        _c, page = self._client_and_page()
+        scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", page, re.S)
+        parsed = 0
+        for s in scripts:
+            if not s.strip():
+                continue
+            esprima.parseScript(s)
+            parsed += 1
+        self.assertGreaterEqual(parsed, 1)
+
+    # ── 09: 수동 이동 조작은 넣지 않는다 (후퇴/전진/도약 바 · 방향키 핸들러 없음) ──
+    def test_v200_09_no_manual_movement_controls(self):
+        _c, page = self._client_and_page()
+        for gone in ('id="footBar"', 'id="bStepBack"', 'id="bStepFwd"', 'id="bHop"', "footBtn",
+                     "후퇴", "ArrowLeft", "ArrowRight", "footStep", "footHop", "lungeBias",
+                     "MOVE.L", "MOVE.R", "stepFootwork"):
+            self.assertNotIn(gone, page, gone)
+        # 대신 공격 대시는 기존 rigScript 키프레임이 그대로 담당한다
+        self.assertIn("rigScript(att, [", page)
+        self.assertIn("function rigScript(side, keys)", page)
+
+    # ── 10: 기존 v1.8.x·v1.9.x 연출·규칙 유지 ──────────────────────────────────
+    def test_v200_10_previous_v190_v191_untouched(self):
+        _c, page = self._client_and_page()
+        for keep in ("var STRIP_N = 18;", "var STRIP_OVL = 1.0;", "function drawStripBody(ctx, img, ax, sW, sH, def, overlap)",
+                     "function drawPoseSmear(ctx, rg, now, imgAtk, ax, sW, sH)", "poseBlend: 0, atkOn: false",
+                     "Math.min(tiltAbs, 0.32)", "function drawCrescent", "function crescentPath", "addZoom(0.088",
+                     "function playDuelEvent", "pvpApply", "drawFighterSprite", "연습 수련", "pvpPanel"):
+            self.assertIn(keep, page, keep)
+        self.assertNotIn(", 'lin']", page)
+        # 규칙 상수 그대로
+        self.assertEqual(samguk.DUEL_AI_DAILY_TICKET_CAP, 3)
+        self.assertEqual(samguk.GENERAL_GRADE_INFO["천하무쌍"]["power"], 5000)
+        self.assertEqual(samguk.GENERAL_GRADE_INFO["일품 명장"]["power"], 3000)
+        self.assertEqual(samguk.GENERAL_GRADE_INFO["절세 맹장"]["power"], 2000)
+        self.assertEqual(samguk.GENERAL_GRADE_INFO["선봉 무장"]["power"], 1200)
