@@ -136,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "1.9.0"
+APP_VERSION = "1.9.1"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -823,6 +823,7 @@ GENERALS = {
 # ── ⚔️ 사선 일기토 ──
 DAILY_DUEL_LIMIT = 10              # [v1.8.2] 하루 10회 — 유저 간 대결(PvP) 전용 (KST 자정 리셋 · 시즌 랭킹 점수·출전 반영)
 DUEL_AI_DAILY_LIMIT = 20           # [v1.8.2] 연습 수련(초급/중급/상급/여포) 하루 20회 — PvP 10회와 별도 집계 · 시즌 랭킹 점수·출전 미반영
+DUEL_AI_DAILY_TICKET_CAP = 3      # [v1.9.1] 연습 수련 여포 보스 파괴방지권 하루 최대 3장 (KST 자정 리셋 · 첫 승 1장 확정 + 이후 35% 추가)
 DUEL_QI_MAX = 3
 DUEL_BASE_CRIT = 10.0
 DUEL_CRIT_MULT = 1.6
@@ -1642,6 +1643,7 @@ def new_player(name: str, now: int) -> dict:
         "duel_streak": 0,
         "duel_session": None,
         "duel_boss_ticket_date": "",
+        "duel_boss_tickets_today": 0,
         "fire_date": "",
         "fire_count": 0,
         "fire_extra_used": 0,
@@ -1835,6 +1837,8 @@ def normalize_player(p: dict, now: int) -> dict:
             p[_dk] = ""
     for _ik in ("duel_count", "duel_ai_daily_count", "duel_wins", "duel_losses", "duel_streak", "fire_count", "fire_extra_used", "fire_solved"):
         p[_ik] = max(0, _safe_int(p.get(_ik, 0), 0))
+    # [v1.9.1] 연습 수련 여포 파괴방지권 오늘 획득 수 (0~3장 · 없으면 0 → _duel_boss_tickets_today가 v1.9.0 세이브 호환 처리)
+    p["duel_boss_tickets_today"] = max(0, min(DUEL_AI_DAILY_TICKET_CAP, _safe_int(p.get("duel_boss_tickets_today", 0), 0)))
     p["fire_extra_used"] = min(FIRE_EXTRA_DAILY_LIMIT, p["fire_extra_used"])
     if not isinstance(p.get("duel_session"), dict):
         p["duel_session"] = None
@@ -5928,7 +5932,7 @@ def _cmd_raid_menu(db, player, now):
         lines.append(f"   패배: 위로금 +{fmt_gold(cfg['lose_gold'])} (무기·영지 피해 없음)")
     lines.append("")
     lines.append(f"명령: '토벌 초급' · '토벌 중급' · '토벌 상급' — 하루 {raid_limit}회만 도전할 수 있습니다.")
-    lines.append("• 파괴방지권 더 얻기: '화계'(적벽 화계) 승리 +1장 · '천하비무 여포' 첫 승리 +1장")
+    lines.append(f"• 파괴방지권 더 얻기: '화계'(적벽 화계) 승리 +1장 · '천하비무 여포' 첫 승리 +1장 + 35% 추가 (하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장)")
     if extra_raid < FOOD_RAID_EXTRA_MAX:
         lines.append(f"• 한도 추가: '군량 토벌'({FOOD_RAID_COST}석)로 오늘 토벌 {FOOD_RAID_EXTRA_MAX}회를 더 늘릴 수 있습니다.")
     return reply(
@@ -6042,7 +6046,7 @@ def _cmd_protect(db, player, now, arg: str = ""):
             "• 사용: '파방강화'라고 명하시면 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 1회 소모해 단계를 지켜냅니다. (성공·유지 시 미소모)",
             "• 기본은 파방: 수동 (파방강화) — 일반 '검강화'만으로는 최초 파괴 방어·파괴방지권이 절대 자동 소모되지 않습니다.",
             "• 자동 보호를 원하시면: '파방 켬' · '파방 18' · '방지권 10/15/18/19' · '파방 끔'",
-            "• 획득: '토벌' 승리 (하루 1회) · '화계'(적벽 화계) 승리 · '천하비무 여포' 첫 승리",
+            f"• 획득: '토벌' 승리 (하루 1회) · '화계'(적벽 화계) 승리 · '천하비무 여포' 첫 승리 + 35% 추가 (하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장)",
         ]
         return reply(
             "\n".join(lines),
@@ -9364,6 +9368,18 @@ def _duel_ensure_day(player: dict, now: int) -> None:
         player["duel_ai_daily_count"] = 0
 
 
+def _duel_boss_tickets_today(player: dict, today: str) -> int:
+    """[v1.9.1] 오늘 연습 수련 여포 격파로 받은 파괴방지권 수 (0~3장).
+    v1.9.1 이전 세이브 호환: duel_boss_ticket_date == today 인데 duel_boss_tickets_today 가 없거나 0이면
+    이미 오늘 첫 승 확정 1장을 받은 것으로 간주해 1을 돌려준다 (확정 1장 중복 방지)."""
+    if player.get("duel_boss_ticket_date") != today:
+        return 0
+    cnt = _safe_int(player.get("duel_boss_tickets_today"), 0)
+    if cnt <= 0:
+        cnt = 1
+    return max(0, min(DUEL_AI_DAILY_TICKET_CAP, cnt))
+
+
 def duel_remaining(player: dict, now: int) -> int:
     """[v1.8.2] 오늘 남은 유저 대결(PvP) 횟수 — 하루 10회, 시즌 랭킹 반영."""
     today = kst_date_str(now)
@@ -10231,6 +10247,8 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int) -> dict:
     """천하비무 정산 — 보상(골드·XP·현철·파괴방지권) + 천하비무 시즌 점수 + 전적. 검·영지·병력 손실 없음."""
     today = kst_date_str(now)
     _duel_season_reset_check(player, now)
+    if player.get("duel_boss_ticket_date") != today:
+        player["duel_boss_tickets_today"] = 0  # [v1.9.1] 날짜가 바뀌면 오늘 받은 보스 파방 수 초기화
     reward = {"win": won, "gold": 0, "xp": 0, "iron": 0, "tickets": 0, "week_score": 0, "season_score": 0, "level_ups": 0, "ticket_note": "",
               "ranked": s.get("mode") == "pvp"}
     if won:
@@ -10263,15 +10281,27 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int) -> dict:
                 reward["iron"] = int(cfg["win_iron"])
                 player["iron"] = _safe_int(player.get("iron", 0), 0) + reward["iron"]
             if tier_key == "여포":
-                first_today = player.get("duel_boss_ticket_date") != today
-                if first_today:
+                # [v1.9.1] 하루 최대 3장 상한 — 첫 승 1장 확정 + 이후 35% 추가, 3장에 도달하면 더 이상 지급하지 않는다
+                tickets_today = _duel_boss_tickets_today(player, today)
+                rate = float(cfg.get("boss_ticket_rate", 35.0))
+                if tickets_today >= DUEL_AI_DAILY_TICKET_CAP:
+                    reward["tickets"] = 0
+                    reward["ticket_note"] = f"오늘 연습 수련 파방 획득 한도({DUEL_AI_DAILY_TICKET_CAP}/{DUEL_AI_DAILY_TICKET_CAP}장) 달성"
+                elif tickets_today == 0:
                     reward["tickets"] = 1
                     player["duel_boss_ticket_date"] = today
-                    reward["ticket_note"] = "오늘 첫 여포 격파 보상!"
-                elif _rng() * 100.0 < float(cfg.get("boss_ticket_rate", 35.0)):
+                    player["duel_boss_tickets_today"] = 1
+                    reward["ticket_note"] = f"오늘 첫 여포 격파 보상! (오늘 1/{DUEL_AI_DAILY_TICKET_CAP}장)"
+                elif _rng() * 100.0 < rate:
+                    new_cnt = min(DUEL_AI_DAILY_TICKET_CAP, tickets_today + 1)
                     reward["tickets"] = 1
-                    reward["ticket_note"] = "35% 확률 추가 획득!"
-                if reward["tickets"]:
+                    player["duel_boss_ticket_date"] = today
+                    player["duel_boss_tickets_today"] = new_cnt
+                    reward["ticket_note"] = f"35% 확률 추가 획득! (오늘 {new_cnt}/{DUEL_AI_DAILY_TICKET_CAP}장)"
+                else:
+                    reward["tickets"] = 0
+                    reward["ticket_note"] = f"오늘 {tickets_today}/{DUEL_AI_DAILY_TICKET_CAP}장"
+                if reward["tickets"] > 0:
                     player["protect_tickets"] = max(0, _safe_int(player.get("protect_tickets", 0), 0)) + reward["tickets"]
         else:
             gold = cfg["lose_gold"]
@@ -10336,7 +10366,7 @@ def _duel_hub_text(db: dict, player: dict, uid: str, now: int) -> str:
         "• 강격 > 방비(방비 파쇄!) · 방비 > 속격(반격!) · 속격 > 강격(선수 필중!)",
         "• 같은 무공 = 칼날 격돌! (검 강화·장군이 강한 쪽이 밀어냄)",
         "• 강격·방비로 검기 +1 (순욱 +2) → 검기 3이 차면 '필살기'!",
-        "• 적의 검 예고를 읽으십시오 — 강격 72%·방비 72%·속격 72%·필살기 경계!",
+        "• 적의 검 예고를 읽으십시오 — 강격·방비·속격 72% · 필살기 경계!",
         "",
         "── 도전 상대 ──",
     ]
@@ -10345,7 +10375,7 @@ def _duel_hub_text(db: dict, player: dict, uid: str, now: int) -> str:
         lines.append(
             f"• 천하비무 {key} — {cfg['name']} ({cfg['desc']}) · [연습 수련 · 시즌 랭킹 제외] 승리 {fmt_gold(cfg['win_gold'])} + 장군 XP {cfg['win_xp']}"
             + (f" + 현철 {cfg['win_iron']}개" if cfg.get("win_iron") else "")
-            + (" + 파괴방지권 1장(첫 승리)" if cfg.get("win_ticket") else "")
+            + (f" + 파괴방지권(첫 승)+{cfg.get('boss_ticket_rate', 35.0):g}%·하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장" if cfg.get("win_ticket") else "")
             + f" · 패배 {fmt_gold(cfg['lose_gold'])}"
         )
     others = [p.get("name", "") for ouid, p in player_items(db) if ouid != uid and p.get("name")]
@@ -10459,6 +10489,8 @@ def _duel_status_reply(player: dict, session: dict, event: dict, now: int):
                 gain += f" · 현철 +{reward['iron']}개"
             if reward.get("tickets"):
                 gain += f" · 파괴방지권 +{reward['tickets']}장 ({reward.get('ticket_note', '')})"
+            elif reward.get("ticket_note"):
+                gain += f" · 파괴방지권 미획득 ({reward.get('ticket_note', '')})"
             lines.append("")
             lines.append(gain)
             if reward.get("xp"):
@@ -10922,6 +10954,7 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
             "key": key, "name": cfg["name"], "desc": cfg["desc"],
             "win_gold": cfg["win_gold"], "lose_gold": cfg["lose_gold"], "win_xp": cfg["win_xp"],
             "win_iron": int(cfg.get("win_iron", 0) or 0), "win_ticket": int(cfg.get("win_ticket", 0) or 0),
+            "boss_ticket_rate": float(cfg.get("boss_ticket_rate", 0) or 0), "boss_ticket_cap": DUEL_AI_DAILY_TICKET_CAP,
             "win_score": 0, "lose_score": 0,  # [v1.8.2] 연습 수련은 시즌 랭킹 점수에 반영되지 않는다
         })
     players = []
@@ -10950,6 +10983,8 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
             "duel_limit": DAILY_DUEL_LIMIT,
             "duel_ai_remaining": duel_ai_remaining(player, now),
             "duel_ai_limit": DUEL_AI_DAILY_LIMIT,
+            "boss_tickets_today": _duel_boss_tickets_today(player, kst_date_str(now)),
+            "boss_ticket_cap": DUEL_AI_DAILY_TICKET_CAP,
             "duel_wins": _safe_int(player.get("duel_wins", 0), 0),
             "duel_losses": _safe_int(player.get("duel_losses", 0), 0),
             "duel_streak": _safe_int(player.get("duel_streak", 0), 0),
@@ -12546,7 +12581,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v1.9.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v1.9.1 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -14096,7 +14131,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       var th = '';
       (S.state.tiers || []).forEach(function (t) {
         th += '<div class="tierCard"><div><b>천하비무 ' + esc(t.key) + '</b> — ' + esc(t.name) +
-          '<small>' + esc(t.desc) + ' · 승리 ' + esc(fmtWon(t.win_gold)) + ' + XP ' + t.win_xp + (t.win_iron ? ' + 현철 ' + t.win_iron : '') + (t.win_ticket ? ' + 파방 1장(첫 승)' : '') +
+          '<small>' + esc(t.desc) + ' · 승리 ' + esc(fmtWon(t.win_gold)) + ' + XP ' + t.win_xp + (t.win_iron ? ' + 현철 ' + t.win_iron : '') + (t.win_ticket ? ' + 파방 1장(첫 승) + ' + (t.boss_ticket_rate || 35) + '% 추가 (하루 최대 ' + (t.boss_ticket_cap || 3) + '장)' : '') +
           ' · 패배 ' + esc(fmtWon(t.lose_gold)) + ' · 연습 수련(시즌 점수 제외)</small></div>' +
           '<button data-tier="' + esc(t.key) + '">도전</button></div>';
       });
@@ -14156,6 +14191,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       if (rw.gold) { html += ' · +' + esc(fmtWon(rw.gold)); }
       if (rw.iron) { html += ' · 현철 +' + rw.iron + '개'; }
       if (rw.tickets) { html += ' · 파괴방지권 +' + rw.tickets + '장 (' + esc(rw.ticket_note || '') + ')'; }
+      else if (rw.ticket_note) { html += ' · 파괴방지권 미획득 (' + esc(rw.ticket_note) + ')'; }
       if (rw.xp) { html += '<br>장군 XP +' + rw.xp + (rw.level_ups ? ' · 레벨업 +' + rw.level_ups : ''); }
       if (rw.week_score) { html += ' · 주간 3국 점수 +' + rw.week_score; }
       if (rw.ranked === false) { html += '<br>※ 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)'; }
