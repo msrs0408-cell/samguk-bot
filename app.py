@@ -136,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.2.1"
+APP_VERSION = "2.3.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -907,8 +907,48 @@ DUEL_RANK_REWARD_TABLE = (
     {"rank": 2, "title": "천하아성", "tickets": 18, "gold": 1_000_000_000, "food": 450},
     {"rank": 3, "title": "만인지적", "tickets": 12, "gold": 700_000_000, "food": 300},
     {"rank": 4, "title": "용맹 맹장", "tickets": 7, "gold": 350_000_000, "food": 200},   # 4~5위
-    {"rank": 6, "title": "참가상", "tickets": 3, "gold": 100_000_000, "food": 100},      # 6위 이하(출전 1회 이상)
+    {"rank": 6, "title": "참가상", "tickets": 3, "gold": 100_000_000, "food": 100},      # 6위 이하(출전 3회 이상)
 )
+# ── [v2.3.0] 🏆 장수 관직·Elo 순위제 대개편 ─────────────────────────────────────────
+#   · 유저 간 대결(PvP · 스냅샷 도전 + 실시간 pvp_rooms)만 반영. 연습 수련은 절대 건드리지 않는다.
+#   · duel_rating(시작 1000, 하한 600) · 7단계 관직 · 시즌 1회 승급 보상 · 장수별 최강자전
+DUEL_RATING_START = 1000
+DUEL_RATING_FLOOR = 600
+DUEL_RATING_K = 36                 # Elo K
+DUEL_WIN_DELTA_MIN = 6             # 승리 기본 델타 하한
+DUEL_WIN_DELTA_MAX = 34            # 승리 기본 델타 상한
+DUEL_LOSS_DELTA_MIN = -24          # 패배 기본 델타 하한(가장 아픈 패배)
+DUEL_LOSS_DELTA_MAX = -4           # 패배 기본 델타 상한(가장 가벼운 패배)
+DUEL_FORFEIT_PENALTY_CAP = -8      # 포기 패배 최소 -8점 (min(delta, -8) · 하한 600 유지)
+DUEL_STREAK_SPARK_STEP = 3         # 승리 연승 스파크: streak_before×3
+DUEL_STREAK_SPARK_CAP = 9          # 최대 +9 (4연승부터)
+DUEL_UNDERDOG_STEP = 3             # 하극상(등급 격차 1단계당 +3)
+DUEL_UNDERDOG_CAP = 12             # 최대 +12 (무명 도객 > 천하무쌍)
+DUEL_UPSET_GAP = 100               # 레이팅 100+ 아래가 이기면 하극상
+DUEL_GENERAL_RATING_START = 1000   # 장수별 최강자전 장수 Elo 시작값
+DUEL_GENERAL_RATING_FLOOR = 600
+DUEL_GENERAL_K = 32                # 장수별 Elo K
+DUEL_PARTICIPATION_MIN_PLAYS = 3   # 6위 이하 참가상 최소 출전 수 (AFK 1패 파밍 차단)
+DUEL_GRADE_RANKS = {"무명": 0, "선봉 무장": 1, "절세 맹장": 2, "일품 명장": 3, "천하무쌍": 4}
+DUEL_NO_GENERAL_KEY = "무명 도객"
+# 7단계 관직 사다리 — 높은 등급부터 검사한다. min_rating 이상이면 해당 관직.
+DUEL_RANK_TIERS = (
+    {"key": "cheonha", "title": "천하무쌍", "icon": "👑", "color": "#fbbf24", "min_rating": 1800,
+     "tickets": 5, "gold": 200_000_000, "food": 120},
+    {"key": "daejanggun", "title": "대장군", "icon": "🔥", "color": "#f97316", "min_rating": 1600,
+     "tickets": 3, "gold": 100_000_000, "food": 80},
+    {"key": "sabang", "title": "사방장군", "icon": "🟣", "color": "#a855f7", "min_rating": 1450,
+     "tickets": 2, "gold": 60_000_000, "food": 50},
+    {"key": "jinbuk", "title": "진북장군", "icon": "💠", "color": "#38bdf8", "min_rating": 1300,
+     "tickets": 1, "gold": 30_000_000, "food": 0},
+    {"key": "jungnang", "title": "중랑장", "icon": "⚔️", "color": "#22c55e", "min_rating": 1150,
+     "tickets": 0, "gold": 15_000_000, "food": 30},
+    {"key": "gyowi", "title": "교위", "icon": "🛡", "color": "#94a3b8", "min_rating": 1000,
+     "tickets": 0, "gold": 0, "food": 0},
+    {"key": "hyangyong", "title": "향용", "icon": "🪵", "color": "#64748b", "min_rating": 0,
+     "tickets": 0, "gold": 0, "food": 0},
+)
+DUEL_RANK_TIER_MAP = {t["key"]: t for t in DUEL_RANK_TIERS}
 
 # ── 🔥 적벽 화계 — 2턴 삼국지 전술 (파괴방지권 획득) ──
 FIRE_FREE_DAILY_LIMIT = 3
@@ -1319,6 +1359,348 @@ def duel_rank_reward(rank: int) -> dict:
     return DUEL_RANK_REWARD_TABLE[4]
 
 
+# ── [v2.3.0] 🏆 장수 관직·Elo 랭킹제 도우미 ──────────────────────────────────────────
+
+def _duel_gold_short(amount) -> str:
+    """관직 보상용 짧은 골드 표기: 200,000,000 → '2억 G', 60,000,000 → '6,000만 G'."""
+    amt = _safe_int(amount, 0)
+    if amt <= 0:
+        return ""
+    return fmt_gold(amt).replace(" 골드", " G")
+
+
+def duel_tier_reward_text(tier: dict) -> str:
+    """관직 승급 보상 한 줄 — '파괴방지권 2장 + 6,000만 G + 군량 50석' (없으면 '')."""
+    if not isinstance(tier, dict):
+        return ""
+    parts = []
+    if int(tier.get("tickets", 0) or 0) > 0:
+        parts.append(f"파괴방지권 {int(tier['tickets'])}장")
+    if int(tier.get("gold", 0) or 0) > 0:
+        parts.append(_duel_gold_short(tier["gold"]))
+    if int(tier.get("food", 0) or 0) > 0:
+        parts.append(f"군량 {int(tier['food'])}석")
+    return " + ".join(parts)
+
+
+def duel_tier_for_rating(rating) -> dict:
+    """레이팅 → 7단계 관직 (높은 등급부터 검사)."""
+    r = _safe_int(rating, DUEL_RATING_START)
+    for t in DUEL_RANK_TIERS:
+        if r >= t["min_rating"]:
+            return t
+    return DUEL_RANK_TIERS[-1]
+
+
+def duel_tier_public(rating, placed: bool = True, claimed=None) -> dict:
+    """UI/JSON용 관직 배지 — 미배치면 '미배치' 배지와 첫 관직(교위)까지 안내."""
+    claimed_keys = [str(x) for x in (claimed or []) if isinstance(x, str)] if isinstance(claimed, (list, tuple, set)) else []
+    r = max(DUEL_RATING_FLOOR, _safe_int(rating, DUEL_RATING_START))
+    idx = len(DUEL_RANK_TIERS) - 1
+    for i, t in enumerate(DUEL_RANK_TIERS):
+        if r >= t["min_rating"]:
+            idx = i
+            break
+    cur = DUEL_RANK_TIERS[idx]
+    nxt = DUEL_RANK_TIERS[idx - 1] if idx > 0 else None
+    out = {
+        "key": cur["key"], "title": cur["title"], "icon": cur["icon"], "color": cur["color"],
+        "min_rating": cur["min_rating"], "reward_text": duel_tier_reward_text(cur),
+        "next_key": nxt["key"] if nxt else "", "next_title": nxt["title"] if nxt else "",
+        "next_icon": nxt["icon"] if nxt else "", "next_threshold": nxt["min_rating"] if nxt else None,
+        "gap": max(0, nxt["min_rating"] - r) if nxt else 0,
+        "claimed": cur["key"] in claimed_keys,
+        "placed": True,
+    }
+    if not placed:
+        out.update({
+            "key": "unranked", "title": "미배치", "icon": "⚔️", "color": "#94a3b8",
+            "min_rating": 0, "reward_text": "", "claimed": False, "placed": False,
+            "next_key": "gyowi", "next_title": "교위", "next_icon": "🛡", "next_threshold": DUEL_RATING_START,
+            "gap": 0,
+        })
+    return out
+
+
+def _duel_grade_rank(grade) -> int:
+    """장수 등급 서열 — 무명 0 / 선봉 무장 1 / 절세 맹장 2 / 일품 명장 3 / 천하무쌍 4."""
+    return DUEL_GRADE_RANKS.get(str(grade or "").strip(), 0)
+
+
+def _duel_player_grade(player: dict) -> str:
+    """플레이어의 대표 장군 등급 — 없으면 '무명'."""
+    gname = active_general_name(player) if isinstance(player, dict) else ""
+    if gname:
+        g = str((GENERALS.get(gname) or {}).get("grade") or "")
+        if g in DUEL_GRADE_RANKS:
+            return g
+    return "무명"
+
+
+def _duel_general_key(player: dict) -> str:
+    """장수별 최강자전 키 — 대표 장군 이름 또는 '무명 도객'."""
+    gname = active_general_name(player) if isinstance(player, dict) else ""
+    return gname or DUEL_NO_GENERAL_KEY
+
+
+def _duel_rating_of(player: dict) -> int:
+    """현재 장수 관직 레이팅 — v2.3.0 이전 세이브도 안전하게 환산(기존 필드 삭제 없음).
+    플랫 점수(duel_season_score)만 있던 기존 유저: 1000 + min(200, score // 4)."""
+    if not isinstance(player, dict):
+        return DUEL_RATING_START
+    raw = player.get("duel_rating")
+    if isinstance(raw, bool):
+        raw = None
+    if isinstance(raw, (int, float)):
+        return max(DUEL_RATING_FLOOR, int(raw))
+    if isinstance(raw, str) and raw.strip():
+        return max(DUEL_RATING_FLOOR, _safe_int(raw, DUEL_RATING_START))
+    plays = max(0, _safe_int(player.get("duel_season_plays", 0), 0))
+    score = max(0, _safe_int(player.get("duel_season_score", 0), 0))
+    if plays > 0:
+        return DUEL_RATING_START + (min(200, score // 4) if score > 0 else 0)
+    return DUEL_RATING_START
+
+
+def _duel_peak_of(player: dict, rating=None) -> int:
+    """시즌 최고 레이팅 — 없으면 현재 레이팅."""
+    cur = _duel_rating_of(player) if rating is None else _safe_int(rating, DUEL_RATING_START)
+    raw = player.get("duel_peak_rating") if isinstance(player, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        return cur
+    return max(cur, _safe_int(raw, cur))
+
+
+def calc_duel_rating_delta(my_rating, opp_rating, my_grade, opp_grade, won, streak_before=0) -> dict:
+    """[v2.3.0] 장수 관직 Elo 델타 — 결정적 순수 함수.
+    expected = 1 / (1 + 10^((opp - my)/400)), K = 36.
+    승리: round(K*(1-expected)) 6..34 + 연승 스파크(연승 전 1→+3, 2→+6, 3+→+9) + 하극상(등급 격차×3, 최대 +12)
+    패배: round(K*(0-expected)) -24..-4 (연승·하극상 보너스 없음)
+    is_upset: 승리 && (상대 등급이 더 높음 || 상대 레이팅 >= 내 레이팅 + 100).
+    실제 적용(new_rating = max(600, my + total))과 floor 반영은 _duel_apply_ranked_result에서 한다."""
+    my_r = max(DUEL_RATING_FLOOR, _safe_int(my_rating, DUEL_RATING_START))
+    opp_r = max(DUEL_RATING_FLOOR, _safe_int(opp_rating, DUEL_RATING_START))
+    sb = max(0, _safe_int(streak_before, 0))
+    my_gr = _duel_grade_rank(my_grade)
+    opp_gr = _duel_grade_rank(opp_grade)
+    expected = 1.0 / (1.0 + 10.0 ** ((opp_r - my_r) / 400.0))
+    win = bool(won)
+    if win:
+        base = int(round(DUEL_RATING_K * (1.0 - expected)))
+        base = max(DUEL_WIN_DELTA_MIN, min(DUEL_WIN_DELTA_MAX, base))
+    else:
+        base = int(round(DUEL_RATING_K * (0.0 - expected)))
+        base = max(DUEL_LOSS_DELTA_MIN, min(DUEL_LOSS_DELTA_MAX, base))
+    streak_bonus = min(DUEL_STREAK_SPARK_CAP, sb * DUEL_STREAK_SPARK_STEP) if (win and sb >= 1) else 0
+    grade_gap = max(0, opp_gr - my_gr)
+    underdog_bonus = min(DUEL_UNDERDOG_CAP, grade_gap * DUEL_UNDERDOG_STEP) if (win and grade_gap > 0) else 0
+    is_upset = bool(win and (opp_gr > my_gr or opp_r >= my_r + DUEL_UPSET_GAP))
+    return {
+        "expected": round(expected, 4), "base": base, "streak_bonus": streak_bonus,
+        "underdog_bonus": underdog_bonus, "total_delta": base + streak_bonus + underdog_bonus,
+        "is_upset": is_upset, "grade_gap": grade_gap, "my_grade_rank": my_gr, "opp_grade_rank": opp_gr,
+        "my_rating": my_r, "opp_rating": opp_r, "won": win,
+    }
+
+
+def _general_stat_of(player: dict, gkey: str) -> dict:
+    """장수별 기록 읽기(변형 없음) — 없으면 기본값(장수 Elo 1000)."""
+    gs = player.get("general_duel_stats") if isinstance(player, dict) else None
+    ent = gs.get(gkey) if isinstance(gs, dict) else None
+    ent = ent if isinstance(ent, dict) else {}
+    rating = max(DUEL_GENERAL_RATING_FLOOR, _safe_int(ent.get("rating", DUEL_GENERAL_RATING_START), DUEL_GENERAL_RATING_START))
+    return {
+        "wins": max(0, _safe_int(ent.get("wins", 0), 0)),
+        "losses": max(0, _safe_int(ent.get("losses", 0), 0)),
+        "rating": rating,
+        "streak": max(0, _safe_int(ent.get("streak", 0), 0)),
+        "best_streak": max(0, _safe_int(ent.get("best_streak", 0), 0)),
+        "upsets": max(0, _safe_int(ent.get("upsets", 0), 0)),
+    }
+
+
+def _duel_general_rating_delta(my_rating, opp_rating, won) -> int:
+    """장수별 최강자전 — 간소화 Elo(K=32), 상대 대표 장수의 장수 레이팅 기준."""
+    my_r = max(DUEL_GENERAL_RATING_FLOOR, _safe_int(my_rating, DUEL_GENERAL_RATING_START))
+    opp_r = max(DUEL_GENERAL_RATING_FLOOR, _safe_int(opp_rating, DUEL_GENERAL_RATING_START))
+    exp = 1.0 / (1.0 + 10.0 ** ((opp_r - my_r) / 400.0))
+    return int(round(DUEL_GENERAL_K * ((1.0 if won else 0.0) - exp)))
+
+
+def _duel_opponent_snapshot(opp: dict, uid: str = "") -> dict:
+    """대결 상대의 사전 스냅샷 — Elo 계산에 필요한 공개 정보만(비밀 없음)."""
+    if not isinstance(opp, dict):
+        opp = {}
+    gkey = _duel_general_key(opp) if opp else DUEL_NO_GENERAL_KEY
+    return {
+        "opp_uid": str(uid or ""),
+        "opp_rating": _duel_rating_of(opp) if opp else DUEL_RATING_START,
+        "opp_grade": _duel_player_grade(opp) if opp else "무명",
+        "opp_general_key": gkey,
+        "opp_general_rating": _general_stat_of(opp, gkey)["rating"] if opp else DUEL_GENERAL_RATING_START,
+    }
+
+
+def _duel_apply_ranked_result(player: dict, opp_ctx: dict, won: bool, now: int,
+                              forfeit: bool = False, draw: bool = False,
+                              notify: bool = False) -> dict:
+    """[v2.3.0] 랭킹 PvP 1판 정산 — 관직 Elo + 시즌 1회 승급 보상 + 장수별 기록.
+    연습 수련에서는 절대 호출하지 않는다. 반환: 카톡·웹 UI용 rating 요약."""
+    _duel_season_reset_check(player, now)
+    my_before = _duel_rating_of(player)
+    my_peak_before = _duel_peak_of(player, my_before)
+    my_grade = _duel_player_grade(player)
+    opp_ctx = opp_ctx if isinstance(opp_ctx, dict) else {}
+    opp_rating = max(DUEL_RATING_FLOOR, _safe_int(opp_ctx.get("opp_rating", DUEL_RATING_START), DUEL_RATING_START))
+    opp_grade = str(opp_ctx.get("opp_grade") or "무명")
+    streak_before = max(0, _safe_int(player.get("duel_streak", 0), 0))
+    info = calc_duel_rating_delta(my_before, opp_rating, my_grade, opp_grade, won, streak_before)
+    base = int(info["base"])
+    streak_bonus = int(info["streak_bonus"]) if won else 0
+    underdog_bonus = int(info["underdog_bonus"]) if won else 0
+    is_upset = bool(info["is_upset"]) if won else False
+    if draw:
+        base = 0; streak_bonus = 0; underdog_bonus = 0; is_upset = False
+    if forfeit and not won:
+        base = min(base, DUEL_FORFEIT_PENALTY_CAP)  # 포기 패배는 최소 -8점(더 아프게 계산된 경우 그대로)
+    total = base + streak_bonus + underdog_bonus
+    new_rating = max(DUEL_RATING_FLOOR, my_before + total)
+    actual_delta = new_rating - my_before
+    tier_before = duel_tier_for_rating(my_before)
+    tier_after = duel_tier_for_rating(new_rating)
+    player["duel_rating"] = new_rating
+    player["duel_peak_rating"] = max(my_peak_before, new_rating)
+    player["duel_season_score"] = new_rating  # 시즌 점수 = 관직 레이팅 미러
+    claimed = player.get("duel_claimed_ranks")
+    claimed = [str(x) for x in claimed if isinstance(x, str)] if isinstance(claimed, list) else []
+    promotions = []
+    if new_rating > my_before:
+        crossed = [t for t in DUEL_RANK_TIERS if t["min_rating"] <= new_rating and t["key"] not in claimed]
+        for t in reversed(crossed):  # 낮은 관직부터 차례로
+            claimed.append(t["key"])
+            rtext = duel_tier_reward_text(t)
+            if not rtext:
+                continue
+            player["protect_tickets"] = max(0, _safe_int(player.get("protect_tickets", 0), 0)) + int(t.get("tickets", 0) or 0)
+            player["gold"] = _safe_int(player.get("gold", 0), 0) + int(t.get("gold", 0) or 0)
+            player["food"] = max(0, _safe_int(player.get("food", 0), 0)) + int(t.get("food", 0) or 0)
+            promotions.append({
+                "key": t["key"], "title": t["title"], "icon": t["icon"], "color": t["color"],
+                "min_rating": t["min_rating"], "tickets": int(t.get("tickets", 0) or 0),
+                "gold": int(t.get("gold", 0) or 0), "food": int(t.get("food", 0) or 0),
+                "reward_text": rtext,
+            })
+    player["duel_claimed_ranks"] = claimed
+    if won:
+        player["duel_streak"] = streak_before + 1
+        if is_upset:
+            player["duel_upsets"] = max(0, _safe_int(player.get("duel_upsets", 0), 0)) + 1
+    else:
+        player["duel_streak"] = 0
+    # ── 장수별 최강자전 기록 (간소화 Elo K=32 · 하한 600) ──
+    gkey = _duel_general_key(player)
+    opp_gkey = str(opp_ctx.get("opp_general_key") or DUEL_NO_GENERAL_KEY)
+    opp_gen_rating = max(DUEL_GENERAL_RATING_FLOOR,
+                         _safe_int(opp_ctx.get("opp_general_rating", DUEL_GENERAL_RATING_START), DUEL_GENERAL_RATING_START))
+    gs = player.get("general_duel_stats")
+    if not isinstance(gs, dict):
+        gs = {}
+        player["general_duel_stats"] = gs
+    ent = _general_stat_of(player, gkey)
+    g_before = ent["rating"]
+    if draw:
+        g_delta = 0
+    else:
+        g_delta = _duel_general_rating_delta(g_before, opp_gen_rating, won)
+    g_after = max(DUEL_GENERAL_RATING_FLOOR, g_before + g_delta)
+    g_delta = g_after - g_before
+    if won:
+        ent["wins"] += 1
+        ent["streak"] += 1
+        ent["best_streak"] = max(ent["best_streak"], ent["streak"])
+        if is_upset:
+            ent["upsets"] += 1
+    else:
+        ent["losses"] += 1
+        ent["streak"] = 0
+    ent["rating"] = g_after
+    gs[gkey] = ent
+    notice_lines = [f"🎖 관직 승급! {pr['icon']} {pr['title']} — {pr['reward_text']} 하사!" for pr in promotions]
+    if notify and notice_lines:
+        dn = player.get("duel_reward_notices")
+        if not isinstance(dn, list):
+            dn = []
+        dn.extend(notice_lines)
+        player["duel_reward_notices"] = dn
+    return {
+        "before": my_before, "after": new_rating, "delta": actual_delta,
+        "base": base, "streak_bonus": streak_bonus, "underdog_bonus": underdog_bonus,
+        "expected": info["expected"], "opp_rating": opp_rating, "opp_grade": opp_grade,
+        "is_upset": is_upset, "grade_gap": info["grade_gap"], "forfeit": bool(forfeit), "draw": bool(draw),
+        "tier_before": tier_before["title"], "tier_before_icon": tier_before["icon"],
+        "tier_after": tier_after["title"], "tier_after_icon": tier_after["icon"], "tier_after_color": tier_after["color"],
+        "promoted": bool(promotions), "promotions": promotions,
+        "tier": duel_tier_public(new_rating, True, claimed), "peak": player["duel_peak_rating"],
+        "general": {
+            "name": gkey, "rating_before": g_before, "rating": g_after, "delta": g_delta,
+            "wins": ent["wins"], "losses": ent["losses"], "streak": ent["streak"],
+            "best_streak": ent["best_streak"], "upsets": ent["upsets"],
+        },
+        "general_key": gkey, "opp_general_key": opp_gkey,
+    }
+
+
+def _duel_general_champions(db: dict) -> list:
+    """[v2.3.0] 장수별 최강자전 — 이번 시즌 랭킹 PvP 1판 이상 기록된 장수(무명 도객 포함)별 1위.
+    정렬: (-장수 레이팅, -승리, -하극상, 이름)."""
+    best = {}
+    for uid, p in player_items(db):
+        if not isinstance(p, dict):
+            continue
+        gs = p.get("general_duel_stats")
+        if not isinstance(gs, dict):
+            continue
+        for gkey, ent in gs.items():
+            if not isinstance(gkey, str) or not isinstance(ent, dict):
+                continue
+            if gkey != DUEL_NO_GENERAL_KEY and gkey not in GENERALS:
+                continue
+            st = _general_stat_of(p, gkey)
+            matches = st["wins"] + st["losses"]
+            if matches <= 0:
+                continue
+            pname = str(p.get("name", "무명"))
+            sort_key = (-st["rating"], -st["wins"], -st["upsets"], pname)
+            prev = best.get(gkey)
+            if prev is None or sort_key < prev[0]:
+                best[gkey] = (sort_key, {
+                    "general": gkey, "uid": str(uid), "name": pname, "faction": str(p.get("faction", "")),
+                    "rating": st["rating"], "wins": st["wins"], "losses": st["losses"], "matches": matches,
+                    "upsets": st["upsets"], "best_streak": st["best_streak"], "streak": st["streak"],
+                })
+    rows = []
+    for gkey, (_sk, c) in best.items():
+        if gkey in GENERALS:
+            grade = GENERALS[gkey]["grade"]
+            color = GENERAL_GRADE_INFO[grade]["color"]
+            icon = GENERAL_GRADE_INFO[grade]["icon"]
+            sprite = _general_sprite_key(gkey, GENERALS[gkey].get("faction", ""), "")
+        else:
+            grade, color, icon = "무명", "#94a3b8", "🗡"
+            sprite = _general_sprite_key("", "", DUEL_NO_GENERAL_KEY)
+        plays = int(c["matches"])
+        rows.append({
+            "general": gkey, "grade": grade, "grade_color": color, "grade_icon": icon, "color": color,
+            "sprite": sprite, "sprite_url": f"/img/sprite/{sprite}.webp",
+            "uid": c["uid"], "name": c["name"], "faction": c["faction"], "rating": c["rating"],
+            "wins": c["wins"], "losses": c["losses"], "matches": plays,
+            "win_rate": round(c["wins"] * 100.0 / plays, 1) if plays else 0.0,
+            "upsets": c["upsets"], "best_streak": c["best_streak"], "streak": c["streak"],
+        })
+    rows.sort(key=lambda r: (-r["rating"], -r["wins"], -r["upsets"], r["general"]))
+    return rows
+
+
 def fmt_duration(seconds: int) -> str:
     seconds = max(0, int(seconds))
     if seconds < 60:
@@ -1725,6 +2107,12 @@ def new_player(name: str, now: int) -> dict:
         "duel_season_score": 0,
         "duel_season_plays": 0,
         "duel_reward_notices": [],
+        # [v2.3.0] 장수 관직 Elo 순위제 — 시작 1000점 · 7단계 관직 · 시즌 1회 승급 보상 · 장수별 기록
+        "duel_rating": DUEL_RATING_START,
+        "duel_peak_rating": DUEL_RATING_START,
+        "duel_claimed_ranks": [],
+        "duel_upsets": 0,
+        "general_duel_stats": {},
     }
 
 
@@ -1920,12 +2308,55 @@ def normalize_player(p: dict, now: int) -> dict:
     if not isinstance(p.get("duel_season_key"), str) or not p.get("duel_season_key"):
         p["duel_season_key"] = _cur_season
     elif p["duel_season_key"] != _cur_season:
-        # 시즌이 바뀌었으면(결산은 refresh_weeks의 _settle_duel_season이 먼저 지급) 개인 점수만 새 시즌으로 초기화
+        # 시즌이 바뀌었으면(결산은 refresh_weeks의 _settle_duel_season이 먼저 지급) 개인 점수·관직을 새 시즌으로 초기화
         p["duel_season_key"] = _cur_season
         p["duel_season_score"] = 0
         p["duel_season_plays"] = 0
+        p["duel_streak"] = 0
+        p["duel_rating"] = DUEL_RATING_START
+        p["duel_peak_rating"] = DUEL_RATING_START
+        p["duel_claimed_ranks"] = []
+        p["duel_upsets"] = 0
+        p["general_duel_stats"] = {}
     p["duel_season_score"] = max(0, _safe_int(p.get("duel_season_score", 0), 0))
     p["duel_season_plays"] = max(0, _safe_int(p.get("duel_season_plays", 0), 0))
+    # ── [v2.3.0] 장수 관직 Elo 순위제 필드 — 누적·비파괴 마이그레이션 ──
+    _dr_raw = p.get("duel_rating")
+    _has_dr = isinstance(_dr_raw, (int, float)) and not isinstance(_dr_raw, bool)
+    if not _has_dr:
+        _plays_m = max(0, _safe_int(p.get("duel_season_plays", 0), 0))
+        _score_m = max(0, _safe_int(p.get("duel_season_score", 0), 0))
+        if _plays_m > 0:
+            p["duel_rating"] = DUEL_RATING_START + (min(200, _score_m // 4) if _score_m > 0 else 0)
+        else:
+            p["duel_rating"] = DUEL_RATING_START
+    else:
+        p["duel_rating"] = max(DUEL_RATING_FLOOR, int(_dr_raw))
+    _pk_raw = p.get("duel_peak_rating")
+    if isinstance(_pk_raw, (int, float)) and not isinstance(_pk_raw, bool):
+        p["duel_peak_rating"] = max(p["duel_rating"], int(_pk_raw))
+    else:
+        p["duel_peak_rating"] = p["duel_rating"]
+    _cr_raw = p.get("duel_claimed_ranks")
+    p["duel_claimed_ranks"] = [str(x) for x in _cr_raw if isinstance(x, str)] if isinstance(_cr_raw, list) else []
+    p["duel_upsets"] = max(0, _safe_int(p.get("duel_upsets", 0), 0))
+    _gds_raw = p.get("general_duel_stats")
+    _gds_clean = {}
+    if isinstance(_gds_raw, dict):
+        for _gk, _gv in _gds_raw.items():
+            if not isinstance(_gk, str) or not isinstance(_gv, dict):
+                continue
+            _gds_clean[_gk] = {
+                "wins": max(0, _safe_int(_gv.get("wins", 0), 0)),
+                "losses": max(0, _safe_int(_gv.get("losses", 0), 0)),
+                "rating": max(DUEL_GENERAL_RATING_FLOOR, _safe_int(_gv.get("rating", DUEL_GENERAL_RATING_START), DUEL_GENERAL_RATING_START)),
+                "streak": max(0, _safe_int(_gv.get("streak", 0), 0)),
+                "best_streak": max(0, _safe_int(_gv.get("best_streak", 0), 0)),
+                "upsets": max(0, _safe_int(_gv.get("upsets", 0), 0)),
+            }
+    p["general_duel_stats"] = _gds_clean
+    # duel_season_score 는 관직 레이팅 미러(미배치 = 0). v2.3.0 이전 플랫 점수는 새 레이팅으로 흡수된다.
+    p["duel_season_score"] = p["duel_rating"] if p["duel_season_plays"] > 0 else 0
     if not isinstance(p.get("duel_reward_notices"), list):
         p["duel_reward_notices"] = []
     for obsolete in ("sword_index", "mission_count", "last_supply", "last_war", "last_pillage"):
@@ -2016,6 +2447,12 @@ def _apply_one_time_arena_reset(db: dict) -> bool:
         "duel_boss_tickets_today": 0,
         "duel_season_score": 0,
         "duel_season_plays": 0,
+        # [v2.3.0] 관직 Elo 필드도 함께 기준선으로(이 초기화는 마커 없는 구 DB에만 1회 실행)
+        "duel_rating": DUEL_RATING_START,
+        "duel_peak_rating": DUEL_RATING_START,
+        "duel_claimed_ranks": [],
+        "duel_upsets": 0,
+        "general_duel_stats": {},
     }
     for uid, p in db.items():
         if uid in NON_PLAYER_DB_KEYS or not isinstance(p, dict):
@@ -2041,31 +2478,52 @@ def _apply_one_time_arena_reset(db: dict) -> bool:
 
 
 def _duel_ranked_rows(db: dict) -> list:
-    """천하비무 시즌 순위 — (-시즌점수, -천하비무 승리, -출전, 이름). 참가(출전 1회 이상 또는 점수 > 0)한 주군만."""
+    """[v2.3.0] 천하비무 관직 순위 — 이번 시즌 유저 대결(PvP) 출전 1회 이상(plays > 0)만.
+    정렬: (-관직 레이팅, -하극상, -승리, 이름). score 는 duel_rating 미러(하위 호환)."""
     rows = []
     for uid, p in player_items(db):
         if not isinstance(p, dict):
             continue
         plays = max(0, _safe_int(p.get("duel_season_plays", 0), 0))
-        score = max(0, _safe_int(p.get("duel_season_score", 0), 0))
-        if plays <= 0 and score <= 0:
+        if plays <= 0:
             continue
+        rating = _duel_rating_of(p)
+        wins = max(0, _safe_int(p.get("duel_wins", 0), 0))
+        losses = max(0, _safe_int(p.get("duel_losses", 0), 0))
+        _decided = wins + losses
+        upsets = max(0, _safe_int(p.get("duel_upsets", 0), 0))
+        gname = active_general_name(p)
+        gkey = gname or DUEL_NO_GENERAL_KEY
+        sprite = _general_sprite_key(gname, str(GENERALS[gname].get("faction", "")) if gname in GENERALS else "", "")
+        claimed = p.get("duel_claimed_ranks") if isinstance(p.get("duel_claimed_ranks"), list) else []
         rows.append({
             "uid": uid,
             "player": p,
             "name": str(p.get("name", "무명")),
             "faction": str(p.get("faction", "")),
-            "score": score,
-            "wins": max(0, _safe_int(p.get("duel_wins", 0), 0)),
+            "rating": rating,
+            "peak_rating": _duel_peak_of(p, rating),
+            "tier": duel_tier_public(rating, True, claimed),
+            "score": rating,
+            "wins": wins,
+            "losses": losses,
+            "win_rate": round(wins * 100.0 / _decided, 1) if _decided else 0.0,
             "plays": plays,
+            "streak": max(0, _safe_int(p.get("duel_streak", 0), 0)),
+            "upsets": upsets,
+            "general_name": gname or "",
+            "general_label": _general_label(p, gname) if gname else DUEL_NO_GENERAL_KEY,
+            "general_grade": _duel_player_grade(p),
+            "general_sprite": sprite,
         })
-    rows.sort(key=lambda r: (-r["score"], -r["wins"], -r["plays"], r["name"]))
+    rows.sort(key=lambda r: (-r["rating"], -r["upsets"], -r["wins"], r["name"]))
     return rows
 
 
 def _settle_duel_season(db: dict, now: int) -> bool:
-    """천하비무 3주 시즌 결산 — 시즌이 바뀐 첫 요청 때 1회만 보상 지급(파괴방지권+골드+군량) 후 새 시즌 점수 초기화.
-    같은 시즌에 다시 불러도 아무것도 지급하지 않는다(멱등). 반환: 실제로 무언가 바뀌었으면 True."""
+    """천하비무 3주 시즌 결산 — 시즌이 바뀐 첫 요청 때 1회만 보상 지급 후 새 시즌으로 초기화(멱등).
+    [v2.3.0] 6위 이하 참가상은 유저 대결 출전 3회 이상만 지급(1패 AFK 파밍 방지) · 1~5위는 랭킹 순위대로 지급.
+    새 시즌: duel_rating 1000 · peak 1000 · claimed/upsets/general_duel_stats 초기화 · reset_version 보존."""
     cur_key = kst_duel_season_info(now)[0]
     st = _duel_ranking_state(db, now)
     _keep_reset_version = st.get("reset_version")  # [v2.2.1] 시즌 결산이 1회성 초기화 마커를 지우지 않게 보존
@@ -2077,26 +2535,44 @@ def _settle_duel_season(db: dict, now: int) -> bool:
     for rank, row in enumerate(rows, 1):
         p = row["player"]
         rw = duel_rank_reward(rank)
-        p["protect_tickets"] = max(0, _safe_int(p.get("protect_tickets", 0), 0)) + rw["tickets"]
-        p["gold"] = _safe_int(p.get("gold", 0), 0) + rw["gold"]
-        p["food"] = max(0, _safe_int(p.get("food", 0), 0)) + rw["food"]
-        notice = (
-            f"🏆 천하비무 시즌 {last} 결산 — {rank}위 ({rw['title']}) 보상: "
-            f"파괴방지권 {rw['tickets']}장 + {fmt_gold_full(rw['gold'])} + 군량 {rw['food']}석 하사!"
-        )
-        dn = p.get("duel_reward_notices")
-        if not isinstance(dn, list):
-            dn = []
-        dn.append(notice)
-        p["duel_reward_notices"] = dn
+        eligible = (rank <= 5) or (row["plays"] >= DUEL_PARTICIPATION_MIN_PLAYS)
+        if eligible:
+            p["protect_tickets"] = max(0, _safe_int(p.get("protect_tickets", 0), 0)) + rw["tickets"]
+            p["gold"] = _safe_int(p.get("gold", 0), 0) + rw["gold"]
+            p["food"] = max(0, _safe_int(p.get("food", 0), 0)) + rw["food"]
+            notice = (
+                f"🏆 천하비무 시즌 {last} 결산 — {rank}위 {row['tier']['icon']} {row['tier']['title']} ({row['rating']}점 · {rw['title']}) 보상: "
+                f"파괴방지권 {rw['tickets']}장 + {fmt_gold_full(rw['gold'])} + 군량 {rw['food']}석 하사!"
+            )
+            dn = p.get("duel_reward_notices")
+            if not isinstance(dn, list):
+                dn = []
+            dn.append(notice)
+            p["duel_reward_notices"] = dn
+            reward_text = f"파괴방지권 {rw['tickets']}장 + {fmt_gold(rw['gold'])} + 군량 {rw['food']}석"
+        else:
+            reward_text = f"출전 {row['plays']}회 — 참가상 조건(출전 {DUEL_PARTICIPATION_MIN_PLAYS}회) 미달"
         if rank <= 10:
             results.append({
                 "uid": row["uid"],
                 "name": row["name"],
                 "faction": row["faction"],
                 "rank": rank,
-                "score": row["score"],
-                "reward_text": f"파괴방지권 {rw['tickets']}장 + {fmt_gold(rw['gold'])} + 군량 {rw['food']}석",
+                "score": row["rating"],
+                "rating": row["rating"],
+                "peak_rating": row["peak_rating"],
+                "tier_title": row["tier"]["title"],
+                "tier_icon": row["tier"]["icon"],
+                "tier_color": row["tier"]["color"],
+                "general": row["general_label"],
+                "general_grade": row["general_grade"],
+                "general_sprite": row["general_sprite"],
+                "wins": row["wins"],
+                "losses": row["losses"],
+                "upsets": row["upsets"],
+                "plays": row["plays"],
+                "eligible": bool(eligible),
+                "reward_text": reward_text,
             })
     st["last_results"] = results
     st["last_settled_season"] = cur_key
@@ -2108,6 +2584,12 @@ def _settle_duel_season(db: dict, now: int) -> bool:
         p["duel_season_key"] = cur_key
         p["duel_season_score"] = 0
         p["duel_season_plays"] = 0
+        p["duel_streak"] = 0
+        p["duel_rating"] = DUEL_RATING_START
+        p["duel_peak_rating"] = DUEL_RATING_START
+        p["duel_claimed_ranks"] = []
+        p["duel_upsets"] = 0
+        p["general_duel_stats"] = {}
     return True
 
 
@@ -4796,9 +5278,14 @@ def _cmd_info(db, player, now):
         GENERAL_INFO = f"🎖️ 대표 장군: 없음 (무명 도객) · 장군 소환권 {int(player.get('general_tickets', 0) or 0)}장 — '장군'으로 명장을 부르십시오"
     WEAPON_SKILL_LINE = f"🗡️ 무기 스킬: {_wsk['skill_name']} {_wsk.get('scale_label', '')} — {_wsk['desc']}" + (" ⭐전속병기 공명" if _wsk.get("resonance") else "")
     _season_key = kst_duel_season_info(now)[0]
+    _my_plays_info = max(0, _safe_int(player.get("duel_season_plays", 0), 0))
+    _my_tier_info = duel_tier_public(_duel_rating_of(player), _my_plays_info > 0,
+                                     player.get("duel_claimed_ranks") if isinstance(player.get("duel_claimed_ranks"), list) else [])
+    _my_rank_info = (f"{_my_tier_info['icon']} {_my_tier_info['title']} {_duel_rating_of(player):,}점"
+                     if _my_plays_info > 0 else "미배치 — 첫 유저 대결 1,000점")
     ARENA_LINE = (
         f"⚔️ 천하비무 {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 🔥 적벽 화계 {fire_remaining_total(player, now)}회 남음"
-        f" · 🏆 천하비무 시즌 {_season_key} {int(player.get('duel_season_score', 0) or 0)}점 — '천하비무'·'화계'·'/전장'"
+        f" · 🏆 천하비무 시즌 {_season_key} 관직 {_my_rank_info} — '천하비무'·'화계'·'/전장'"
     )
     lines = [
         f"⚔️ [{player['name']}] — 세력 {player['faction']}",
@@ -9603,6 +10090,12 @@ def _duel_season_reset_check(player: dict, now: int) -> None:
         player["duel_season_key"] = cur
         player["duel_season_score"] = 0
         player["duel_season_plays"] = 0
+        player["duel_streak"] = 0
+        player["duel_rating"] = DUEL_RATING_START
+        player["duel_peak_rating"] = DUEL_RATING_START
+        player["duel_claimed_ranks"] = []
+        player["duel_upsets"] = 0
+        player["general_duel_stats"] = {}
 
 
 def _duel_add_season_score(player: dict, pts: int, now: int) -> None:
@@ -9866,6 +10359,7 @@ def start_duel(db: dict, player: dict, uid: str, now: int, tier_key: str = "", o
     mode = "ai"
     enemy = None
     enemy_faction = ""
+    pvp_ctx = None
     if opp_name:
         if duel_remaining(player, now) <= 0:
             return False, f"⏳ 오늘의 유저 대결 {DAILY_DUEL_LIMIT}회를 모두 마치셨습니다. (연습 수련은 별도 {DUEL_AI_DAILY_LIMIT}회 가능) 자정(KST)에 다시 검을 들 수 있습니다."
@@ -9878,6 +10372,8 @@ def start_duel(db: dict, player: dict, uid: str, now: int, tier_key: str = "", o
         enemy_faction = str(opp.get("faction", "") or "")
         tier_key = "pvp"
         opp_key = ouid
+        # [v2.3.0] 비동기 스냅샷 대결 — 도전 시점의 상대 관직 레이팅·등급·장수 기록을 박아 둔다(상대는 변하지 않는다)
+        pvp_ctx = _duel_opponent_snapshot(opp, ouid)
     else:
         if tier_key not in DUEL_AI_TIERS:
             return False, "도전할 상대를 고르십시오: '천하비무 초급' · '천하비무 중급' · '천하비무 상급' · '천하비무 여포'"
@@ -9893,6 +10389,7 @@ def start_duel(db: dict, player: dict, uid: str, now: int, tier_key: str = "", o
         "mode": mode,
         "tier_key": tier_key,
         "opp_uid": opp_key,
+        "pvp_ctx": pvp_ctx,
         "my_faction": str(player.get("faction", "") or ""),
         "enemy_faction": enemy_faction,
         "opp_name": enemy["name"],
@@ -10471,32 +10968,39 @@ def my_pow_ult(att: dict, ult_mult: float) -> float:
     return float(att.get("atk", 50)) * float(ult_mult)
 
 
-def _duel_finish(player: dict, s: dict, won: bool, now: int) -> dict:
-    """천하비무 정산 — 보상(골드·XP·현철·파괴방지권) + 천하비무 시즌 점수 + 전적. 검·영지·병력 손실 없음."""
+def _duel_finish(player: dict, s: dict, won: bool, now: int, opp_ctx: dict | None = None,
+                 live_room: bool = False, draw: bool = False, forfeit: bool = False) -> dict:
+    """천하비무 정산 — 보상(골드·XP·현철·파괴방지권) + [v2.3.0] 관직 Elo·승급 보상·장수별 기록 + 전적. 검·영지·병력 손실 없음.
+    유저 대결(PvP)만 랭킹 반영 — 연습 수련은 관직·시즌·장수 기록을 절대 건드리지 않는다."""
     today = kst_date_str(now)
     _duel_season_reset_check(player, now)
     if player.get("duel_boss_ticket_date") != today:
         player["duel_boss_tickets_today"] = 0  # [v1.9.1] 날짜가 바뀌면 오늘 받은 보스 파방 수 초기화
     reward = {"win": won, "gold": 0, "xp": 0, "iron": 0, "tickets": 0, "week_score": 0, "season_score": 0, "level_ups": 0, "ticket_note": "",
-              "ranked": s.get("mode") == "pvp"}
-    if won:
-        player["duel_wins"] = _safe_int(player.get("duel_wins", 0), 0) + 1
-    else:
-        player["duel_losses"] = _safe_int(player.get("duel_losses", 0), 0) + 1
+              "ranked": s.get("mode") == "pvp", "rating": None, "promotions": [], "general_stat": None}
     if s.get("mode") == "pvp":
+        ctx = opp_ctx if isinstance(opp_ctx, dict) else s.get("pvp_ctx")
+        if not isinstance(ctx, dict):
+            # 구 세션 호환 — 스냅샷이 없으면 적장 등급·기본 1000점으로 계산
+            en = s.get("enemy_stats") or {}
+            grade = str(en.get("grade") or "")
+            ctx = {"opp_rating": DUEL_RATING_START, "opp_grade": grade if grade in DUEL_GRADE_RANKS else "무명",
+                   "opp_general_key": str(en.get("general") or DUEL_NO_GENERAL_KEY), "opp_general_rating": DUEL_GENERAL_RATING_START}
         if won:
-            streak_before = _safe_int(player.get("duel_streak", 0), 0)
             gold = DUEL_PVP_WIN_GOLD
             xp = DUEL_PVP_WIN_XP
-            season_pts = DUEL_PVP_WIN_SCORE + min(DUEL_PVP_WIN_STREAK_CAP, DUEL_PVP_WIN_STREAK_BONUS * streak_before)
-            player["duel_streak"] = streak_before + 1
             _add_week_points(player, DUEL_PVP_WIN_WEEK_SCORE, now)
             reward["week_score"] = DUEL_PVP_WIN_WEEK_SCORE
         else:
             gold = DUEL_PVP_LOSE_GOLD
             xp = DUEL_PVP_LOSE_XP
-            season_pts = DUEL_PVP_LOSE_SCORE
-            player["duel_streak"] = 0
+        if draw:
+            reward["draw"] = True
+        rating_summary = _duel_apply_ranked_result(player, ctx, won, now, forfeit=forfeit, draw=draw, notify=bool(live_room))
+        reward["rating"] = rating_summary
+        reward["promotions"] = rating_summary["promotions"]
+        reward["general_stat"] = rating_summary["general"]
+        reward["season_score"] = rating_summary["delta"]
         mode_txt = f"유저 대결 — {s.get('opp_name', '')}"
     else:
         tier_key = s.get("tier_key", "초급")
@@ -10504,7 +11008,6 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int) -> dict:
         if won:
             gold = cfg["win_gold"]
             xp = cfg["win_xp"]
-            season_pts = 0  # [v1.8.2] 연습 수련 — 시즌 랭킹 점수·출전 수 미반영
             if cfg.get("win_iron"):
                 reward["iron"] = int(cfg["win_iron"])
                 player["iron"] = _safe_int(player.get("iron", 0), 0) + reward["iron"]
@@ -10534,41 +11037,61 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int) -> dict:
         else:
             gold = cfg["lose_gold"]
             xp = cfg["lose_xp"]
-            season_pts = 0  # [v1.8.2] 연습 수련 — 시즌 랭킹 점수 미반영
         mode_txt = f"연습 수련 {tier_key} — {cfg['name']} (시즌 랭킹 제외)"
+    if won:
+        player["duel_wins"] = _safe_int(player.get("duel_wins", 0), 0) + 1
+    else:
+        player["duel_losses"] = _safe_int(player.get("duel_losses", 0), 0) + 1
     player["gold"] = _safe_int(player.get("gold", 0), 0) + gold
-    _duel_add_season_score(player, season_pts, now)
     gname = active_general_name(player)
     if gname and xp > 0:
         reward["level_ups"] = _general_add_xp(player, gname, xp)
-    reward.update({"gold": gold, "xp": xp, "season_score": season_pts, "mode_txt": mode_txt,
-                   "ranked": s.get("mode") == "pvp", "general": gname or "무명 도객"})
+    reward.update({"gold": gold, "xp": xp, "mode_txt": mode_txt,
+                   "ranked": s.get("mode") == "pvp", "general": gname or DUEL_NO_GENERAL_KEY})
     return reward
 
 
 def duel_forfeit(player: dict, now: int) -> tuple:
-    """'천하비무 포기' — 깔끔하게 기권 (검·영지·병력 손실 없음 · 시즌 점수 0 · 승리 아님)."""
+    """'천하비무 포기' — 깔끔하게 기권 (검·영지·병력 손실 없음 · 승리 아님).
+    [v2.3.0] 랭킹 PvP 포기는 패배로 처리 — 최소 -8점(하한 600 유지). 연습 수련 포기는 관직·기록을 건드리지 않는다."""
     s = player.get("duel_session")
     if not _duel_active(s):
         return False, "진행 중인 천하비무가 없습니다."
     s["finished"] = True
     s["result"] = "forfeit"
-    player["duel_streak"] = 0
     player["duel_losses"] = _safe_int(player.get("duel_losses", 0), 0) + 1
+    reward = {"win": False, "gold": 0, "xp": 0, "iron": 0, "tickets": 0,
+              "week_score": 0, "season_score": 0, "level_ups": 0, "ticket_note": "",
+              "ranked": s.get("mode") == "pvp", "rating": None, "promotions": [], "general_stat": None}
+    log_line = f"🏳️ 천하비무 포기 — {s.get('opp_name', '적')}에게 검을 거두었습니다. (검·영지·병력 손실 없음 · 시즌 점수 0)"
+    if s.get("mode") == "pvp":
+        ctx = s.get("pvp_ctx")
+        if not isinstance(ctx, dict):
+            en = s.get("enemy_stats") or {}
+            grade = str(en.get("grade") or "")
+            ctx = {"opp_rating": DUEL_RATING_START, "opp_grade": grade if grade in DUEL_GRADE_RANKS else "무명",
+                   "opp_general_key": str(en.get("general") or DUEL_NO_GENERAL_KEY), "opp_general_rating": DUEL_GENERAL_RATING_START}
+        rating_summary = _duel_apply_ranked_result(player, ctx, False, now, forfeit=True, notify=False)
+        reward["rating"] = rating_summary
+        reward["promotions"] = rating_summary["promotions"]
+        reward["general_stat"] = rating_summary["general"]
+        reward["season_score"] = rating_summary["delta"]
+        log_line = (f"🏳️ 천하비무 포기 — {s.get('opp_name', '적')}에게 검을 거두었습니다. "
+                    f"(관직 Elo {rating_summary['before']:,} → {rating_summary['after']:,} · {rating_summary['delta']:+d}점 · 검·영지·병력 손실 없음)")
+    else:
+        player["duel_streak"] = 0
     event = {
         "round": int(s.get("round", 1)), "my_move": "포기", "enemy_move": "", "clash_type": "포기",
         "dmg_to_enemy": 0, "dmg_to_me": 0, "crit": False, "enemy_crit": False, "dodge": False, "enemy_dodge": False,
-        "skill_banner": "", "log_lines": [f"🏳️ 천하비무 포기 — {s.get('opp_name', '적')}에게 검을 거두었습니다. (검·영지·병력 손실 없음 · 시즌 점수 0)"],
+        "skill_banner": "", "log_lines": [log_line],
         "my_hp": int(s.get("my_hp", 0)), "my_max_hp": int(s.get("my_max_hp", 1)),
         "enemy_hp": int(s.get("enemy_hp", 0)), "enemy_max_hp": int(s.get("enemy_max_hp", 1)),
         "my_qi": int(s.get("my_qi", 0)), "enemy_qi": int(s.get("enemy_qi", 0)),
-        "finished": True, "result": "forfeit", "reward": {"win": False, "gold": 0, "xp": 0, "iron": 0, "tickets": 0,
-                                                           "week_score": 0, "season_score": 0, "level_ups": 0, "ticket_note": "",
-                                                           "ranked": s.get("mode") == "pvp"},
+        "finished": True, "result": "forfeit", "reward": reward,
         "enemy_intent": "", "enemy_cue": "",
     }
     s["last_event"] = event
-    s["reward"] = event["reward"]
+    s["reward"] = reward
     token = _store_duel_frame(s, event)
     s["frame_token"] = token
     event["frame_url"] = f"/img/duel/{token}.jpg"
@@ -10582,38 +11105,35 @@ def _duel_hub_text(db: dict, player: dict, uid: str, now: int) -> str:
     ai_left = duel_ai_remaining(player, now)
     gname = active_general_name(player)
     season_key, season_num, start_s, end_s, remain = kst_duel_season_info(now)
+    _plays = max(0, _safe_int(player.get("duel_season_plays", 0), 0))
+    _tier = duel_tier_public(_duel_rating_of(player), _plays > 0, player.get("duel_claimed_ranks") if isinstance(player.get("duel_claimed_ranks"), list) else [])
+    _my_rank_txt = f"{_tier['icon']} {_tier['title']} {_duel_rating_of(player):,}점" if _plays > 0 else "미배치 — 첫 유저 대결 1,000점"
     lines = [
         "⚔️ [천하비무 — 달빛 아래 사선 검무]",
-        f"• 오늘 남은 유저 대결(시즌 랭킹): {left}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {ai_left}/{DUEL_AI_DAILY_LIMIT}회 (KST 자정 초기화)",
-        "※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)",
-        f"• 대표 장군: {_general_label(player, gname)}" + (f" — 전투력 +{general_power_bonus(player):,} (병력 +{general_troop_equiv(player)}명 체감!)" if gname else " — '장군'에서 명장을 세우면 훨씬 강해집니다"),
+        f"• 오늘 남은 유저 대결(관직 Elo): {left}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {ai_left}/{DUEL_AI_DAILY_LIMIT}회 (KST 자정 초기화)",
+        "※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외 · 관직 Elo 반영)",
+        f"• 대표 장군: {_general_label(player, gname)}" + (f" — 전투력 +{general_power_bonus(player):,}" if gname else " — '장군'에서 명성을 세우십시오"),
         f"• 현재 검: {_weapon_name(player)} +{int(player.get('enhance_level', 0))}강 ({int(player.get('tier', 1))}티어)",
-        f"• 천하비무 시즌 {season_key} — {start_s} ~ {end_s} (남은 {fmt_duration(remain)}) · 내 점수 {_safe_int(player.get('duel_season_score', 0), 0)}점",
-        "",
-        "── 수읽기 (상성) ──",
-        "• 강격 > 방비(방비 파쇄!) · 방비 > 속격(반격!) · 속격 > 강격(선수 필중!)",
-        "• 같은 무공 = 칼날 격돌! (검 강화·장군이 강한 쪽이 밀어냄)",
-        "• 강격·방비로 검기 +1 (순욱 +2) → 검기 3이 차면 '필살기'!",
-        "• 적의 검 예고를 읽으십시오 — 강격·방비·속격 72% · 필살기 경계!",
-        "",
+        f"• 천하비무 시즌 {season_key} — {start_s} ~ {end_s} (남은 {fmt_duration(remain)}) · 내 관직: {_my_rank_txt}",
+        "── 수읽기 ──",
+        "• 강격 > 방비(방비 파쇄!) · 방비 > 속격(반격!) · 속격 > 강격(선수 필중!) · 같은 무공은 칼날 격돌!",
+        "• 강격·방비로 검기 +1 (순욱 +2) → 검기 3에 '필살기' · 적의 예고(72%)를 읽으십시오!",
         "── 도전 상대 ──",
     ]
     for key in DUEL_AI_ORDER:
         cfg = DUEL_AI_TIERS[key]
         lines.append(
-            f"• 천하비무 {key} — {cfg['name']} ({cfg['desc']}) · [연습 수련 · 시즌 랭킹 제외] 승리 {fmt_gold(cfg['win_gold'])} + 장군 XP {cfg['win_xp']}"
+            f"• 천하비무 {key} — {cfg['name']} · [연습 수련·랭킹 제외] 승 {fmt_gold(cfg['win_gold'])} + XP {cfg['win_xp']}"
             + (f" + 현철 {cfg['win_iron']}개" if cfg.get("win_iron") else "")
-            + (f" + 파괴방지권(첫 승)+{cfg.get('boss_ticket_rate', 35.0):g}%·하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장" if cfg.get("win_ticket") else "")
-            + f" · 패배 {fmt_gold(cfg['lose_gold'])}"
+            + (f" + 파방(첫 승)+{cfg.get('boss_ticket_rate', 35.0):g}%·하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장" if cfg.get("win_ticket") else "")
+            + f" · 패 {fmt_gold(cfg['lose_gold'])}"
         )
     others = [p.get("name", "") for ouid, p in player_items(db) if ouid != uid and p.get("name")]
     if others:
-        lines.append("")
-        lines.append("── 유저 대결 (이름으로 도전) ──")
+        lines.append("── 유저 대결 (이름으로 도전 · 관직 Elo 반영) ──")
         lines.append("• " + ", ".join(others[:12]))
-        lines.append(f"명령: '천하비무 {others[0]}' — [시즌 랭킹 반영] 승리 {fmt_gold(DUEL_PVP_WIN_GOLD)} + 주간 점수 +{DUEL_PVP_WIN_WEEK_SCORE} + 시즌 점수 +{DUEL_PVP_WIN_SCORE}~")
-    lines.append("")
-    lines.append("명령: '천하비무 초급/중급/상급/여포' · '천하비무 <이름>' · '천하비무 랭킹' · '천하비무 포기' · 웹 /전장")
+        lines.append(f"예: '천하비무 {others[0]}' — 승 {fmt_gold(DUEL_PVP_WIN_GOLD)} + 주간 +{DUEL_PVP_WIN_WEEK_SCORE} + 관직 Elo +6~34")
+    lines.append("명령: '천하비무 초급/중급/상급/여포' · '천하비무 <이름>' · '천하비무 랭킹' · '천하비무 포기' · /전장")
     return "\n".join(lines)
 
 
@@ -10677,6 +11197,46 @@ def _duel_quick_replies(session: dict, finished: bool = False) -> list:
     return qrs[:10]
 
 
+def _duel_rating_breakdown(r: dict) -> str:
+    """Elo 델타 구성 문자열 — '기본 +18 · 연승 +3 · 하극상 +8'."""
+    if not isinstance(r, dict):
+        return ""
+    parts = [f"기본 {int(r.get('base', 0)):+d}"]
+    if int(r.get("streak_bonus", 0) or 0):
+        parts.append(f"연승 +{int(r['streak_bonus'])}")
+    if int(r.get("underdog_bonus", 0) or 0):
+        parts.append(f"하극상 +{int(r['underdog_bonus'])}")
+    return " · ".join(parts)
+
+
+def _duel_rating_lines(reward: dict) -> list:
+    """카톡 결과 카드용 관직 Elo·하극상·장수 기록·승급 배너 줄 목록 (랭킹 PvP 전용)."""
+    r = reward.get("rating") if isinstance(reward, dict) else None
+    if not isinstance(r, dict):
+        return []
+    out = []
+    out.append(f"· 관직 Elo {int(r.get('before', 0)):,} → {int(r.get('after', 0)):,} ({int(r.get('delta', 0)):+d}점) [{_duel_rating_breakdown(r)}]")
+    t = r.get("tier") or {}
+    if t:
+        nxt = ""
+        if t.get("next_title"):
+            nxt = f" · 다음 {t.get('next_icon', '')} {t['next_title']}까지 {int(t.get('gap', 0))}점"
+        else:
+            nxt = " · 최고 관직!"
+        out.append(f"· 관직: {t.get('icon', '')} {t.get('title', '')} (최고 {int(r.get('peak', r.get('after', 0))):,}){nxt}")
+    if r.get("is_upset"):
+        gap = int(r.get("grade_gap", 0) or 0)
+        out.append(f"🎖 하극상! [{r.get('opp_grade', '무명')}] 상대 격파" + (f" — 등급 격차 +{gap}" if gap > 0 else " — 레이팅 100+ 격차"))
+    gs = r.get("general") if isinstance(r.get("general"), dict) else None
+    if gs:
+        tot = int(gs.get("wins", 0)) + int(gs.get("losses", 0))
+        wr = int(round(gs.get("wins", 0) * 100.0 / tot)) if tot else 0
+        out.append(f"· 장수 「{gs.get('name', '')}」 {int(gs.get('wins', 0))}승 {int(gs.get('losses', 0))}패 (승률 {wr}%) · 장수 Elo {int(gs.get('rating_before', 0)):,} → {int(gs.get('rating', 0)):,} ({int(gs.get('delta', 0)):+d})")
+    for pr in (r.get("promotions") or []):
+        out.append(f"🎖 관직 승급! {pr.get('icon', '')} {pr.get('title', '')} — {pr.get('reward_text', '')} 하사!")
+    return out
+
+
 def _duel_status_reply(player: dict, session: dict, event: dict, now: int):
     """천하비무 진행/결과 카카오 카드 — Pillow 전투 프레임 이미지 + HP·검기·예고 + 무공 버튼."""
     base = get_base_url()
@@ -10691,94 +11251,138 @@ def _duel_status_reply(player: dict, session: dict, event: dict, now: int):
         return "●" * q + "○" * max(0, DUEL_QI_MAX - q)
 
     finished = bool(session.get("finished"))
-    lines = []
+    ev_lines = []
     if event and event.get("log_lines"):
-        lines.extend(str(x) for x in event["log_lines"])
-        lines.append("")
+        ev_lines.extend(str(x) for x in event["log_lines"])
     my_ws = player_weapon_skill(player)
-    lines.append(f"⚔️ ROUND {round_no} — {session.get('my_name', '주군')} vs {session.get('opp_name', '적')}")
-    lines.append(
+    header = [
+        f"⚔️ ROUND {round_no} — {session.get('my_name', '주군')} vs {session.get('opp_name', '적')}",
         f"· 주군: {session.get('my_label', '무명 도객')} · {session.get('my_weapon', '')} +{int(session.get('my_enhance', 0))}강"
         + (" ⭐공명" if session.get("my_resonance") else "")
-        + f" · 무기 스킬 {session.get('my_ws_label', '') or my_ws['skill_name']}"
-    )
-    lines.append(
+        + f" · 무기 스킬 {session.get('my_ws_label', '') or my_ws['skill_name']}",
         f"· 적장: {session.get('enemy_label', '무명 도객')} · {session.get('enemy_weapon', '')} +{int(session.get('enemy_enhance', 0))}강"
-        + (f" · 무기 스킬 {session.get('enemy_ws_label', '')}" if session.get("enemy_ws_label") else "")
-    )
-    lines.append(f"· 체력: 나 {my_hp:,}/{my_max:,} ({int(my_hp * 100 / my_max)}%) · 적 {en_hp:,}/{en_max:,} ({int(en_hp * 100 / en_max)}%)")
-    lines.append(f"· 검기: 나 {_orb(my_qi)} {my_qi}/{DUEL_QI_MAX} · 적 {_orb(en_qi)} {en_qi}/{DUEL_QI_MAX}")
-    if finished:
-        result = session.get("result")
-        reward = session.get("reward") or {}
-        if result == "win":
-            gain = f"🏆 승리 보상: +{fmt_gold_full(reward.get('gold', 0))}"
-            if reward.get("iron"):
-                gain += f" · 현철 +{reward['iron']}개"
-            if reward.get("tickets"):
-                gain += f" · 파괴방지권 +{reward['tickets']}장 ({reward.get('ticket_note', '')})"
-            elif reward.get("ticket_note"):
-                gain += f" · 파괴방지권 미획득 ({reward.get('ticket_note', '')})"
-            lines.append("")
-            lines.append(gain)
-            if reward.get("xp"):
-                lines.append(
-                    f"· 장군 XP +{reward.get('xp')} ({reward.get('general', '대표 장군')}"
-                    + (f" · 레벨업 +{reward['level_ups']}" if reward.get("level_ups") else "") + ")"
-                )
-            if reward.get("week_score"):
-                lines.append(f"· 주간 3국 점수 +{reward['week_score']}점")
-            _ss = int(reward.get("season_score", 0) or 0)
-            if reward.get("ranked") or _ss > 0:
-                lines.append(f"· 천하비무 시즌 점수 +{_ss}점 (현재 {_safe_int(player.get('duel_season_score', 0), 0)}점)")
-                lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
-            else:
-                lines.append("· 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)")
-                lines.append(f"· 오늘 남은 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회 · 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회")
-            title = f"🏆 천하비무 승리! {session.get('opp_name', '적')} 격파"
-        elif result == "forfeit":
-            title = "🏳️ 천하비무 포기"
-        else:
-            lines.append("")
-            _ss2 = int(reward.get("season_score", 0) or 0)
-            if reward.get("ranked") or _ss2 > 0:
-                lines.append(
-                    f"💀 패배 위로금: +{fmt_gold_full(reward.get('gold', 0))} · 장군 XP +{reward.get('xp', 0)}"
-                    f" · 천하비무 시즌 점수 +{_ss2}점"
-                )
-                lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
-            else:
-                lines.append(
-                    f"💀 패배 위로금: +{fmt_gold_full(reward.get('gold', 0))} · 장군 XP +{reward.get('xp', 0)}"
-                )
-                lines.append("· 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)")
-            lines.append("· 검·영지·병력 손실은 없습니다. '천하비무'로 다시 도전하십시오.")
-            title = f"💀 천하비무 패배… {session.get('opp_name', '적')}"
-        desc = f"나 {my_hp:,}/{my_max:,} · 적 {en_hp:,}/{en_max:,} · 검기 {my_qi}/{DUEL_QI_MAX} · 무기 스킬 {my_ws['skill_name']}"
+        + (f" · 무기 스킬 {session.get('enemy_ws_label', '')}" if session.get("enemy_ws_label") else ""),
+        f"· 체력: 나 {my_hp:,}/{my_max:,} ({int(my_hp * 100 / my_max)}%) · 적 {en_hp:,}/{en_max:,} ({int(en_hp * 100 / en_max)}%)",
+        f"· 검기: 나 {_orb(my_qi)} {my_qi}/{DUEL_QI_MAX} · 적 {_orb(en_qi)} {en_qi}/{DUEL_QI_MAX}",
+    ]
+    if not finished:
+        lines = ev_lines + ([""] if ev_lines else []) + header
+        cue = session.get("enemy_cue", "")
+        lines.append(f"\n👁️ 적의 기세: {cue}")
+        lines.append("명령: '강격' · '방비' · '속격'" + (" · '필살기'" if my_qi >= DUEL_QI_MAX else " (검기 3이 차면 '필살기')") + " · '천하비무 포기'")
+        desc = f"ROUND {round_no} · 나 {my_hp:,}/{my_max:,} (검기 {my_qi}) · 적 {en_hp:,}/{en_max:,} (검기 {en_qi}) — {cue}"
         return kakao_card(
-            title=title,
+            title=f"⚔️ 천하비무 R{round_no} — {session.get('opp_name', '적')}",
             description=desc[:230],
             image_url=img,
             intro_text="\n".join(lines)[:1000],
-            buttons=[btn("천하비무", "천하비무"), btn("내정보", "내정보")],
-            quick_replies=_duel_quick_replies(session, finished=True),
+            buttons=[btn("강격", "강격"), btn("방비", "방비")],
+            quick_replies=_duel_quick_replies(session, finished=False),
         )
-    cue = session.get("enemy_cue", "")
-    lines.append(f"\n👁️ 적의 기세: {cue}")
-    lines.append("명령: '강격' · '방비' · '속격'" + (" · '필살기'" if my_qi >= DUEL_QI_MAX else " (검기 3이 차면 '필살기')") + " · '천하비무 포기'")
-    desc = f"ROUND {round_no} · 나 {my_hp:,}/{my_max:,} (검기 {my_qi}) · 적 {en_hp:,}/{en_max:,} (검기 {en_qi}) — {cue}"
+    # ── 결과 요약을 맨 앞에 둬서 1,000자 제한에 관직 Elo·승급 배너가 절대 잘리지 않게 한다 ──
+    result = session.get("result")
+    reward = session.get("reward") or {}
+    lines = []
+    if result == "win":
+        gain = f"🏆 승리 보상: +{fmt_gold_full(reward.get('gold', 0))}"
+        if reward.get("iron"):
+            gain += f" · 현철 +{reward['iron']}개"
+        if reward.get("tickets"):
+            gain += f" · 파괴방지권 +{reward['tickets']}장 ({reward.get('ticket_note', '')})"
+        elif reward.get("ticket_note"):
+            gain += f" · 파괴방지권 미획득 ({reward.get('ticket_note', '')})"
+        lines.append(gain)
+        if reward.get("xp"):
+            lines.append(
+                f"· 장군 XP +{reward.get('xp')} ({reward.get('general', '대표 장군')}"
+                + (f" · 레벨업 +{reward['level_ups']}" if reward.get("level_ups") else "") + ")"
+            )
+        if reward.get("week_score"):
+            lines.append(f"· 주간 3국 점수 +{reward['week_score']}점")
+        if reward.get("ranked"):
+            lines.extend(_duel_rating_lines(reward))
+            lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
+        else:
+            lines.append("· 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)")
+            lines.append(f"· 오늘 남은 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회 · 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회")
+        title = f"🏆 천하비무 승리! {session.get('opp_name', '적')} 격파"
+    elif result == "forfeit":
+        if reward.get("ranked"):
+            lines.append("🏳️ 천하비무 포기 — 관직 Elo 패배 처리(검·영지·병력 손실 없음)")
+            lines.extend(_duel_rating_lines(reward))
+            lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
+        else:
+            lines.append("🏳️ 천하비무 포기 — 연습 수련 (관직·시즌 랭킹 미반영 · 검·영지·병력 손실 없음)")
+        title = "🏳️ 천하비무 포기"
+    else:
+        if reward.get("ranked"):
+            lines.append(
+                f"💀 패배 위로금: +{fmt_gold_full(reward.get('gold', 0))} · 장군 XP +{reward.get('xp', 0)}"
+            )
+            if reward.get("draw"):
+                lines.append("🤝 무승부 — 관직 Elo 변동 없음")
+            lines.extend(_duel_rating_lines(reward))
+            lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
+        else:
+            lines.append(
+                f"💀 패배 위로금: +{fmt_gold_full(reward.get('gold', 0))} · 장군 XP +{reward.get('xp', 0)}"
+            )
+            lines.append("· 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)")
+        lines.append("· 검·영지·병력 손실은 없습니다. '천하비무'로 다시 도전하십시오.")
+        title = f"💀 천하비무 패배… {session.get('opp_name', '적')}"
+    lines.append("")
+    lines.extend(header)
+    if ev_lines:
+        lines.append("")
+        lines.extend(ev_lines)
+    desc = f"나 {my_hp:,}/{my_max:,} · 적 {en_hp:,}/{en_max:,} · 검기 {my_qi}/{DUEL_QI_MAX} · 무기 스킬 {my_ws['skill_name']}"
     return kakao_card(
-        title=f"⚔️ 천하비무 R{round_no} — {session.get('opp_name', '적')}",
+        title=title,
         description=desc[:230],
         image_url=img,
         intro_text="\n".join(lines)[:1000],
-        buttons=[btn("강격", "강격"), btn("방비", "방비")],
-        quick_replies=_duel_quick_replies(session, finished=False),
+        buttons=[btn("천하비무", "천하비무"), btn("내정보", "내정보")],
+        quick_replies=_duel_quick_replies(session, finished=True),
     )
 
 
+def _split_kakao_text(lines, limit: int = 1000) -> list:
+    """줄 목록을 카카오 말풍선(각 ≤limit 자)로 깔끔하게 나눈다 — 한 줄이 길면 limit 단위로 자른다."""
+    chunks = []
+    cur = []
+    cur_len = 0
+    for raw in lines:
+        line = str(raw)
+        if len(line) > limit:
+            if cur:
+                chunks.append("\n".join(cur))
+                cur = []
+                cur_len = 0
+            for i in range(0, len(line), limit):
+                chunks.append(line[i:i + limit])
+            continue
+        add = len(line) + (1 if cur else 0)
+        if cur and cur_len + add > limit:
+            chunks.append("\n".join(cur))
+            cur = [line]
+            cur_len = len(line)
+        else:
+            cur.append(line)
+            cur_len += add
+    if cur:
+        chunks.append("\n".join(cur))
+    return chunks or [""]
+
+
+def _duel_tier_threshold_label(tier: dict) -> str:
+    if tier["key"] == "hyangyong":
+        return f"{DUEL_RATING_START} 미만"
+    return f"{tier['min_rating']}+"
+
+
 def _cmd_duel_ranking(db: dict, player: dict, now: int):
-    """'천하비무 랭킹' — 천하비무 3주 시즌 랭킹 (영지·국가 주간 랭킹과 별개 · 유저 간 대결만 반영)."""
+    """[v2.3.0] '천하비무 랭킹' — 장수 관직 Elo 순위제 (영지·국가 주간 랭킹과 별개 · 유저 간 대결만 반영).
+    모든 말풍선은 1,000자 이하로 깔끔하게 분할된다."""
     _duel_ensure_day(player, now)
     _duel_season_reset_check(player, now)
     season_key, season_num, start_s, end_s, remain = kst_duel_season_info(now)
@@ -10788,46 +11392,98 @@ def _cmd_duel_ranking(db: dict, player: dict, now: int):
         if r["uid"] == _current_uid["value"] or r["player"] is player:
             my_rank = i
             break
-    lines = [
-        f"🏆 [천하비무 시즌 {season_key} 랭킹 — 3주 시즌제]",
+    plays = max(0, _safe_int(player.get("duel_season_plays", 0), 0))
+    placed = plays > 0
+    rating = _duel_rating_of(player)
+    peak = _duel_peak_of(player, rating)
+    claimed = player.get("duel_claimed_ranks") if isinstance(player.get("duel_claimed_ranks"), list) else []
+    tier = duel_tier_public(rating, placed, claimed)
+    wins = max(0, _safe_int(player.get("duel_wins", 0), 0))
+    losses = max(0, _safe_int(player.get("duel_losses", 0), 0))
+    win_rate = round(wins * 100.0 / (wins + losses), 1) if (wins + losses) else 0.0
+    upsets = max(0, _safe_int(player.get("duel_upsets", 0), 0))
+    streak = max(0, _safe_int(player.get("duel_streak", 0), 0))
+    lines1 = [
+        f"🏆 [천하비무 시즌 {season_key} · 장수 관직 랭킹]",
         f"• 기간: {start_s} ~ {end_s} (남은 시간 {fmt_duration(remain)})",
-        f"• 내 순위: {my_rank if my_rank else '-'}위 · 내 점수: {_safe_int(player.get('duel_season_score', 0), 0)}점 · 출전 {_safe_int(player.get('duel_season_plays', 0), 0)}회 · 연승 {_safe_int(player.get('duel_streak', 0), 0)}",
-        "※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)",
-        f"• 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회",
-        "",
-        "── 현재 순위 (상위 10명) ──",
     ]
+    if placed:
+        lines1.append(f"• 내 순위: {my_rank if my_rank else '-'}위 · {tier['icon']} {tier['title']} · {rating:,}점 (최고 {peak:,})")
+        lines1.append(f"• 전적: {wins}승 {losses}패 (승률 {win_rate:g}%) · 하극상 {upsets}회 · 연승 {streak} · 출전 {plays}회")
+        if tier.get("next_title"):
+            lines1.append(f"• 다음 관직: {tier['next_icon']} {tier['next_title']}까지 {tier['gap']}점")
+        else:
+            lines1.append("• 최고 관직 천하무쌍 — 더 오를 곳이 없습니다")
+    else:
+        lines1.append("• 내 관직: 미배치 — 첫 유저 대결에서 1,000점(🛡 교위) 배치")
+        lines1.append("• 다음 관직: ⚔️ 중랑장 1150점 — 유저 대결로 승급 보상")
+    lines1.append(f"• 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
+    lines1.append("※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)")
+    lines1.append("")
+    lines1.append("── 종합 관직 순위 (상위 10명) ──")
     if rows:
         for i, r in enumerate(rows[:10], 1):
-            p = r["player"]
+            t = r["tier"]
             rw = duel_rank_reward(i)
-            gen_txt = _general_label(p, active_general_name(p)) if isinstance(p, dict) else "무명 도객"
-            lines.append(
-                f"{i}. {r['name']}[{r['faction']}] · {gen_txt} — {r['score']}점 · 예상 보상: 파방 {rw['tickets']}장+{fmt_gold(rw['gold'])}+군량 {rw['food']}석"
+            gtxt = r["general_name"] or DUEL_NO_GENERAL_KEY
+            extra = f"·하극상{r['upsets']}" if r["upsets"] else ""
+            if i <= 5 or r["plays"] >= DUEL_PARTICIPATION_MIN_PLAYS:
+                reward_txt = f"파방{rw['tickets']}장+{_duel_gold_short(rw['gold'])}+군량{rw['food']}석"
+            else:
+                reward_txt = f"출전 {r['plays']}/{DUEL_PARTICIPATION_MIN_PLAYS}회 — 참가상 미달"
+            lines1.append(
+                f"{i}. {t['icon']}{t['title']} {r['rating']:,} — {r['name']}[{r['faction']}] {gtxt} · {r['wins']}승{r['losses']}패{extra} · 예상 {reward_txt}"
             )
     else:
-        lines.append("아직 이번 시즌에 검을 든 주군이 없습니다 — 첫 승리를 거두면 1위입니다!")
-    lines.append("")
-    lines.append("── 시즌 보상 (영지·국가 랭킹보다 훨씬 큼!) ──")
-    lines.append(f"• 1위 ({DUEL_RANK_REWARD_TABLE[0]['title']}): 파괴방지권 {DUEL_RANK_REWARD_TABLE[0]['tickets']}장 + {fmt_gold(DUEL_RANK_REWARD_TABLE[0]['gold'])} + 군량 {DUEL_RANK_REWARD_TABLE[0]['food']}석")
-    lines.append(f"• 2위 ({DUEL_RANK_REWARD_TABLE[1]['title']}): 파괴방지권 {DUEL_RANK_REWARD_TABLE[1]['tickets']}장 + {fmt_gold(DUEL_RANK_REWARD_TABLE[1]['gold'])} + 군량 {DUEL_RANK_REWARD_TABLE[1]['food']}석")
-    lines.append(f"• 3위 ({DUEL_RANK_REWARD_TABLE[2]['title']}): 파괴방지권 {DUEL_RANK_REWARD_TABLE[2]['tickets']}장 + {fmt_gold(DUEL_RANK_REWARD_TABLE[2]['gold'])} + 군량 {DUEL_RANK_REWARD_TABLE[2]['food']}석")
-    lines.append(f"• 4~5위 ({DUEL_RANK_REWARD_TABLE[3]['title']}): 파괴방지권 {DUEL_RANK_REWARD_TABLE[3]['tickets']}장 + {fmt_gold(DUEL_RANK_REWARD_TABLE[3]['gold'])} + 군량 {DUEL_RANK_REWARD_TABLE[3]['food']}석")
-    lines.append(f"• 6위 이하 참가상: 파괴방지권 {DUEL_RANK_REWARD_TABLE[4]['tickets']}장 + {fmt_gold(DUEL_RANK_REWARD_TABLE[4]['gold'])} + 군량 {DUEL_RANK_REWARD_TABLE[4]['food']}석 (출전 1회 이상)")
-    lines.append("• 점수: 초급 승10/패3 · 중급 20/5 · 상급 35/8 · 여포 60/12 · 유저 대결 승50(+연승×10 최대+30)/패10")
+        lines1.append("아직 이번 시즌에 검을 든 주군이 없습니다 — 첫 유저 대결로 관직에 오르십시오!")
+    champions = _duel_general_champions(db)
     st = db.get(DUEL_RANKING_STATE_KEY) if isinstance(db.get(DUEL_RANKING_STATE_KEY), dict) else {}
     last_results = st.get("last_results") if isinstance(st.get("last_results"), list) else []
+    last_lines = []
     if last_results:
-        lines.append("")
-        lines.append(f"── 지난 시즌 결산 (상위 3명) ──")
+        last_lines.append("")
+        last_lines.append("── 지난 시즌 결산 (상위 3명) ──")
         for r in last_results[:3]:
-            lines.append(f"• {r.get('rank')}위 {r.get('name')}[{r.get('faction','')}] {r.get('score')}점 — {r.get('reward_text','')}")
-    text = "\n".join(lines)
-    payload = [text[:1000], text[1000:2000]] if len(text) > 1000 else text
+            if not isinstance(r, dict):
+                continue
+            last_lines.append(f"• {r.get('rank')}위 {r.get('tier_icon', '')} {r.get('tier_title', '')} {r.get('name')}[{r.get('faction', '')}] {r.get('rating', r.get('score', 0))}점 — {r.get('reward_text', '')}")
+
+    def _build_bubbles(champ_n: int = 6, with_last: bool = True):
+        lines2 = ["── 명장별 최강자 (장수별 1위) ──"]
+        if champions:
+            for c in champions[:champ_n]:
+                lines2.append(
+                    f"• {c['grade_icon']}{c['general']} {c['name']}[{c['faction']}] — 장수 Elo {c['rating']:,} · {c['wins']}승{c['losses']}패 · 최다연승 {c['best_streak']}"
+                )
+        else:
+            lines2.append("아직 장수별 최강자가 없습니다 — 첫 유저 대결 승자가 각 장수의 초대 최강자!")
+        lines2.append("")
+        lines2.append("── 7단계 관직 사다리 (승급 시 시즌 1회 보상) ──")
+        for t in DUEL_RANK_TIERS:
+            lines2.append(f"{t['icon']} {t['title']} {_duel_tier_threshold_label(t)} — {duel_tier_reward_text(t) or '보상 없음'}")
+        lines2.append("")
+        lines2.append("── Elo 규칙 ──")
+        lines2.append("• 승리 +6~34 (동점 +18) · 패배 -4~-24 (동점 -18) · 하한 600")
+        lines2.append("• 연승 스파크: 2연승 +3 · 3연승 +6 · 4연승+ +9")
+        lines2.append("• 하극상: 상대 장수 등급이 높으면 격차×3 (최대 +12) · 레이팅 100+ 아래 승리도 하극상")
+        lines2.append("• 랭킹 PvP 포기는 패배 처리(최소 -8점) · 무승부는 Elo 변동 없음")
+        lines2.append(f"• 시즌 보상: 1~5위는 순위대로 · 6위 이하 참가상은 유저 대결 출전 {DUEL_PARTICIPATION_MIN_PLAYS}회 이상")
+        lines2.append("• 시즌 21일마다 월요일 00:00 KST 결산 — 관직 Elo는 1,000점으로 초기화")
+        if with_last and last_lines:
+            lines2.extend(last_lines)
+        return _split_kakao_text(lines1, 1000) + _split_kakao_text(lines2, 1000)
+
+    bubbles = _build_bubbles(6, True)
+    if len(bubbles) > 3:
+        bubbles = _build_bubbles(6, False)
+    if len(bubbles) > 3:
+        bubbles = _build_bubbles(3, False)
+    scene = "duel" if len(bubbles) <= 2 else None
+    payload = bubbles if len(bubbles) > 1 else bubbles[0]
     return kakao_text(
         payload,
         [qr("천하비무"), qr("천하비무 랭킹"), qr("장군"), qr("내정보"), qr("/전장")],
-        scene="duel",
+        scene=scene,
     )
 
 
@@ -11107,30 +11763,73 @@ def _arena_fighter_rig(faction, general_name, general_grade, weapon_name, tier, 
 
 
 def _arena_leaderboard(db: dict, player: dict, now: int, uid: str) -> dict:
+    """[v2.3.0] /전장 랭킹 탭 데이터 — 종합 관직 순위(7단계·Elo) + 장수별 최강자 + 내 관직 카드."""
     season_key, season_num, start_s, end_s, remain = kst_duel_season_info(now)
     rows = _duel_ranked_rows(db)
     out_rows = []
     my_rank = 0
     for i, r in enumerate(rows, 1):
-        if r["uid"] == uid:
+        is_me = r["uid"] == uid
+        if is_me:
             my_rank = i
         if i <= 10:
             rw = duel_rank_reward(i)
-            p = r["player"]
+            t = r["tier"]
+            eligible = (i <= 5) or (r["plays"] >= DUEL_PARTICIPATION_MIN_PLAYS)
             out_rows.append({
-                "rank": i,
-                "name": r["name"],
-                "faction": r["faction"],
-                "general": _general_label(p, active_general_name(p)),
-                "score": r["score"],
-                "reward_text": f"파괴방지권 {rw['tickets']}장 + {fmt_gold(rw['gold'])} + 군량 {rw['food']}석",
-                "reward_title": rw["title"],
+                "rank": i, "is_me": bool(is_me),
+                "name": r["name"], "faction": r["faction"],
+                "general": r["general_label"], "general_name": r["general_name"],
+                "general_grade": r["general_grade"], "general_sprite": r["general_sprite"],
+                "rating": r["rating"], "peak_rating": r["peak_rating"], "score": r["rating"],
+                "tier_title": t["title"], "tier_icon": t["icon"], "tier_color": t["color"], "tier_key": t["key"],
+                "wins": r["wins"], "losses": r["losses"], "win_rate": r["win_rate"], "plays": r["plays"],
+                "streak": r["streak"], "upsets": r["upsets"], "tier": t,
+                "reward_text": (f"파괴방지권 {rw['tickets']}장 + {fmt_gold(rw['gold'])} + 군량 {rw['food']}석" if eligible
+                                else f"출전 {r['plays']}/{DUEL_PARTICIPATION_MIN_PLAYS}회 — 참가상 조건 미달"),
+                "reward_title": rw["title"], "eligible": bool(eligible),
             })
+    plays = max(0, _safe_int(player.get("duel_season_plays", 0), 0))
+    placed = plays > 0
+    rating = _duel_rating_of(player)
+    peak = _duel_peak_of(player, rating)
+    claimed_keys = player.get("duel_claimed_ranks") if isinstance(player.get("duel_claimed_ranks"), list) else []
+    claimed_keys = [str(x) for x in claimed_keys if isinstance(x, str)]
+    my_tier = duel_tier_public(rating, placed, claimed_keys)
+    my_wins = max(0, _safe_int(player.get("duel_wins", 0), 0))
+    my_losses = max(0, _safe_int(player.get("duel_losses", 0), 0))
+    claimed_pills = [
+        {"key": t["key"], "title": t["title"], "icon": t["icon"], "color": t["color"],
+         "reward_text": duel_tier_reward_text(t)}
+        for t in DUEL_RANK_TIERS if t["key"] in claimed_keys and duel_tier_reward_text(t)
+    ]
+    if my_rank:
+        rw_me = duel_rank_reward(my_rank)
+        if my_rank <= 5 or plays >= DUEL_PARTICIPATION_MIN_PLAYS:
+            my_reward_text = f"파괴방지권 {rw_me['tickets']}장 + {fmt_gold(rw_me['gold'])} + 군량 {rw_me['food']}석"
+        else:
+            my_reward_text = f"출전 {plays}/{DUEL_PARTICIPATION_MIN_PLAYS}회 — 6위 이하 참가상 조건 미달"
+        my_reward_title = rw_me["title"]
+    else:
+        my_reward_text = "미배치 — 첫 유저 대결에서 1,000점으로 배치됩니다"
+        my_reward_title = ""
+    tiers_public = [
+        {"key": t["key"], "title": t["title"], "icon": t["icon"], "color": t["color"],
+         "min_rating": t["min_rating"], "threshold_label": _duel_tier_threshold_label(t),
+         "reward_text": duel_tier_reward_text(t) or "보상 없음"}
+        for t in DUEL_RANK_TIERS
+    ]
+    champions = _duel_general_champions(db)
     st = db.get(DUEL_RANKING_STATE_KEY) if isinstance(db.get(DUEL_RANKING_STATE_KEY), dict) else {}
     last_results = st.get("last_results") if isinstance(st.get("last_results"), list) else []
     last_public = [
         {"rank": r.get("rank"), "name": r.get("name"), "faction": r.get("faction"),
-         "score": r.get("score"), "reward_text": r.get("reward_text", "")}
+         "score": r.get("rating", r.get("score")), "rating": r.get("rating", r.get("score")),
+         "tier_title": r.get("tier_title", ""), "tier_icon": r.get("tier_icon", ""),
+         "tier_color": r.get("tier_color", "#94a3b8"), "general": r.get("general", ""),
+         "general_grade": r.get("general_grade", ""), "general_sprite": r.get("general_sprite", ""),
+         "upsets": r.get("upsets", 0), "wins": r.get("wins", 0), "losses": r.get("losses", 0),
+         "reward_text": r.get("reward_text", "")}
         for r in last_results[:10] if isinstance(r, dict)
     ]
     rewards = [
@@ -11143,7 +11842,8 @@ def _arena_leaderboard(db: dict, player: dict, now: int, uid: str) -> dict:
         {"rank": 4, "title": DUEL_RANK_REWARD_TABLE[3]["title"], "tickets": DUEL_RANK_REWARD_TABLE[3]["tickets"],
          "gold": DUEL_RANK_REWARD_TABLE[3]["gold"], "food": DUEL_RANK_REWARD_TABLE[3]["food"], "label": "4~5위"},
         {"rank": 6, "title": DUEL_RANK_REWARD_TABLE[4]["title"], "tickets": DUEL_RANK_REWARD_TABLE[4]["tickets"],
-         "gold": DUEL_RANK_REWARD_TABLE[4]["gold"], "food": DUEL_RANK_REWARD_TABLE[4]["food"], "label": "6위 이하"},
+         "gold": DUEL_RANK_REWARD_TABLE[4]["gold"], "food": DUEL_RANK_REWARD_TABLE[4]["food"],
+         "label": f"6위 이하 (출전 {DUEL_PARTICIPATION_MIN_PLAYS}회 이상)"},
     ]
     return {
         "season_key": season_key,
@@ -11154,8 +11854,20 @@ def _arena_leaderboard(db: dict, player: dict, now: int, uid: str) -> dict:
         "remaining_sec": remain,
         "rows": out_rows,
         "my_rank": my_rank,
-        "my_score": _safe_int(player.get("duel_season_score", 0), 0),
-        "my_plays": _safe_int(player.get("duel_season_plays", 0), 0),
+        "my_score": rating if placed else 0,
+        "my_plays": plays,
+        "my": {
+            "rank": my_rank, "placed": bool(placed), "rating": rating, "peak_rating": peak,
+            "wins": my_wins, "losses": my_losses,
+            "win_rate": round(my_wins * 100.0 / (my_wins + my_losses), 1) if (my_wins + my_losses) else 0.0,
+            "plays": plays, "streak": max(0, _safe_int(player.get("duel_streak", 0), 0)),
+            "upsets": max(0, _safe_int(player.get("duel_upsets", 0), 0)),
+            "tier": my_tier, "claimed": claimed_pills, "claimed_keys": claimed_keys,
+            "expected_reward_text": my_reward_text, "expected_reward_title": my_reward_title,
+        },
+        "tiers": tiers_public,
+        "champions": champions,
+        "participation_min_plays": DUEL_PARTICIPATION_MIN_PLAYS,
         "rewards": rewards,
         "last_results": last_public,
     }
@@ -11189,17 +11901,36 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
             "win_score": 0, "lose_score": 0,  # [v1.8.2] 연습 수련은 시즌 랭킹 점수에 반영되지 않는다
         })
     players = []
+    _my_rating_pub = _duel_rating_of(player)
+    _my_grade_rank_pub = _duel_grade_rank(_duel_player_grade(player))
     for ouid, op in player_items(db):
         if ouid == uid or not isinstance(op, dict) or not op.get("name"):
             continue
         og = active_general_name(op) if isinstance(op.get("generals"), dict) else ""
+        _orating = _duel_rating_of(op)
+        _oplays = max(0, _safe_int(op.get("duel_season_plays", 0), 0))
+        _otier = duel_tier_public(_orating, _oplays > 0, op.get("duel_claimed_ranks") if isinstance(op.get("duel_claimed_ranks"), list) else [])
+        _ograde = _duel_player_grade(op)
+        _gap = max(0, _duel_grade_rank(_ograde) - _my_grade_rank_pub)
+        _upset_bonus = min(DUEL_UNDERDOG_CAP, _gap * DUEL_UNDERDOG_STEP) if _gap > 0 else 0
+        _upset_hint = ""
+        if _upset_bonus > 0:
+            _upset_hint = f"하극상 +{_upset_bonus}"
+        elif _orating >= _my_rating_pub + DUEL_UPSET_GAP:
+            _upset_hint = "하극상 기록"
         players.append({
             "name": str(op.get("name", ""))[:40],
             "faction": str(op.get("faction", "")),
-            "general": _general_label(op, og) if og else "무명 도객",
+            "general": _general_label(op, og) if og else DUEL_NO_GENERAL_KEY,
             "ws_label": player_weapon_skill(op).get("skill_name", "") if isinstance(op.get("generals"), dict) else "",
+            "rating": _orating, "placed": bool(_oplays > 0),
+            "tier_title": _otier["title"], "tier_icon": _otier["icon"], "tier_color": _otier["color"],
+            "general_grade": _ograde, "upset_bonus": _upset_bonus, "upset_hint": _upset_hint,
         })
     players.sort(key=lambda x: x["name"])
+    _my_plays_pub = max(0, _safe_int(player.get("duel_season_plays", 0), 0))
+    _my_claimed_pub = player.get("duel_claimed_ranks") if isinstance(player.get("duel_claimed_ranks"), list) else []
+    _my_tier_pub = duel_tier_public(_my_rating_pub, _my_plays_pub > 0, _my_claimed_pub)
     return {
         "ok": True,
         "me": {
@@ -11220,6 +11951,15 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
             "duel_losses": _safe_int(player.get("duel_losses", 0), 0),
             "duel_streak": _safe_int(player.get("duel_streak", 0), 0),
             "duel_season_score": _safe_int(player.get("duel_season_score", 0), 0),
+            "duel_season_plays": _my_plays_pub,
+            "duel_rating": _my_rating_pub,
+            "duel_peak_rating": _duel_peak_of(player, _my_rating_pub),
+            "duel_upsets": max(0, _safe_int(player.get("duel_upsets", 0), 0)),
+            "rank_badge": {
+                "placed": bool(_my_plays_pub > 0), "rating": _my_rating_pub,
+                "peak_rating": _duel_peak_of(player, _my_rating_pub), "tier": _my_tier_pub,
+                "claimed_keys": [str(x) for x in _my_claimed_pub if isinstance(x, str)],
+            },
             "active_general": gname,
             "general": gen_pub,
             "generals": owned,
@@ -11725,12 +12465,20 @@ def _pvp_room_forfeit_side(room: dict, side: str, now: int, reason: str = "forfe
 
 
 def _pvp_room_settle(db: dict, room: dict, now: int) -> None:
-    """정산 멱등 — settled 플래그로 두 번 지급하지 않는다. 양쪽 모두 PvP 보상·시즌 점수 정산."""
+    """정산 멱등 — settled 플래그로 두 번 지급하지 않는다. 양쪽 모두 PvP 보상·관직 Elo 정산.
+    [v2.3.0] 실시간 방은 양쪽 다 실제로 참전 → 양쪽 관직 레이팅·장수 기록을 각각 상대의 사전 스냅샷으로 갱신한다."""
     if room.get("settled"):
         return
     room["settled"] = True
     winner = room.get("winner", "")
     fb = room.get("forfeit_by", "")
+    pre = {}
+    for side in ("host", "guest"):
+        uid = str(room.get(f"{side}_uid", "") or "")
+        raw = db.get(uid) if (uid and uid not in NON_PLAYER_DB_KEYS) else None
+        if uid and uid not in NON_PLAYER_DB_KEYS and _is_player_entry(uid, raw):
+            pp = normalize_player(db[uid], now)
+            pre[side] = _duel_opponent_snapshot(pp, uid)
     for side in ("host", "guest"):
         uid = str(room.get(f"{side}_uid", "") or "")
         raw = db.get(uid) if (uid and uid not in NON_PLAYER_DB_KEYS) else None
@@ -11743,7 +12491,8 @@ def _pvp_room_settle(db: dict, room: dict, now: int) -> None:
         opp_name = str(((room.get(f"{_pvp_other(side)}_stats") or {}).get("name", "")) or "")
         sess = {"mode": "pvp", "opp_name": opp_name, "tier_key": "pvp"}
         won = (winner == side) and winner in ("host", "guest")
-        rw = _duel_finish(p, sess, won, now)
+        rw = _duel_finish(p, sess, won, now, opp_ctx=pre.get(_pvp_other(side)), live_room=True,
+                          draw=(winner == "draw"), forfeit=(fb == side))
         if winner == "draw":
             rw["draw"] = True
         if fb == side:
@@ -12673,6 +13422,71 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   #duelStage .skillPill.show { animation: skillPillPop 1.4s cubic-bezier(.16,.9,.3,1) forwards; }
   @keyframes skillPillPop { 0% { opacity:0; transform:translate(-50%,8px) scale(.7); } 12% { opacity:1; transform:translate(-50%,-2px) scale(1.07); } 72% { opacity:1; transform:translate(-50%,-2px) scale(1); } 100% { opacity:0; transform:translate(-50%,-12px) scale(1); } }
   @media (min-width: 700px) { #duelStage .skillPill { top:74px; font-size:13.5px; padding:4px 14px; } }
+
+  /* ══ [v2.3.0] 장수 관직 Elo 순위제 · 7단계 관직 · 명장별 최강자 ══ */
+  .rankSubTabs { display:flex; gap:6px; margin:10px 0 10px; }
+  .rankSubTab { flex:1; text-align:center; padding:9px 6px; border-radius:11px; font-size:12.5px; font-weight:900; cursor:pointer; background:#150b0d; border:1px solid #4a2523; color:#d9c7c1; }
+  .rankSubTab.on { background:linear-gradient(180deg,#f8d97e,#e8b948 55%,#b07f22); color:#231305; border-color:#f4b242; }
+  .tierBadge { display:inline-flex; align-items:center; gap:4px; padding:2px 9px; border-radius:99px; font-size:11.5px; font-weight:900; border:1px solid currentColor; background:rgba(8,6,10,.5); white-space:nowrap; }
+  .tierBadge.sm { padding:1px 7px; font-size:10.5px; }
+  .myRankCard { background:linear-gradient(160deg, rgba(244,178,66,.13), rgba(20,8,10,.6)); border:1px solid rgba(244,178,66,.42); border-radius:14px; padding:12px; margin-bottom:10px; }
+  .myRankTop { display:flex; align-items:flex-end; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .myRankTier { font-size:19px; font-weight:900; letter-spacing:.01em; line-height:1.25; }
+  .myRankRating { font-size:24px; font-weight:900; color:#ffd98a; line-height:1.1; }
+  .rankProgress { position:relative; height:9px; border-radius:99px; background:#2a1416; overflow:hidden; margin:10px 0 4px; border:1px solid #4a2523; }
+  .rankProgress > i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,#f4b242,#e0412d); }
+  .rankStatGrid { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:9px; }
+  .rankStat { background:#150b0d; border:1px solid #3c1e1c; border-radius:10px; padding:6px 4px; text-align:center; }
+  .rankStat b { display:block; font-size:13px; color:#ffd98a; }
+  .rankStat small { font-size:10px; color:#b9a7a2; }
+  .pillRow { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+  .rewardPill { font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:99px; background:rgba(244,178,66,.12); border:1px solid rgba(244,178,66,.4); color:#ffe1a6; }
+  .rewardPill.dim { opacity:.45; border-color:#4a2523; background:#150b0d; color:#b9a7a2; }
+  .tierLadderRow { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; border-radius:9px; border-bottom:1px dashed #3c1e1c; font-size:12px; }
+  .tierLadderRow:last-child { border-bottom:0; }
+  .tierLadderRow.cur { background:rgba(244,178,66,.13); }
+  .tierLadderRow b { white-space:nowrap; }
+  .tierLadderRow span.rw { color:#d9c7c1; font-size:11px; text-align:right; }
+  .champGrid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+  @media (min-width: 520px) { .champGrid { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
+  .champCard { background:linear-gradient(165deg, #1b0d0f, #120708); border:1px solid #4a2523; border-radius:13px; padding:9px; display:flex; flex-direction:column; gap:5px; position:relative; overflow:hidden; }
+  .champCard .ccTop { display:flex; gap:8px; align-items:center; padding-right:40px; }
+  .champCard img.ccSprite { width:46px; height:46px; object-fit:cover; object-position:top center; border-radius:10px; background:#0c0607; border:1px solid #5b2d28; flex:0 0 auto; }
+  .champCard .ccGen { font-size:13.5px; font-weight:900; line-height:1.2; }
+  .champCard .ccGrade { font-size:10px; font-weight:800; }
+  .champCard .ccChamp { font-size:12px; color:#ffd98a; font-weight:800; }
+  .champCard .ccEl { position:absolute; top:8px; right:8px; font-size:15px; font-weight:900; color:#ffd98a; }
+  .champCard .ccMeta { font-size:10.5px; color:#c9b6b0; line-height:1.45; }
+  .emptyState { text-align:center; padding:18px 10px; font-size:12.5px; color:#c9b6b0; line-height:1.6; }
+  .ratingCard { margin-top:8px; padding:10px 11px; border-radius:12px; background:linear-gradient(160deg, rgba(244,178,66,.16), rgba(20,8,10,.75)); border:1px solid rgba(244,178,66,.5); }
+  .ratingCard.up { border-color:rgba(74,222,128,.55); background:linear-gradient(160deg, rgba(34,197,94,.16), rgba(10,20,12,.75)); }
+  .ratingCard.down { border-color:rgba(248,113,113,.5); background:linear-gradient(160deg, rgba(224,65,45,.15), rgba(24,8,10,.75)); }
+  .rcDelta { font-size:19px; font-weight:900; color:#ffd98a; }
+  .ratingCard.up .rcDelta { color:#86efac; }
+  .ratingCard.down .rcDelta { color:#fca5a5; }
+  .rcPills { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+  .rcPill { font-size:10.5px; font-weight:900; padding:2px 8px; border-radius:99px; background:rgba(8,6,10,.55); border:1px solid #6b3a2a; color:#ffe1a6; }
+  .rcPill.underdog { border-color:#f4b242; color:#fde68a; box-shadow:0 0 10px rgba(244,178,66,.4); }
+  .rcPill.streak { border-color:#38bdf8; color:#7dd3fc; }
+  .rcGenLine { margin-top:6px; font-size:11.5px; color:#d9c7c1; line-height:1.45; }
+  .promoBanner { margin-top:8px; padding:10px 12px; border-radius:12px; background:linear-gradient(120deg, rgba(244,178,66,.28), rgba(224,65,45,.25)); border:1.5px solid #f4b242; color:#fff3d1; font-weight:900; font-size:13px; box-shadow:0 0 18px rgba(244,178,66,.35); animation: promoGlow 1.8s ease-in-out infinite alternate; }
+  @keyframes promoGlow { from { box-shadow:0 0 8px rgba(244,178,66,.25); } to { box-shadow:0 0 22px rgba(244,178,66,.6); } }
+  .rankChipStrong { border-color:#f4b242 !important; color:#ffe1a6; }
+  .pChip .pcRank { font-size:10px; font-weight:800; margin-left:5px; }
+  .pChip .pcUpset { font-size:10px; font-weight:900; color:#fde68a; margin-left:4px; }
+  .rankList { display:flex; flex-direction:column; gap:6px; }
+  .rankRow { display:flex; gap:8px; align-items:flex-start; padding:8px 9px; border-radius:12px; background:#150b0d; border:1px solid #3c1e1c; }
+  .rankRow.me { background:rgba(224,65,45,.16); border-color:#a8452e; }
+  .rankRow .rrRank { flex:0 0 20px; font-size:15px; font-weight:900; color:#ffd98a; text-align:center; padding-top:2px; }
+  .rankRow .rrMain { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+  .rankRow .rrTop { display:flex; align-items:center; gap:5px; flex-wrap:wrap; font-size:12.5px; }
+  .rankRow .rrTop img { width:26px; height:26px; object-fit:cover; object-position:top center; border-radius:7px; border:1px solid #5b2d28; flex:0 0 auto; }
+  .rankRow .rrName { font-weight:900; color:#f8ece7; }
+  .rankRow .rrFaction { font-size:10.5px; color:#94a3b8; }
+  .rankRow .rrRating { margin-left:auto; font-size:14px; font-weight:900; color:#ffd98a; white-space:nowrap; }
+  .rankRow .rrSub { font-size:11px; color:#c9b6b0; line-height:1.4; word-break:keep-all; }
+  .rankRow .rrReward { font-size:10.5px; color:#b9a7a2; line-height:1.4; word-break:keep-all; }
+  .rankRow .rrUpset { color:#fde68a; font-weight:900; }
 </style>
 </head>
 <body>
@@ -12833,9 +13647,25 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   <!-- ══ 랭킹 탭 ══ -->
   <section id="secRank" class="hidden">
     <div class="panel">
-      <div style="font-weight:900;font-size:15px;color:#f4b242">🏆 천하비무 시즌 랭킹</div>
+      <div style="font-weight:900;font-size:15px;color:#f4b242">🏆 천하비무 장수 관직 랭킹</div>
       <div class="mini" id="rankHead"></div>
-      <div style="overflow-x:auto;margin-top:8px"><table class="lb" id="rankTable"></table></div>
+      <div class="rankSubTabs">
+        <div class="rankSubTab on" id="rankSubOverall" data-rank-sub="overall">🏅 종합 관직 순위</div>
+        <div class="rankSubTab" id="rankSubChamp" data-rank-sub="champ">👑 명장별 최강자</div>
+      </div>
+      <div id="rankOverallPane">
+        <div id="rankMyCard"></div>
+        <div style="font-weight:900;font-size:13px;color:#f4b242;margin:10px 0 4px">🏅 관직 순위표 (상위 10명)</div>
+        <div class="rankList" id="rankTable"></div>
+      </div>
+      <div id="rankChampPane" class="hidden">
+        <div class="mini" style="margin-bottom:8px">이번 시즌 랭킹 PvP에서 장수별로 가장 높은 장수 Elo를 쌓은 주군입니다. (장수 Elo K=32 · 시작 1,000 · 하한 600)</div>
+        <div class="champGrid" id="champGrid"></div>
+      </div>
+    </div>
+    <div class="panel" id="rankLadderPanel">
+      <div style="font-weight:900;font-size:14px;color:#f4b242;margin-bottom:6px">🪜 7단계 관직 사다리 · 시즌 1회 승급 보상</div>
+      <div id="rankTiers"></div>
     </div>
     <div class="panel">
       <div style="font-weight:900;font-size:14px;color:#f4b242;margin-bottom:6px">시즌 보상 (영지·국가 랭킹과 별개!)</div>
@@ -12847,13 +13677,13 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.2.1 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.3.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
 (function () {
   'use strict';
-  var S = { csrf: '', state: null, base: null, tab: 'duel', busy: false, sound: true };
+  var S = { csrf: '', state: null, base: null, tab: 'duel', busy: false, sound: true, rankSub: 'overall' };
   var $ = function (id) { return document.getElementById(id); };
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -15800,15 +16630,23 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
   /* ══════════ 상단/공통 렌더 ══════════ */
   function renderHeader() {
     var me = S.state.me, w = me.weapon;
+    var rb = me.rank_badge || null;
+    var rankChip = '';
+    if (rb && rb.placed) {
+      var tt = rb.tier || {};
+      rankChip = '<span class="chip rankChipStrong" title="장수 관직 Elo 순위 — 유저 대결만 반영">' + esc(tt.icon || '') + ' ' + esc(tt.title || '') + ' · <b>' + Number(rb.rating || 0).toLocaleString() + '</b>점</span>';
+    } else {
+      rankChip = '<span class="chip" title="첫 유저 대결에서 1,000점으로 배치됩니다">⚔️ 미배치 · 첫 대결 1,000점</span>';
+    }
     $('meLine').innerHTML =
       '<span class="chip">👤 <b>' + esc(me.name) + '</b> [' + esc(me.faction) + ']</span>' +
       '<span class="chip">💰 <b>' + esc(fmtWon(me.gold)) + '</b></span>' +
       '<span class="chip">🌾 <b>' + me.food + '</b>석</span>' +
       '<span class="chip">🛡️ 파방 <b>' + me.protect_tickets + '</b>장</span>' +
       '<span class="chip">🎫 소환권 <b>' + me.general_tickets + '</b>장</span>' +
-      '<span class="chip" title="유저 간 대결 — 시즌 랭킹 반영">⚔️ 유저 대결 <b>' + me.duel_remaining + '</b>/' + me.duel_limit + '</span>' +
-      '<span class="chip" title="연습 수련 — 시즌 랭킹 제외">🪵 연습 수련 <b>' + me.duel_ai_remaining + '</b>/' + me.duel_ai_limit + '</span>' +
-      '<span class="chip">🏆 시즌 <b>' + me.duel_season_score + '</b>점</span>';
+      '<span class="chip" title="유저 간 대결 — 관직 Elo 반영">⚔️ 유저 대결 <b>' + me.duel_remaining + '</b>/' + me.duel_limit + '</span>' +
+      '<span class="chip" title="연습 수련 — 관직·시즌 랭킹 제외">🪵 연습 수련 <b>' + me.duel_ai_remaining + '</b>/' + me.duel_ai_limit + '</span>' +
+      rankChip;
     var sb = $('bSummon');
     if (sb) {
       if (me.general_tickets > 0) { sb.classList.remove('hidden'); sb.textContent = '👑 장군 소환 (' + me.general_tickets + '장)'; }
@@ -15849,7 +16687,9 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       $('tierList').innerHTML = th;
       var ph = '';
       (S.state.players || []).forEach(function (p) {
-        ph += '<span class="pChip" data-opp="' + esc(p.name) + '">' + esc(p.name) + ' <small>' + esc(p.general) + '</small></span>';
+        var rk = p.placed ? ('<span class="pcRank" style="color:' + esc(p.tier_color || '#94a3b8') + '">' + esc(p.tier_icon || '') + ' ' + esc(p.tier_title || '') + ' ' + Number(p.rating || 0).toLocaleString() + '</span>') : '<span class="pcRank" style="color:#94a3b8">미배치</span>';
+        var uh = p.upset_hint ? '<span class="pcUpset">' + esc(p.upset_hint) + '</span>' : '';
+        ph += '<span class="pChip" data-opp="' + esc(p.name) + '">' + esc(p.name) + ' <small>' + esc(p.general) + '</small>' + rk + uh + '</span>';
       });
       $('pList').innerHTML = ph || '<span class="mini">다른 주군이 없습니다.</span>';
     }
@@ -15906,7 +16746,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       if (rw.xp) { html += '<br>장군 XP +' + rw.xp + (rw.level_ups ? ' · 레벨업 +' + rw.level_ups : ''); }
       if (rw.week_score) { html += ' · 주간 3국 점수 +' + rw.week_score; }
       if (rw.ranked === false) { html += '<br>※ 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)'; }
-      else if (rw.season_score) { html += ' · 시즌 점수 +' + rw.season_score; }
+      html += ratingCardHtml(rw);
       html += '</div>';
       $('duelEnd').innerHTML = html;
     } else { $('duelEnd').innerHTML = ''; }
@@ -15944,27 +16784,140 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     }
   }
 
+  function ratingCardHtml(rw) {
+    var r = rw && rw.rating;
+    if (!r) { return ''; }
+    var cls = r.delta > 0 ? 'up' : (r.delta < 0 ? 'down' : '');
+    var t = r.tier || {};
+    var h = '<div class="ratingCard ' + cls + '">';
+    h += '<div class="rcDelta">' + Number(r.before).toLocaleString() + ' → ' + Number(r.after).toLocaleString() + ' (' + (r.delta > 0 ? '+' : '') + r.delta + ')</div>';
+    h += '<div class="rcPills">';
+    h += '<span class="rcPill">기본 ' + (r.base > 0 ? '+' : '') + r.base + '</span>';
+    if (r.streak_bonus) { h += '<span class="rcPill streak">연승 +' + r.streak_bonus + '</span>'; }
+    if (r.underdog_bonus) { h += '<span class="rcPill underdog">하극상 +' + r.underdog_bonus + '</span>'; }
+    if (r.is_upset) { h += '<span class="rcPill underdog">🎖 하극상!</span>'; }
+    if (r.draw) { h += '<span class="rcPill">무승부 · Elo 변동 없음</span>'; }
+    h += '</div>';
+    if (t.title) {
+      h += '<div class="rcGenLine">' + esc(t.icon || '') + ' ' + esc(t.title) + ' · 최고 ' + Number(r.peak || r.after).toLocaleString() + '점' + (t.next_title ? (' · 다음 ' + esc(t.next_icon || '') + ' ' + esc(t.next_title) + '까지 ' + t.gap + '점') : ' · 최고 관직!') + '</div>';
+    }
+    var g = r.general;
+    if (g) {
+      h += '<div class="rcGenLine">👑 장수 「' + esc(g.name) + '」 ' + g.wins + '승 ' + g.losses + '패 · 장수 Elo ' + Number(g.rating_before).toLocaleString() + ' → ' + Number(g.rating).toLocaleString() + ' (' + (g.delta > 0 ? '+' : '') + g.delta + ')</div>';
+    }
+    h += '</div>';
+    var promo = '';
+    (r.promotions || []).forEach(function (pr) {
+      promo += '<div class="promoBanner">🎖 관직 승급! ' + esc(pr.icon || '') + ' ' + esc(pr.title) + ' — ' + esc(pr.reward_text) + ' 하사!</div>';
+    });
+    return h + promo;
+  }
+
+  function showRankSub(sub) {
+    S.rankSub = sub === 'champ' ? 'champ' : 'overall';
+    var ov = $('rankOverallPane'), cp = $('rankChampPane');
+    if (ov) { ov.classList.toggle('hidden', S.rankSub !== 'overall'); }
+    if (cp) { cp.classList.toggle('hidden', S.rankSub !== 'champ'); }
+    var so = $('rankSubOverall'), sc = $('rankSubChamp');
+    if (so) { so.classList.toggle('on', S.rankSub === 'overall'); }
+    if (sc) { sc.classList.toggle('on', S.rankSub === 'champ'); }
+  }
+
   function renderRank() {
     var lb = S.state.leaderboard;
-    $('rankHead').innerHTML = '시즌 <b>' + esc(lb.season_key) + ' (S' + lb.season_num + ')</b> · ' + esc(lb.start) + ' ~ ' + esc(lb.end) + ' · 남은 시간 <b>' + esc(lb.remaining_text) + '</b><br>내 순위 <b>' + (lb.my_rank ? (lb.my_rank + '위') : '-') + '</b> · 내 점수 <b>' + lb.my_score + '점</b> · 유저 대결 출전 ' + lb.my_plays + '회<br>※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)';
-    var rows = '<tr><th>순위</th><th>주군</th><th>대표 장군</th><th>점수</th><th>예상 보상</th></tr>';
-    if (!lb.rows.length) { rows += '<tr><td colspan="5" class="mini">아직 이번 시즌에 검을 든 주군이 없습니다 — 첫 승리로 1위를 차지하십시오!</td></tr>'; }
+    var my = lb.my || {};
+    var tiers = lb.tiers || [];
+    var t = my.tier || {};
+    $('rankHead').innerHTML = '시즌 <b>' + esc(lb.season_key) + ' (S' + lb.season_num + ')</b> · ' + esc(lb.start) + ' ~ ' + esc(lb.end) + ' · 남은 시간 <b>' + esc(lb.remaining_text) + '</b><br>※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)';
+    var mh = '<div class="myRankCard">';
+    mh += '<div class="myRankTop"><div><div style="font-size:11px;color:#b9a7a2;font-weight:800">내 관직' + (my.rank ? (' · ' + my.rank + '위') : '') + '</div>';
+    if (my.placed) {
+      mh += '<div class="myRankTier" style="color:' + esc(t.color || '#ffd98a') + '">' + esc(t.icon || '') + ' ' + esc(t.title || '') + '</div>';
+    } else {
+      mh += '<div class="myRankTier" style="color:#cbd5e1">⚔️ 미배치</div>';
+    }
+    mh += '</div><div style="text-align:right"><div class="myRankRating">' + Number(my.rating || 1000).toLocaleString() + '<small style="font-size:11px;color:#b9a7a2"> 점</small></div><div style="font-size:10.5px;color:#b9a7a2">' + (my.placed ? ('최고 ' + Number(my.peak_rating || my.rating).toLocaleString()) : '첫 대결에서 1,000점 배치') + '</div></div></div>';
+    if (my.placed && t.next_threshold) {
+      var curMin = t.min_rating || 1000, nextMin = t.next_threshold;
+      var pct = clamp((my.rating - curMin) / Math.max(1, nextMin - curMin) * 100, 0, 100);
+      mh += '<div class="rankProgress"><i style="width:' + Math.round(pct) + '%"></i></div>';
+      mh += '<div style="font-size:10.5px;color:#d9c7c1;display:flex;justify-content:space-between;gap:6px"><span>' + esc(t.icon || '') + ' ' + esc(t.title) + ' ' + curMin + '</span><span>다음 ' + esc(t.next_icon || '') + ' ' + esc(t.next_title) + ' ' + nextMin + '까지 ' + t.gap + '점</span></div>';
+    } else if (my.placed) {
+      mh += '<div class="mini" style="margin-top:6px">👑 최고 관직 천하무쌍 — 더 오를 곳이 없습니다</div>';
+    } else {
+      mh += '<div class="mini" style="margin-top:6px">첫 유저 대결에서 1,000점(🛡 교위)으로 배치됩니다 · 승급 보상은 관직을 넘을 때 시즌 1회 지급</div>';
+    }
+    mh += '<div class="rankStatGrid">' +
+      '<div class="rankStat"><b>' + (my.wins || 0) + '승 ' + (my.losses || 0) + '패</b><small>전적</small></div>' +
+      '<div class="rankStat"><b>' + (my.plays ? (my.win_rate || 0) + '%' : '-') + '</b><small>승률</small></div>' +
+      '<div class="rankStat"><b>' + (my.upsets || 0) + '</b><small>하극상</small></div>' +
+      '<div class="rankStat"><b>' + (my.streak || 0) + '</b><small>연승</small></div></div>';
+    mh += '<div class="mini" style="margin-top:7px">예상 시즌 보상: <b style="color:#ffd98a">' + esc(my.expected_reward_text || '-') + '</b></div>';
+    mh += '<div class="mini" style="margin-top:7px;font-size:10.5px">관직 승급 보상 (승급 시 시즌 1회 · 획득 ✓)</div>';
+    mh += '<div class="pillRow">';
+    tiers.forEach(function (tt) {
+      if (!tt.reward_text || tt.reward_text === '보상 없음') { return; }
+      var isClaimed = (my.claimed_keys || []).indexOf(tt.key) >= 0;
+      mh += '<span class="rewardPill' + (isClaimed ? '' : ' dim') + '" title="' + esc(tt.reward_text) + '">' + esc(tt.icon) + ' ' + esc(tt.title) + (isClaimed ? ' ✓' : '') + '</span>';
+    });
+    mh += '</div></div>';
+    $('rankMyCard').innerHTML = mh;
+    var rows = '';
+    if (!lb.rows.length) { rows = '<div class="emptyState">아직 이번 시즌에 검을 든 주군이 없습니다 — 첫 유저 대결로 1위와 첫 관직에 오르십시오!</div>'; }
     lb.rows.forEach(function (r) {
-      rows += '<tr class="' + (lb.my_rank === r.rank ? 'me-row' : '') + '"><td class="rk">' + r.rank + '</td><td>' + esc(r.name) + ' <small style="color:#94a3b8">[' + esc(r.faction) + ']</small></td><td>' + esc(r.general) + '</td><td class="sc">' + r.score + '</td><td class="mini">' + esc(r.reward_text) + '</td></tr>';
+      var spr = r.general_sprite ? ('<img src="/img/sprite/' + encodeURIComponent(r.general_sprite) + '.webp" alt="" onerror="this.remove()">') : '';
+      var isMe = r.is_me || lb.my_rank === r.rank;
+      rows += '<div class="rankRow' + (isMe ? ' me' : '') + '">' +
+        '<div class="rrRank">' + r.rank + '</div>' +
+        '<div class="rrMain">' +
+          '<div class="rrTop"><span class="tierBadge sm" style="color:' + esc(r.tier_color || '#94a3b8') + '">' + esc(r.tier_icon || '') + ' ' + esc(r.tier_title || '') + '</span>' + spr +
+            '<span class="rrName">' + esc(r.name) + '</span><span class="rrFaction">[' + esc(r.faction) + ']</span>' +
+            '<span class="rrRating">' + Number(r.rating).toLocaleString() + '</span></div>' +
+          '<div class="rrSub">' + esc(r.general) + ' · ' + r.wins + '승 ' + r.losses + '패 (' + (r.win_rate || 0) + '%)' +
+            (r.upsets ? ' · <span class="rrUpset">하극상 ' + r.upsets + '</span>' : '') +
+            (r.streak > 1 ? ' · <span style="white-space:nowrap">' + r.streak + '연승</span>' : '') + '</div>' +
+          '<div class="rrReward">예상: ' + esc(r.reward_text) + '</div>' +
+        '</div></div>';
     });
     $('rankTable').innerHTML = rows;
+    var champs = lb.champions || [];
+    if (!champs.length) {
+      $('champGrid').innerHTML = '<div class="emptyState" style="grid-column:1/-1">⚔️ 아직 장수별 최강자가 없습니다.<br>첫 유저 대결을 치르면 사용한 장수의 초대 최강자가 됩니다!</div>';
+    } else {
+      var ch = '';
+      champs.forEach(function (c) {
+        ch += '<div class="champCard" style="border-color:' + esc(c.grade_color || '#4a2523') + '66">' +
+          '<div class="ccEl">' + Number(c.rating).toLocaleString() + '</div>' +
+          '<div class="ccTop"><img class="ccSprite" src="' + esc(c.sprite_url || '') + '" alt="" onerror="this.remove()">' +
+          '<div><div class="ccGen" style="color:' + esc(c.grade_color || '#f3e6e1') + '">' + esc(c.general) + '</div>' +
+          '<div class="ccGrade" style="color:' + esc(c.grade_color || '#94a3b8') + '">' + esc(c.grade_icon || '') + ' ' + esc(c.grade) + '</div></div></div>' +
+          '<div class="ccChamp">👑 ' + esc(c.name) + ' <small style="color:#c9b6b0">[' + esc(c.faction) + ']</small></div>' +
+          '<div class="ccMeta">장수 Elo <b style="color:#ffd98a">' + Number(c.rating).toLocaleString() + '</b> · ' + c.wins + '승 ' + c.losses + '패 (' + (c.win_rate || 0) + '%)<br>하극상 ' + (c.upsets || 0) + ' · 최다 연승 ' + (c.best_streak || 0) + '</div>' +
+          '</div>';
+      });
+      $('champGrid').innerHTML = ch;
+    }
+    var th = '';
+    tiers.forEach(function (tt) {
+      var cur = my.placed && t.key === tt.key;
+      th += '<div class="tierLadderRow' + (cur ? ' cur' : '') + '">' +
+        '<b style="color:' + esc(tt.color) + '">' + esc(tt.icon) + ' ' + esc(tt.title) + ' <small style="color:#b9a7a2;font-weight:700">' + esc(tt.threshold_label) + '</small></b>' +
+        '<span class="rw">' + esc(tt.reward_text) + '</span></div>';
+    });
+    $('rankTiers').innerHTML = th;
     var rh = '';
     lb.rewards.forEach(function (w) {
       rh += '<div class="reward"><span><b>' + esc(w.label) + ' · ' + esc(w.title) + '</b></span><span>파방 ' + w.tickets + '장 + ' + esc(fmtWon(w.gold)) + ' + 군량 ' + w.food + '석</span></div>';
     });
-    $('rankRewards').innerHTML = rh + '<div class="mini" style="margin-top:6px">※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)<br>점수(유저 대결): 승리 +50 (+연승×10, 최대 +30) · 패배 +10 · 참가상은 유저 대결 출전 1회 이상 · 시즌 21일마다 월요일 00:00 KST 결산<br>하루 한도: 유저 대결 10회 · 연습 수련 20회 (별도 집계)</div>';
+    $('rankRewards').innerHTML = rh + '<div class="mini" style="margin-top:6px">※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)<br>관직 Elo(유저 대결): 승리 +6~34 (동점 +18) · 패배 -4~-24 (동점 -18) · 하한 600 · 연승 스파크 +3/+6/+9 · 하극상(상대 등급 격차×3, 최대 +12)<br>참가상(6위 이하)은 유저 대결 출전 ' + (lb.participation_min_plays || 3) + '회 이상 · 시즌 21일마다 월요일 00:00 KST 결산 · 하루 한도: 유저 대결 10회 · 연습 수련 20회 (별도 집계)</div>';
     if (lb.last_results && lb.last_results.length) {
       var lh = '';
-      lb.last_results.slice(0, 3).forEach(function (r) {
-        lh += '• ' + r.rank + '위 ' + esc(r.name) + '[' + esc(r.faction || '') + '] ' + r.score + '점 — ' + esc(r.reward_text) + '<br>';
+      lb.last_results.slice(0, 5).forEach(function (r) {
+        lh += '• ' + r.rank + '위 ' + esc(r.tier_icon || '') + ' ' + esc(r.tier_title || '') + ' ' + esc(r.name) + '[' + esc(r.faction || '') + '] ' + Number(r.rating != null ? r.rating : r.score).toLocaleString() + '점' + (r.general ? (' · ' + esc(r.general)) : '') + ' — ' + esc(r.reward_text) + '<br>';
       });
       $('rankLast').innerHTML = lh;
     } else { $('rankLast').textContent = '아직 결산된 시즌이 없습니다. (S1 결산: 2027-01-18 00:00 KST)'; }
+    showRankSub(S.rankSub || 'overall');
   }
   function renderAll() { if (!S.state) { return; } renderHeader(); renderDuel(); renderFire(); renderRank(); renderPvp(); }
 
@@ -16909,7 +17862,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (rw.gold) { html += ' · +' + esc(fmtWon(rw.gold)); }
     if (rw.xp) { html += '<br>장군 XP +' + rw.xp + (rw.level_ups ? ' · 레벨업 +' + rw.level_ups : ''); }
     if (rw.week_score) { html += ' · 주간 3국 점수 +' + rw.week_score; }
-    if (rw.season_score) { html += ' · 시즌 점수 +' + rw.season_score; }
+    html += ratingCardHtml(rw);
     html += '<div class="pvpEndRow">' +
       '<button class="btn go" data-pvpback="1">↩️ 대기실로</button>' +
       '<button class="btn ghost" data-pvprematch="1">🔁 같은 상대 한 판 더</button></div></div>';
@@ -17137,6 +18090,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       $('duelPicker').classList.remove('hidden'); $('duelControls').classList.add('hidden');
     });
     document.addEventListener('click', function (e) {
+      var rs = e.target.closest ? e.target.closest('[data-rank-sub]') : null;
+      if (rs) { showRankSub(rs.getAttribute('data-rank-sub')); return; }
       var t = e.target.closest ? e.target.closest('[data-tier]') : null;
       if (t) { doDuelStart(t.getAttribute('data-tier'), ''); return; }
       var o = e.target.closest ? e.target.closest('[data-opp]') : null;
