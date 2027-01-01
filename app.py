@@ -136,7 +136,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.2.1"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -891,6 +891,17 @@ DUEL_MOVE_BEATS = {"강격": "방비", "방비": "속격", "속격": "강격"}  
 DUEL_SEASON_ANCHOR_DATE = "2026-12-28"   # 기준 월요일 00:00 KST
 DUEL_SEASON_DAYS = 21                     # 3주(21일) 시즌제
 DUEL_RANKING_STATE_KEY = "duel_ranking_state"
+# ── [v2.2.1] 2027-01-01 1회성 천하비무(전장) 기록 초기화 — 부팅 시 정확히 1회 · 멱등 · 다른 기록 전부 보존 ──
+ARENA_RESET_VERSION = "2027-01-01-v1"
+ARENA_RESET_DEFAULT_SEASON = "S1"  # 마커 기록 시점의 천하비무 시즌 키 (기본값·폴백 전용)
+ARENA_RESET_PLAYER_FIELDS = (
+    "duel_date", "duel_count", "duel_ai_daily_date", "duel_ai_daily_count",
+    "duel_wins", "duel_losses", "duel_streak", "duel_session",
+    "duel_boss_ticket_date", "duel_boss_tickets_today",
+    "duel_season_score", "duel_season_plays", "duel_reward_notices",
+)
+# 이 스키마 흔적이 전혀 없는 아주 오래된(천하비무 이전) DB는 초기화할 전장 기록 자체가 없으므로 건드리지 않는다.
+ARENA_RESET_FOOTPRINT_KEYS = ARENA_RESET_PLAYER_FIELDS + ("duel_season_key",)
 DUEL_RANK_REWARD_TABLE = (
     {"rank": 1, "title": "천하제일 무장", "tickets": 25, "gold": 1_500_000_000, "food": 600},
     {"rank": 2, "title": "천하아성", "tickets": 18, "gold": 1_000_000_000, "food": 450},
@@ -1377,6 +1388,8 @@ _db_cache: "dict | None" = None      # 마지막으로 정상 로드/저장된 D
 _loaded_from_remote = False          # 원격(Upstash)에서 정상 로드 완료 여부
 _last_load_failed = False            # 마지막 원격 GET 실패 여부 → True면 원격 SET 금지
 _last_storage_error: "str | None" = None  # 짧은 에러 코드만 (토큰·URL 절대 금지)
+_arena_reset_version_live: "str | None" = None  # [v2.2.1] 마지막으로 로드된 DB의 duel_ranking_state.reset_version
+_arena_reset_applied_on_boot = False            # [v2.2.1] 이번 프로세스(부팅)에서 1회성 초기화가 실제로 실행됐는지
 
 
 def _upstash_settings():
@@ -1396,11 +1409,14 @@ def storage_backend() -> str:
 def reset_storage_state() -> None:
     """인메모리 캐시·오류 상태 초기화 (테스트의 '재시작' 시뮬레이션용)."""
     global _db_cache, _loaded_from_remote, _last_load_failed, _last_storage_error
+    global _arena_reset_version_live, _arena_reset_applied_on_boot
     with DB_LOCK:
         _db_cache = None
         _loaded_from_remote = False
         _last_load_failed = False
         _last_storage_error = None
+        _arena_reset_version_live = None
+        _arena_reset_applied_on_boot = False
 
 
 def _storage_error_code(exc: BaseException) -> str:
@@ -1461,18 +1477,54 @@ def _atomic_write_json(path: str, data) -> None:
         raise
 
 
+def _arena_reset_marker(db) -> "str | None":
+    """[v2.2.1] DB의 1회성 전장 초기화 마커(duel_ranking_state.reset_version). 없으면 None."""
+    if not isinstance(db, dict):
+        return None
+    st = db.get(DUEL_RANKING_STATE_KEY)
+    if isinstance(st, dict):
+        rv = st.get("reset_version")
+        if isinstance(rv, str) and rv:
+            return rv
+    return None
+
+
+def _stamp_arena_reset_marker(db) -> None:
+    """[v2.2.1] 정상 저장 시 마커가 없으면 현재 기준선을 새긴다.
+    운영 중 마커 없는 '기존' DB는 부팅 후 첫 load_db에서 마이그레이션이 먼저 실행되므로
+    이 함수 때문에 초기화를 건너뛰는 일은 없다. 신규 생성 DB(부팅 후 첫 요청에서 만들어진 DB)가
+    다음 로드 때 1회성 초기화 대상으로 오인되는 것을 막는다."""
+    if not isinstance(db, dict) or not db:
+        return
+    st = db.get(DUEL_RANKING_STATE_KEY)
+    if isinstance(st, dict) and not (isinstance(st.get("reset_version"), str) and st.get("reset_version")):
+        st["reset_version"] = ARENA_RESET_VERSION
+
+
 def _load_db_impl() -> dict:
     """DB 로드 구현부 — 공개 load_db() 가 여기에 pvp_rooms 기본값 {} 를 보장한다.
     - file 모드: 기존처럼 매번 SAVE_FILE을 읽는다(동작 변화 없음).
     - upstash 모드: 첫 호출에 GET 1회 → _db_cache 보관(이후 요청은 GET 없이 캐시 복사본).
       GET이 일시적으로 실패하면 기존 데이터를 빈 DB로 덮어쓰지 않고 직전 캐시(또는 로컬 파일)를
       반환하며, _last_load_failed=True 로 표시해 이후 save_db가 원격 SET을 건너뛰게 한다.
+    - [v2.2.1] 원격 GET 성공 직후(또는 file 모드 로드 직후) DB_LOCK 안에서 1회성 전장 기록 초기화를
+      원자적으로 실행하고, 실행됐다면 즉시 같은 SET 경로로 영속화한다.
     """
     url, token, key = _upstash_settings()
-    if not (url and token):
-        return _load_local_file()
-
     global _db_cache, _loaded_from_remote, _last_load_failed, _last_storage_error
+    global _arena_reset_version_live, _arena_reset_applied_on_boot
+    if not (url and token):
+        with DB_LOCK:
+            db = _load_local_file()
+            if _apply_one_time_arena_reset(db):
+                _arena_reset_applied_on_boot = True
+                try:
+                    _atomic_write_json(SAVE_FILE, db)
+                except Exception:
+                    pass
+            _arena_reset_version_live = _arena_reset_marker(db)
+            return db
+
     with DB_LOCK:
         if _loaded_from_remote and not _last_load_failed and isinstance(_db_cache, dict):
             return copy.deepcopy(_db_cache)
@@ -1499,6 +1551,18 @@ def _load_db_impl() -> dict:
         _loaded_from_remote = True
         _last_load_failed = False
         _last_storage_error = None
+        if _apply_one_time_arena_reset(db):
+            _arena_reset_applied_on_boot = True
+            try:
+                _atomic_write_json(SAVE_FILE, db)
+            except Exception:
+                pass
+            try:
+                _upstash_command(["SET", key, json.dumps(db, ensure_ascii=False)], url, token)
+            except Exception as exc:
+                # 원격 영속화 실패 — 성공한 척하지 않고 짧은 에러 코드만 남긴다(토큰·URL 금지)
+                _last_storage_error = f"arena_reset_save_error:{_storage_error_code(exc)}"
+        _arena_reset_version_live = _arena_reset_marker(db)
         return copy.deepcopy(db)
 
 
@@ -1519,6 +1583,7 @@ def save_db(db: dict) -> None:
     """
     url, token, key = _upstash_settings()
     with DB_LOCK:
+        _stamp_arena_reset_marker(db)
         if not (url and token):
             _atomic_write_json(SAVE_FILE, db)
             return
@@ -1894,7 +1959,8 @@ def get_or_create_player(db: dict, uid: str, now: int) -> dict:
 
 
 def _duel_ranking_state(db: dict, now: int) -> dict:
-    """db["duel_ranking_state"] — 천하비무 시즌 결산 기록. 처음 보는 기존 DB라면 현재 시즌으로 초기화(소급 결산 금지)."""
+    """db["duel_ranking_state"] — 천하비무 시즌 결산 기록. 처음 보는 기존 DB라면 현재 시즌으로 초기화(소급 결산 금지).
+    [v2.2.1] reset_version 마커가 있으면 그대로 보존한다(기존 dict를 제자리에서 갱신)."""
     cur_key = kst_duel_season_info(now)[0]
     st = db.get(DUEL_RANKING_STATE_KEY)
     if not isinstance(st, dict):
@@ -1905,6 +1971,73 @@ def _duel_ranking_state(db: dict, now: int) -> dict:
     if not isinstance(st.get("last_results"), list):
         st["last_results"] = []
     return st
+
+
+def _arena_reset_has_footprint(db: dict) -> bool:
+    """[v2.2.1] DB에 천하비무 스키마 흔적이 조금이라도 있는지.
+    아주 오래된(천하비무 이전) DB는 초기화할 전장 기록이 없으므로 마이그레이션을 건너뛴다."""
+    if DUEL_RANKING_STATE_KEY in db or PVP_ROOMS_KEY in db:
+        return True
+    for uid, p in db.items():
+        if uid in NON_PLAYER_DB_KEYS or not isinstance(p, dict):
+            continue
+        if any(k in p for k in ARENA_RESET_FOOTPRINT_KEYS):
+            return True
+    return False
+
+
+def _apply_one_time_arena_reset(db: dict) -> bool:
+    """[v2.2.1] 2027-01-01 1회성 천하비무(전장) 기록 초기화 — 멱등 · 무손실.
+    - 천하비무 관련 플레이어 필드와 pvp_rooms, 시즌 결산 last_results 만 비운다.
+    - 주간 점수(week_score/week_key), 무기·강화·티어·골드·군량·현철·용린석·파괴방지권·명장·
+      명장권·화계(fire_*)·영지·imperial_seal·territory_shields·trade_secret·trade_offers 는
+      절대 건드리지 않는다.
+    - duel_ranking_state.reset_version == ARENA_RESET_VERSION 이면 두 번 다시 실행되지 않는다.
+    - 반환: 이번 호출에서 실제로 초기화를 수행했으면 True.
+    """
+    if not db or not isinstance(db, dict):
+        return False
+    rs = db.get(DUEL_RANKING_STATE_KEY)
+    if isinstance(rs, dict) and rs.get("reset_version") == ARENA_RESET_VERSION:
+        return False  # 이미 1회 실행됨 — 단일 실행 락
+    if not _arena_reset_has_footprint(db):
+        return False  # 천하비무 이전의 고대 DB — 초기화할 전장 기록 자체가 없다
+
+    player_defaults = {
+        "duel_date": "",
+        "duel_count": 0,
+        "duel_ai_daily_date": "",
+        "duel_ai_daily_count": 0,
+        "duel_wins": 0,
+        "duel_losses": 0,
+        "duel_streak": 0,
+        "duel_session": None,
+        "duel_boss_ticket_date": "",
+        "duel_boss_tickets_today": 0,
+        "duel_season_score": 0,
+        "duel_season_plays": 0,
+    }
+    for uid, p in db.items():
+        if uid in NON_PLAYER_DB_KEYS or not isinstance(p, dict):
+            continue
+        for fk, fv in player_defaults.items():
+            p[fk] = fv
+        p["duel_reward_notices"] = []
+        # duel_season_key 는 보존하되 비어 있으면 기준 시즌(S1)으로 채운다
+        if not isinstance(p.get("duel_season_key"), str) or not p.get("duel_season_key"):
+            p["duel_season_key"] = ARENA_RESET_DEFAULT_SEASON
+
+    st = rs if isinstance(rs, dict) else {}
+    last_settled = st.get("last_settled_season")
+    if not isinstance(last_settled, str) or not last_settled:
+        last_settled = ARENA_RESET_DEFAULT_SEASON
+    new_st = dict(st)
+    new_st["last_settled_season"] = last_settled  # 소급 시즌 결산 보상 방지 위해 보존
+    new_st["last_results"] = []
+    new_st["reset_version"] = ARENA_RESET_VERSION
+    db[DUEL_RANKING_STATE_KEY] = new_st
+    db[PVP_ROOMS_KEY] = {}
+    return True
 
 
 def _duel_ranked_rows(db: dict) -> list:
@@ -1935,6 +2068,7 @@ def _settle_duel_season(db: dict, now: int) -> bool:
     같은 시즌에 다시 불러도 아무것도 지급하지 않는다(멱등). 반환: 실제로 무언가 바뀌었으면 True."""
     cur_key = kst_duel_season_info(now)[0]
     st = _duel_ranking_state(db, now)
+    _keep_reset_version = st.get("reset_version")  # [v2.2.1] 시즌 결산이 1회성 초기화 마커를 지우지 않게 보존
     last = str(st.get("last_settled_season") or cur_key)
     if cur_key <= last:
         return False
@@ -1966,6 +2100,8 @@ def _settle_duel_season(db: dict, now: int) -> bool:
             })
     st["last_results"] = results
     st["last_settled_season"] = cur_key
+    if _keep_reset_version is not None:
+        st["reset_version"] = _keep_reset_version
     for p in player_values(db):
         if not isinstance(p, dict):
             continue
@@ -3874,6 +4010,12 @@ def health():
             1 for o in _trade_offers_list(db)
             if isinstance(o, dict) and o.get("status") == "pending"
         )
+        # [v2.2.1] 1회성 전장 초기화 검증용 비밀 없는 집계값만 노출 (이름·UID·토큰·비밀 필드 0)
+        arena_reset_marker = _arena_reset_marker(db)
+        arena_score_total = sum(max(0, _safe_int(p.get("duel_season_score", 0), 0)) for p in player_values(db))
+        arena_wins_total = sum(max(0, _safe_int(p.get("duel_wins", 0), 0)) for p in player_values(db))
+        arena_pvp_rooms = len(db.get(PVP_ROOMS_KEY) or {}) if isinstance(db.get(PVP_ROOMS_KEY), dict) else 0
+        week_score_total = sum(max(0, _safe_int(p.get("week_score", 0), 0)) for p in player_values(db))
     now = now_ts()
     lore_total = sum(len(v) for v in WEAPON_LORE.values())
     payload = {
@@ -3898,6 +4040,13 @@ def health():
         "korean_font": korean_font_available(),
         "trade_pending": trade_pending,
         "save_file": os.path.abspath(SAVE_FILE),
+        "arena_reset_version": ARENA_RESET_VERSION,
+        "arena_reset_marker_ok": arena_reset_marker == ARENA_RESET_VERSION,
+        "arena_reset_applied_on_boot": bool(_arena_reset_applied_on_boot),
+        "arena_score_total": arena_score_total,
+        "arena_wins_total": arena_wins_total,
+        "arena_pvp_rooms": arena_pvp_rooms,
+        "week_score_total": week_score_total,
     }
     return jsonify(payload), 200
 
@@ -12698,7 +12847,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.2.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.2.1 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>

@@ -2319,9 +2319,9 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -3208,9 +3208,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -4312,7 +4312,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4930,7 +4930,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -6305,7 +6305,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -6434,7 +6434,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
 
 
 
@@ -6786,7 +6786,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertEqual(h["scenes"], 18)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7578,7 +7578,7 @@ class TestV160Workshop(SamgukTestCase):
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertEqual(h["scenes"], 18)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -8167,7 +8167,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
@@ -8234,9 +8234,9 @@ class TestV181ArenaRig(SamgukTestCase):
 
     # ── 01: 버전 · 파이터 리그 메타(내 편 + 상대) · cue_kind · 0 비밀 누설 ──────
     def test_v181_01_fighter_rig_metadata_and_cue_kind(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
         self._give_general("u1", "여포", stars=2, level=10)
@@ -8395,9 +8395,9 @@ class TestV182SpriteArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.2 · 스프라이트 11종 파일(투명 WebP, 높이 560px, 폴더 < 1.5MB) ──────
     def test_v182_01_version_and_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 29)  # [v2.2.0] 기존 11 + 고유 원화 18
         self.assertTrue({"lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan",
                          "zhouyu", "wei_elite", "shu_elite", "wu_elite", "wanderer"}.issubset(set(samguk.SPRITE_IDLE_KEYS)))
@@ -8859,9 +8859,9 @@ class TestV183AttackPoseArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.3 · 공격 포즈 11종 파일(투명 WebP, 높이 560px) · idle 유지 · 폴더 < 2MB ──
     def test_v183_01_version_and_attack_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 29)
         self.assertEqual(len(samguk.SPRITE_ATK_KEYS), 29)
         self.assertEqual(set(samguk.SPRITE_ATK_KEYS), {k + "_atk" for k in samguk.SPRITE_IDLE_KEYS})
@@ -9038,9 +9038,9 @@ class TestV220ArtExpansion(SamgukTestCase):
 
     # ── 01: 버전 2.2.0 · /health ──────────────────────────────────────────────
     def test_v220_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -9227,8 +9227,8 @@ class TestV220ArtExpansion(SamgukTestCase):
     # ── 08: /전장 프런트엔드 — 무대 로더·배지·초상화·스마트 지연 프리로드·VFX 8종·poseBlend ──
     def test_v220_08_arena_page_frontend_features(self):
         _c, page, _csrf = self._client_and_page()
-        self.assertIn("삼국의 서막 v2.2.0", page)
-        for must in ("v2.2.0", 'id="stageLabel"', 'id="lPortrait"', 'id="rPortrait"',
+        self.assertIn("삼국의 서막 v2.2.1", page)
+        for must in ("v2.2.1", 'id="stageLabel"', 'id="lPortrait"', 'id="rPortrait"',
                      "STAGE_SCENE_SRC", "duel_bg_key", "duel_bg_label", "stageLabel",
                      "function applyStageFromState(st)", "function ensureStageBg(key)", "function ensureFighterSprites(key)",
                      "function queueBackgroundPreload(items)", "function stepBackgroundPreload()", "BG_PRELOAD_QUEUE",
@@ -9378,7 +9378,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 01: 버전 · 씬 18종 · 명장 22인 4등급 카탈로그 ─────────────────────────
     def test_v180_01_version_scenes_and_general_catalog(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         self.assertEqual(len(samguk.SCENE_ASSETS), 18)
         for key in ("fire_attack", "general_summon", "duel"):
             self.assertIn(key, samguk.SCENE_ASSETS)
@@ -9389,7 +9389,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             im = Image.open(path)
             self.assertEqual(im.size, (800, 400), key)
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertEqual(h["scenes"], 18)
         # 등급 4단계 + 확률 합 100%
         self.assertEqual(samguk.GENERAL_GRADES, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
@@ -11020,9 +11020,9 @@ class TestV184LivePvPRooms(SamgukTestCase):
 
     # ── 01: 버전 · NON_PLAYER_DB_KEYS · 기본값 · players 불변 ─────────────────
     def test_v184_01_version_non_player_key_and_players_unchanged(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertIn("pvp_rooms", samguk.NON_PLAYER_DB_KEYS)
         self.assertEqual(samguk.PVP_ROOMS_KEY, "pvp_rooms")
         self.assertNotIn("pvp_rooms", [k for k, _ in samguk.player_items({"pvp_rooms": {"ABCD": {}}, "u1": {"name": "가"}})])
@@ -11707,9 +11707,9 @@ class TestV185SwingPolish(SamgukTestCase):
 
     # ── 01: 버전 1.8.5 · /health ────────────────────────────────────────────────
     def test_v185_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
 
@@ -11815,9 +11815,9 @@ class TestV190SmoothAnim(SamgukTestCase):
 
     # ── 01: 버전 1.9.0 · /health ────────────────────────────────────────────────
     def test_v190_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -12159,9 +12159,9 @@ class TestV191BossTicketCap(SamgukTestCase):
 
     # ── 01: 버전 · 상수 · 기존 여포 스탯 보존 ─────────────────────────────────
     def test_v191_01_version_constant_and_boss_stats_untouched(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertEqual(samguk.DUEL_AI_DAILY_TICKET_CAP, 3)
@@ -12351,7 +12351,7 @@ class TestV191BossTicketCap(SamgukTestCase):
         self.assertEqual(r.status_code, 302)
         page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
         self.assertIn("파방 1장(첫 승) + ' + (t.boss_ticket_rate || 35) + '% 추가 (하루 최대 ' + (t.boss_ticket_cap || 3) + '장)", page)
-        self.assertIn("삼국의 서막 v2.2.0", page)
+        self.assertIn("삼국의 서막 v2.2.1", page)
         # /전장/state — boss_tickets_today / boss_ticket_cap 노출
         st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
         self.assertTrue(st.get("ok"))
@@ -12427,9 +12427,9 @@ class TestV200SkillVfx(SamgukTestCase):
 
     # ── 01: 버전 2.0.0 · /health ────────────────────────────────────────────────
     def test_v200_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -12699,9 +12699,9 @@ class TestV210PaintedVfx(SamgukTestCase):
 
     # ── 01: 버전 2.1.0 · /health ────────────────────────────────────────────
     def test_v210_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.2.0")
+        self.assertEqual(samguk.APP_VERSION, "2.2.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.2.0")
+        self.assertEqual(h["version"], "2.2.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -12728,8 +12728,8 @@ class TestV210PaintedVfx(SamgukTestCase):
     # ── 03: /전장 페이지 — 8종 참조 · screen 합성 · BACK/FRONT 레이어 순서 ───
     def test_v210_03_arena_screen_compositing_and_layer_order(self):
         _c, page = self._client_and_page()
-        self.assertIn("삼국의 서막 v2.2.0", page)
-        self.assertIn("v2.2.0", page)
+        self.assertIn("삼국의 서막 v2.2.1", page)
+        self.assertIn("v2.2.1", page)
         # 8종 프리로드 참조 + SIG_SPRITE 매핑
         for k in self.VFX_KEYS:
             self.assertIn("'%s'" % k, page, k)
@@ -12793,3 +12793,292 @@ class TestV210PaintedVfx(SamgukTestCase):
         self.assertEqual(samguk.GENERAL_GRADE_INFO["일품 명장"]["power"], 3000)
         self.assertEqual(samguk.GENERAL_GRADE_INFO["절세 맹장"]["power"], 2000)
         self.assertEqual(samguk.GENERAL_GRADE_INFO["선봉 무장"]["power"], 1200)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+class TestV221OneTimeArenaReset(SamgukTestCase):
+    """[v2.2.1] 2027-01-01 1회성 천하비무(전장) 기록 초기화 — 단일 실행 · 멱등 · 다른 기록 100% 보존.
+
+    합성(synthetic) 픽스처만 사용하며 실제 운영 비밀 값은 단 하나도 넣지 않는다.
+    """
+
+    ARENA_PLAYER_DEFAULTS = {
+        "duel_date": "", "duel_count": 0, "duel_ai_daily_date": "", "duel_ai_daily_count": 0,
+        "duel_wins": 0, "duel_losses": 0, "duel_streak": 0, "duel_session": None,
+        "duel_boss_ticket_date": "", "duel_boss_tickets_today": 0,
+        "duel_season_score": 0, "duel_season_plays": 0, "duel_reward_notices": [],
+    }
+    ARENA_KEYS = set(ARENA_PLAYER_DEFAULTS) | {"duel_season_key"}
+    PRESERVED_PLAYER_FIELDS = (
+        "name", "faction", "gold", "troops", "tier", "weapon", "enhance_level", "territories",
+        "week_key", "week_score", "territory_week_key", "created_at", "protect_tickets", "protect_mode",
+        "food", "iron", "dragon_stone", "generals", "active_general", "general_tickets", "tier2_ascensions",
+        "fire_date", "fire_count", "fire_extra_used", "fire_solved", "fire_session",
+        "mystery_maps", "attendance_total", "raid_pity", "craft_xp", "craft_codex",
+        "troops_spear", "troops_shield", "troops_archer", "troops_reserve",
+    )
+
+    def _player(self, name, faction, **over):
+        p = samguk.new_player(name, self.now)
+        p.update({
+            "faction": faction, "gold": 123_456_789, "troops": 420, "tier": 2, "weapon": "청룡언월도",
+            "enhance_level": 17, "territories": {"형주": 4}, "week_key": "2027-W01", "week_score": 1200,
+            "territory_week_key": "2027-W01", "created_at": 1_750_000_000, "protect_tickets": 7,
+            "protect_mode": "18", "food": 321, "iron": 45, "dragon_stone": 6,
+            "generals": {"관우": {"stars": 3, "level": 5, "xp": 10}}, "active_general": "관우",
+            "general_tickets": 2, "tier2_ascensions": 1,
+            "fire_date": "2027-01-01", "fire_count": 2, "fire_extra_used": 1, "fire_solved": 3,
+            "fire_session": {"turn": 1, "burn": 2},
+            # 천하비무 기록(초기화 대상)
+            "duel_date": "2027-01-01", "duel_count": 10, "duel_ai_daily_date": "2027-01-01",
+            "duel_ai_daily_count": 20, "duel_wins": 31, "duel_losses": 4, "duel_streak": 9,
+            "duel_session": {"mode": "pvp", "tier_key": "pvp"}, "duel_boss_ticket_date": "2027-01-01",
+            "duel_boss_tickets_today": 2, "duel_season_score": 736, "duel_season_plays": 15,
+            "duel_reward_notices": ["옛 시즌 보상 알림"], "duel_season_key": "S1",
+        })
+        p.update(over)
+        return p
+
+    def _fixture(self):
+        return {
+            "u-k1": self._player("관운장", "촉(蜀)", week_score=1200),
+            "u-k2": self._player("조맹덕", "위(魏)", week_score=800,
+                                 duel_season_score=420, duel_wins=18, duel_season_plays=12,
+                                 gold=555_000_000),
+            "u-k3": self._player("손중모", "오(吳)", week_score=1461, duel_season_key=None,
+                                 duel_season_score=170, duel_wins=7, duel_losses=0, duel_streak=0,
+                                 duel_session=None, duel_reward_notices=[],
+                                 territories={"수춘": 2}, fire_count=0, fire_session=None,
+                                 generals={}, active_general="", general_tickets=0),
+            "imperial_seal": {"holder_uid": "u-k1", "territory": "형주", "location_version": 2,
+                              "last_reward_week": "2027-W01", "fog": ["남양", "장안"]},
+            "territory_shields": {"형주": 1_760_000_000, "수춘": 1_760_000_100},
+            "trade_secret": "SYNTHETIC-TRADE-SECRET-0000-not-real",
+            "trade_offers": [
+                {"id": "syn-1", "from_uid": "u-k1", "to_uid": "u-k2", "status": "pending"},
+                {"id": "syn-2", "from_uid": "u-k2", "to_uid": "u-k3", "status": "accepted"},
+            ],
+            "duel_ranking_state": {
+                "last_settled_season": "S1",
+                "last_results": [{"uid": "u-k1", "name": "관운장", "rank": 1, "score": 999,
+                                  "reward_text": "파괴방지권 25장 + 15억 골드 + 군량 600석"}],
+            },
+            "pvp_rooms": {"K9X2": {"status": "waiting", "host_uid": "u-k1", "guest_uid": None}},
+        }
+
+    def _start_mock(self):
+        mock = _MockUpstashRedis()
+        self.addCleanup(mock.close)
+        os.environ["UPSTASH_REDIS_REST_URL"] = mock.url
+        os.environ["UPSTASH_REDIS_REST_TOKEN"] = mock.token
+        return mock
+
+    # ── 01: 스키마 충실 초기화 — 전장만 비우고 나머지 전부 보존 ─────────────────
+    def test_v221_01_schema_faithful_reset_preserves_all_other_records(self):
+        db = self._fixture()
+        before = copy.deepcopy(db)
+        self.assertEqual(samguk.ARENA_RESET_VERSION, "2027-01-01-v1")
+        changed = samguk._apply_one_time_arena_reset(db)
+        self.assertTrue(changed)
+        # 플레이어 수 · 최상위 키 집합 불변 (새 최상위 키 추가 0)
+        self.assertEqual(set(db.keys()), set(before.keys()))
+        self.assertEqual(samguk.player_count(db), 3)
+        self.assertEqual(samguk.player_count(db), samguk.player_count(before))
+        for uid in ("u-k1", "u-k2", "u-k3"):
+            p, old = db[uid], before[uid]
+            for k, v in self.ARENA_PLAYER_DEFAULTS.items():
+                self.assertEqual(p[k], v, f"{uid}.{k} 초기화")
+            self.assertEqual(p["duel_season_key"], "S1", f"{uid}.duel_season_key 보존/폴백")
+            self.assertIsNot(p["duel_reward_notices"], old["duel_reward_notices"], "새 리스트")
+            for k in self.PRESERVED_PLAYER_FIELDS:
+                self.assertEqual(p[k], old[k], f"{uid}.{k} 보존")
+            # 초기화 대상 외 단 하나의 키도 변하지 않았다
+            for k in old:
+                if k in self.ARENA_KEYS:
+                    continue
+                self.assertEqual(p[k], old[k], f"{uid}.{k} 무손실")
+            self.assertEqual(set(p.keys()), set(old.keys()), "플레이어 키 집합 불변")
+        # 비플레이어 보존
+        for k in ("imperial_seal", "territory_shields", "trade_secret", "trade_offers"):
+            self.assertEqual(db[k], before[k], f"{k} 절대 보존")
+        self.assertEqual(db["pvp_rooms"], {}, "대기 방 전부 초기화")
+        st = db["duel_ranking_state"]
+        self.assertEqual(st["reset_version"], "2027-01-01-v1")
+        self.assertEqual(st["last_settled_season"], "S1", "소급 결산 방지")
+        self.assertEqual(st["last_results"], [])
+        # 멱등: 같은 DB에 두 번 실행하지 않는다
+        snapshot = copy.deepcopy(db)
+        self.assertFalse(samguk._apply_one_time_arena_reset(db))
+        self.assertEqual(db, snapshot)
+
+    # ── 02: 부팅 1회 실행 + 재시작 후 새 전장 기록 100% 보존 ──────────────────
+    def test_v221_02_boot_runs_once_and_restart_preserves_new_arena_scores(self):
+        mock = self._start_mock()
+        fixture = self._fixture()
+        mock.data["samguk:db:v1"] = json.dumps(fixture, ensure_ascii=False)
+        h = self.client.get("/health").get_json()
+        self.assertEqual(h["version"], "2.2.1")
+        self.assertEqual(h["players"], 3)
+        self.assertEqual(h["storage_backend"], "upstash")
+        self.assertTrue(h["storage_ok"])
+        self.assertTrue(h["storage_loaded"])
+        self.assertIsNone(h["storage_error"])
+        self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
+        self.assertTrue(h["arena_reset_marker_ok"])
+        self.assertTrue(h["arena_reset_applied_on_boot"])
+        self.assertEqual(h["arena_score_total"], 0)
+        self.assertEqual(h["arena_wins_total"], 0)
+        self.assertEqual(h["arena_pvp_rooms"], 0)
+        self.assertEqual(h["week_score_total"], 1200 + 800 + 1461)
+        self.assertEqual(mock.count("SET"), 1, "부팅 초기화는 정확히 1회 SET")
+        stored = json.loads(mock.data["samguk:db:v1"])
+        self.assertEqual(stored["duel_ranking_state"]["reset_version"], "2027-01-01-v1")
+        self.assertEqual(stored["pvp_rooms"], {})
+        self.assertEqual(stored["u-k1"]["duel_season_score"], 0)
+        self.assertEqual(stored["u-k1"]["week_score"], 1200)
+        self.assertEqual(stored["imperial_seal"], fixture["imperial_seal"])
+        self.assertEqual(stored["trade_offers"], fixture["trade_offers"])
+
+        # 초기화 후 새로 쌓은 전장 기록 — 재시작해도 다시 지워지면 안 된다
+        stored["u-k1"]["duel_season_score"] = 150
+        stored["u-k1"]["duel_season_plays"] = 3
+        stored["u-k1"]["duel_wins"] = 5
+        stored["pvp_rooms"] = {"R1": {"status": "waiting", "host_uid": "u-k1"}}
+        mock.data["samguk:db:v1"] = json.dumps(stored, ensure_ascii=False)
+        samguk.reset_storage_state()
+        if os.path.exists(samguk.SAVE_FILE):
+            os.remove(samguk.SAVE_FILE)
+        sets_before = mock.count("SET")
+        gets_before = mock.count("GET")
+        h2 = self.client.get("/health").get_json()
+        self.assertFalse(h2["arena_reset_applied_on_boot"], "두 번째 부팅에서는 재실행 없음")
+        self.assertTrue(h2["arena_reset_marker_ok"])
+        self.assertEqual(h2["arena_score_total"], 150)
+        self.assertEqual(h2["arena_wins_total"], 5)
+        self.assertEqual(h2["arena_pvp_rooms"], 1)
+        self.assertEqual(h2["week_score_total"], 3461)
+        self.assertEqual(mock.count("SET"), sets_before, "마커가 있으면 초기화 SET 없음")
+        self.assertEqual(mock.count("GET"), gets_before + 1)
+        saved = json.loads(mock.data["samguk:db:v1"])
+        self.assertEqual(saved["u-k1"]["duel_season_score"], 150)
+        self.assertEqual(saved["u-k1"]["duel_wins"], 5)
+        self.assertIn("R1", saved["pvp_rooms"])
+
+    # ── 03: 시즌 결산이 마커를 지우지 않는다 — 미래 시즌 롤오버 후에도 재초기화 0 ──
+    def test_v221_03_season_settlement_preserves_reset_version_marker(self):
+        mock = self._start_mock()
+        mock.data["samguk:db:v1"] = json.dumps(self._fixture(), ensure_ascii=False)
+        self.client.get("/health")  # 부팅 초기화 1회
+        db = json.loads(mock.data["samguk:db:v1"])
+        # 초기화 후 새 시즌 점수 쌓음
+        db["u-k1"].update(duel_season_score=500, duel_season_plays=8, duel_wins=5)
+        db["u-k2"].update(duel_season_score=200, duel_season_plays=4, duel_wins=2)
+        gold_before = db["u-k1"]["gold"]
+        s2_now = self.ts(2027, 1, 19, 9, 0)  # S2 시작 후
+        self.assertEqual(samguk.kst_duel_season_info(s2_now)[0], "S2")
+        self.assertTrue(samguk._settle_duel_season(db, s2_now))
+        st = db["duel_ranking_state"]
+        self.assertEqual(st["last_settled_season"], "S2")
+        self.assertEqual(st["reset_version"], "2027-01-01-v1", "시즌 결산 후에도 마커 보존")
+        self.assertEqual(len(st["last_results"]), 2)
+        self.assertEqual(db["u-k1"]["duel_season_score"], 0)
+        self.assertEqual(db["u-k2"]["duel_season_score"], 0)
+        self.assertEqual(db["u-k1"]["duel_season_key"], "S2")
+        self.assertGreater(db["u-k1"]["gold"], gold_before, "1위 시즌 보상 지급")
+        self.assertEqual(db["u-k1"]["week_score"], 1200, "주간 점수는 시즌 결산과 무관")
+        # 결산 후 새 시즌 점수 적립 → 재시작
+        db["u-k1"].update(duel_season_score=77, duel_season_plays=2, duel_wins=8)
+        db["pvp_rooms"] = {"R2": {"status": "waiting"}}
+        mock.data["samguk:db:v1"] = json.dumps(db, ensure_ascii=False)
+        sets_before = mock.count("SET")
+        samguk.reset_storage_state()
+        if os.path.exists(samguk.SAVE_FILE):
+            os.remove(samguk.SAVE_FILE)
+        h = self.client.get("/health").get_json()
+        self.assertFalse(h["arena_reset_applied_on_boot"])
+        self.assertTrue(h["arena_reset_marker_ok"])
+        self.assertEqual(h["arena_score_total"], 77)
+        self.assertEqual(h["arena_wins_total"], 10, "u-k1 승8 + u-k2 승2(결산은 승리 수 미변경)")
+        self.assertEqual(h["arena_pvp_rooms"], 1)
+        self.assertEqual(mock.count("SET"), sets_before, "결산 후 재시작에도 초기화 재발동 0")
+        self.assertEqual(json.loads(mock.data["samguk:db:v1"])["u-k1"]["duel_season_score"], 77)
+
+    # ── 04: 빈 DB·로드 실패 안전 — 원격 덮어쓰기 0 ─────────────────────────────
+    def test_v221_04_empty_db_and_load_failure_never_sets(self):
+        self.assertFalse(samguk._apply_one_time_arena_reset({}))
+        self.assertFalse(samguk._apply_one_time_arena_reset(None))
+        self.assertFalse(samguk._apply_one_time_arena_reset([]))
+        mock = self._start_mock()
+        fixture = self._fixture()
+        raw_orig = json.dumps(fixture, ensure_ascii=False)
+        mock.data["samguk:db:v1"] = raw_orig
+        mock.fail_get = True
+        h = self.client.get("/health").get_json()
+        self.assertFalse(h["storage_ok"])
+        self.assertFalse(h["storage_loaded"])
+        self.assertTrue(str(h["storage_error"]).startswith("load_error:HTTP500"))
+        self.assertEqual(mock.count("SET"), 0, "로드 실패 시 원격 SET 절대 금지")
+        self.assertEqual(mock.data["samguk:db:v1"], raw_orig, "원격 데이터 무변경")
+        self.assertFalse(h["arena_reset_marker_ok"])
+        self.assertFalse(h["arena_reset_applied_on_boot"])
+        raw = self.client.get("/health").get_data(as_text=True)
+        self.assertNotIn(mock.token, raw)
+        self.assertNotIn(mock.url, raw)
+
+    # ── 05: /health 집계 검증 + 비밀값 누설 0 ─────────────────────────────────
+    def test_v221_05_health_aggregates_and_zero_secret_leaks(self):
+        mock = self._start_mock()
+        fixture = self._fixture()
+        # 가짜 비밀값(합성)을 몇 개 심어 누설 검사
+        fixture["u-k1"]["gunryeong_hash"] = "SYNTH-HASH-VALUE-777"
+        fixture["u-k1"]["gunryeong_salt"] = "SYNTH-SALT-VALUE-888"
+        mock.data["samguk:db:v1"] = json.dumps(fixture, ensure_ascii=False)
+        resp = self.client.get("/health")
+        h = resp.get_json()
+        raw = resp.get_data(as_text=True)
+        self.assertTrue(h["arena_reset_marker_ok"])
+        self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
+        self.assertEqual(h["arena_score_total"], 0)
+        self.assertEqual(h["arena_wins_total"], 0)
+        self.assertEqual(h["arena_pvp_rooms"], 0)
+        self.assertEqual(h["week_score_total"], 3461)
+        self.assertEqual(h["players"], 3)
+        for secret in ("SYNTHETIC-TRADE-SECRET-0000-not-real", "SYNTH-HASH-VALUE-777", "SYNTH-SALT-VALUE-888",
+                       mock.token, mock.url, "관운장", "조맹덕", "손중모", "u-k1", "u-k2", "u-k3"):
+            self.assertNotIn(secret, raw, f"/health 누설: {secret}")
+        for bad_key in ("imperial_seal", "territory_shields", "trade_secret", "trade_offers",
+                        "duel_session", "duel_ranking_state", "holder_uid", '"pvp_rooms":'):
+            self.assertNotIn(bad_key, raw, f"/health 내부 키 누설: {bad_key}")
+
+    # ── 06: file 모드에서도 부팅 로드 시 1회 실행 + 파일에 마커 영속화 ─────────
+    def test_v221_06_file_mode_resets_once_and_persists_marker(self):
+        fixture = self._fixture()
+        with open(samguk.SAVE_FILE, "w", encoding="utf-8") as f:
+            json.dump(fixture, f, ensure_ascii=False)
+        db = samguk.load_db()
+        self.assertEqual(db["duel_ranking_state"]["reset_version"], "2027-01-01-v1")
+        self.assertEqual(db["u-k1"]["duel_season_score"], 0)
+        self.assertEqual(db["u-k1"]["week_score"], 1200)
+        self.assertTrue(samguk._arena_reset_applied_on_boot)
+        on_disk = self.load_save()
+        self.assertEqual(on_disk["duel_ranking_state"]["reset_version"], "2027-01-01-v1")
+        self.assertEqual(on_disk["pvp_rooms"], {})
+        self.assertEqual(on_disk["u-k1"]["duel_season_score"], 0)
+        # 새 기록 적립 후 재시작(상태 초기화) → 다시 지워지지 않는다
+        on_disk["u-k1"]["duel_season_score"] = 55
+        on_disk["u-k1"]["duel_wins"] = 4
+        on_disk["pvp_rooms"] = {"F1": {"status": "waiting"}}
+        with open(samguk.SAVE_FILE, "w", encoding="utf-8") as f:
+            json.dump(on_disk, f, ensure_ascii=False)
+        samguk.reset_storage_state()
+        db2 = samguk.load_db()
+        self.assertEqual(db2["u-k1"]["duel_season_score"], 55)
+        self.assertEqual(db2["u-k1"]["duel_wins"], 4)
+        self.assertIn("F1", db2["pvp_rooms"])
+        h = self.client.get("/health").get_json()
+        self.assertTrue(h["arena_reset_marker_ok"])
+        self.assertFalse(h["arena_reset_applied_on_boot"])
+        self.assertEqual(h["arena_score_total"], 55)
+        self.assertEqual(h["arena_wins_total"], 4)
+        self.assertEqual(h["arena_pvp_rooms"], 1)
+        self.assertEqual(h["week_score_total"], 3461)
