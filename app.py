@@ -97,6 +97,12 @@
    - 1회성 마이그레이션(troops_migrated_v170): 기존 병력은 손실 없이 전부 창병으로 전환. 새 플레이어는 4칸 0 · 플래그 True.
    - 삼각상성(창병 > 방패병 > 궁수 > 창병): 배치 병력 비율만으로 net ∈ [-1, 1] → 승률 보정 ±10.0%p(소수 1자리). 미배치 병력은 상성 제외. calc_power는 병종 무관 병사당 10점 그대로.
    - 적용: 영지쟁탈(요새 차감 후 가산, 최종 20~80% 클램프) · 유저 전쟁(war_win_chance + 보정, 10~90% 클램프) · 비밀 옥새 쟁탈(피로도 보정에 합산 후 95% 상한). 토벌·의뢰·약탈·연습전·영지점령은 병종 상성 미적용.
+21. [v2.5.1 거래소·공방 현철/용린석 마무리 + 1회성 정산 보상 — 2027-01-02] 은우님 지시 "1 2번 다 정리" · "피해자 보상" · "현철 군량 용린석 골드".
+   - /거래소: 활성 거래 조건은 4재화 기반 2종(군량 10석 ↔ 500만 골드 · 파괴방지권 1장 ↔ 1,000만 골드)만 유지 — 잔고 칩·조건 선택·안내에서 현철·용린석 제거, 신규 현철/용린석 제안은 HTTP 400으로 차단.
+   - 명장 공방 도안 7(현철 장궁)·8(칠성 보검) 재료를 현철 1개 → 군량 20석/40석으로 교체.
+   - 1회성 부팅 정산 보상(duel_ranking_state.legacy_material_comp_version == "2027-01-02-v1"): 대기 중인 구버전 현철/용린석 거래 제안을 먼저 취소·에스크로 전액 반환한 뒤,
+     모든 플레이어의 현철 1개 → 군량 2석 · 용린석 1개 → 골드 1,000만(구 거래소 ⑤·① 시세)으로 자동 환산. 환산 후 iron/dragon_stone = 0(키 보존·재지급 없음).
+   - 기존 데이터(골드·군량·파괴방지권·장군·병력·주간 점수·영지·옥새·reset_version "2027-01-01-v1")는 100% 보존.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -136,7 +142,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.5.1"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -212,7 +218,7 @@ SCENE_CARDS = {
     },
     "trade": {
         "title": "🏪 웹 거래소 — 삼국의 서막",
-        "description": "달빛 아래 등불이 밝혀진 성시의 야시장 — 용린석·현철·군량·파괴방지권을 주군끼리 거래하십시오.",
+        "description": "달빛 아래 등불이 밝혀진 성시의 야시장 — 골드·군량·파괴방지권을 주군끼리 거래하십시오.",
     },
     "workshop": {
         "title": "🔨 명장 공방 — 천하제일 대장공방",
@@ -554,7 +560,7 @@ WORKSHOP_LEVEL_MIN_XP = (0, 80, 200, 380, 600, 900)  # Lv.1~Lv.6(명장) 최소 
 WORKSHOP_MAX_LEVEL = len(WORKSHOP_LEVEL_MIN_XP)
 WORKSHOP_FIRST_CRAFT_BONUS = 1_000_000      # 도감 최초 완성 보너스 (일일 한도와 별도 · 도안당 1회)
 WORKSHOP_FIRST_LEGEND_BONUS = 5_000_000     # 도감 첫 전설 보너스 (일일 한도와 별도 · 도안당 1회)
-WORKSHOP_IRON_XP_BONUS = 15                 # 현철 도안 완성 시 추가 XP
+WORKSHOP_IRON_XP_BONUS = 15                 # [v2.5.1] 7·8 특별 도안(군량 재료) 완성 시 추가 XP (상수명은 호환 유지)
 WORKSHOP_HAHPUM_QUALITY_CAP = 35            # 내구/턴 소진 강제 하품 품질 상한
 WORKSHOP_GUST_RATE = 0.15                   # ~15% 화로 돌풍 이벤트
 WORKSHOP_START_TEMP = 600
@@ -572,28 +578,28 @@ WORKSHOP_GRADES = (
 WORKSHOP_GRADE_ICONS = {"하품": "🪨", "양품": "🔹", "상품": "🔸", "명품": "💎", "전설": "🌟"}
 # 도안 8종 — 은우님 확정 수치. hint 는 정답 라벨 없이 재료를 연상시키는 장인의 안내(찬물/기름/소금물)
 WORKSHOP_BLUEPRINTS = [
-    {"id": 1, "name": "청동 단도", "req_level": 1, "cost_iron": 0, "temp_min": 680, "temp_max": 760,
+    {"id": 1, "name": "청동 단도", "req_level": 1, "cost_food": 0, "temp_min": 680, "temp_max": 760,
      "target_progress": 100, "quench": "찬물", "max_turns": 12, "mult": 1.0, "legend_bonus": 0,
      "hint": "우물에서 막 길어 올린 얼음처럼 찬 샘물이 푸른 김을 내뿜습니다."},
-    {"id": 2, "name": "철제 창끝", "req_level": 1, "cost_iron": 0, "temp_min": 720, "temp_max": 800,
+    {"id": 2, "name": "철제 창끝", "req_level": 1, "cost_food": 0, "temp_min": 720, "temp_max": 800,
      "target_progress": 105, "quench": "기름", "max_turns": 12, "mult": 1.0, "legend_bonus": 0,
      "hint": "참기름을 가득 채운 나무 통이 매끄러운 윤기를 흘립니다."},
-    {"id": 3, "name": "철갑 투구", "req_level": 2, "cost_iron": 0, "temp_min": 750, "temp_max": 820,
+    {"id": 3, "name": "철갑 투구", "req_level": 2, "cost_food": 0, "temp_min": 750, "temp_max": 820,
      "target_progress": 115, "quench": "소금물", "max_turns": 13, "mult": 1.15, "legend_bonus": 0,
      "hint": "굵은 천일염을 녹여 만든 간수가 든 큰 독이 소금 결정으로 반짝입니다."},
-    {"id": 4, "name": "백은 방패", "req_level": 3, "cost_iron": 0, "temp_min": 780, "temp_max": 850,
+    {"id": 4, "name": "백은 방패", "req_level": 3, "cost_food": 0, "temp_min": 780, "temp_max": 850,
      "target_progress": 125, "quench": "찬물", "max_turns": 13, "mult": 1.25, "legend_bonus": 0,
      "hint": "깊은 산골 우물에서 길어 올린 차가운 물동이가 서늘한 기운을 풍깁니다."},
-    {"id": 5, "name": "쌍룡 장검", "req_level": 4, "cost_iron": 0, "temp_min": 820, "temp_max": 880,
+    {"id": 5, "name": "쌍룡 장검", "req_level": 4, "cost_food": 0, "temp_min": 820, "temp_max": 880,
      "target_progress": 135, "quench": "기름", "max_turns": 14, "mult": 1.40, "legend_bonus": 0,
      "hint": "아마씨 기름을 데워 둔 항아리에서 고소한 기름 내음이 번집니다."},
-    {"id": 6, "name": "청동 보정", "req_level": 5, "cost_iron": 0, "temp_min": 840, "temp_max": 900,
+    {"id": 6, "name": "청동 보정", "req_level": 5, "cost_food": 0, "temp_min": 840, "temp_max": 900,
      "target_progress": 140, "quench": "소금물", "max_turns": 14, "mult": 1.55, "legend_bonus": 0,
      "hint": "소금을 가득 녹인 짠 독이 표면에 하얀 소금막을 띄웁니다."},
-    {"id": 7, "name": "현철 장궁", "req_level": 1, "cost_iron": 1, "temp_min": 860, "temp_max": 920,
+    {"id": 7, "name": "현철 장궁", "req_level": 1, "cost_food": 20, "temp_min": 860, "temp_max": 920,
      "target_progress": 145, "quench": "기름", "max_turns": 14, "mult": 1.80, "legend_bonus": 8,
      "hint": "들기름을 붓고 불에 데워 둔 기름 항아리가 윤기 있게 번쩍입니다."},
-    {"id": 8, "name": "칠성 보검", "req_level": 3, "cost_iron": 1, "temp_min": 900, "temp_max": 950,
+    {"id": 8, "name": "칠성 보검", "req_level": 3, "cost_food": 40, "temp_min": 900, "temp_max": 950,
      "target_progress": 155, "quench": "찬물", "max_turns": 15, "mult": 2.10, "legend_bonus": 10,
      "hint": "한겨울 얼음을 띄운 냉수가 담긴 통이 하얗게 김이 서립니다."},
 ]
@@ -618,18 +624,28 @@ DUEL_RANKING_STATE_KEY = "duel_ranking_state"  # [v1.8.0] 천하비무 시즌 �
 PVP_ROOMS_KEY = "pvp_rooms"  # [v1.8.4] ⚡ 실시간 유저 대결 방 (플레이어 아님)
 NON_PLAYER_DB_KEYS = (IMPERIAL_SEAL_KEY, TERRITORY_SHIELDS_KEY, TRADE_SECRET_KEY, TRADE_OFFERS_KEY, DUEL_RANKING_STATE_KEY, PVP_ROOMS_KEY)
 TRADE_CONDITIONS = {
-    "1": {"id": "1", "item_type": "dragon_stone", "item_amount": 1, "pay_type": "gold", "pay_amount": 10_000_000, "is_gold": True,
-          "label": "용린석 1개 ↔ 1,000만 골드"},
-    "2": {"id": "2", "item_type": "iron", "item_amount": 10, "pay_type": "gold", "pay_amount": 10_000_000, "is_gold": True,
-          "label": "현철 10개 ↔ 1,000만 골드"},
     "3": {"id": "3", "item_type": "food", "item_amount": 10, "pay_type": "gold", "pay_amount": 5_000_000, "is_gold": True,
           "label": "군량 10석 ↔ 500만 골드"},
     "4": {"id": "4", "item_type": "protect_tickets", "item_amount": 1, "pay_type": "gold", "pay_amount": 10_000_000, "is_gold": True,
           "label": "파괴방지권 1장 ↔ 1,000만 골드"},
+}
+TRADE_CONDITION_ORDER = ("3", "4")
+# [v2.5.1] 구버전(현철·용린석) 거래 조건 — 신규 제안은 차단하고, 이미 열린 대기 제안의 표시·취소·정산 호환용으로만 남긴다.
+TRADE_LEGACY_CONDITIONS = {
+    "1": {"id": "1", "item_type": "dragon_stone", "item_amount": 1, "pay_type": "gold", "pay_amount": 10_000_000, "is_gold": True,
+          "label": "용린석 1개 ↔ 1,000만 골드"},
+    "2": {"id": "2", "item_type": "iron", "item_amount": 10, "pay_type": "gold", "pay_amount": 10_000_000, "is_gold": True,
+          "label": "현철 10개 ↔ 1,000만 골드"},
     "5": {"id": "5", "item_type": "iron", "item_amount": 5, "pay_type": "food", "pay_amount": 10, "is_gold": False,
           "label": "현철 5개 ↔ 군량 10석"},
 }
-TRADE_CONDITION_ORDER = ("1", "2", "3", "4", "5")
+TRADE_DEPRECATED_CONDITION_IDS = ("1", "2", "5")
+TRADE_DEPRECATED_ASSETS = ("iron", "dragon_stone")
+TRADE_DEPRECATED_MSG = "간소화 업데이트로 현철·용린석 거래는 종료되었습니다."
+# [v2.5.1] 1회성 간소화 정산 보상 — 구 거래소 시세(현철 5↔군량 10 · 용린석 1↔1,000만 G)
+LEGACY_MATERIAL_COMP_VERSION = "2027-01-02-v1"
+LEGACY_IRON_TO_FOOD = 2                 # 현철 1개 → 군량 2석
+LEGACY_DRAGON_STONE_TO_GOLD = 10_000_000  # 용린석 1개 → 골드 1,000만
 TRADE_ASSET_FIELDS = ("gold", "dragon_stone", "iron", "food", "protect_tickets")
 TRADE_ASSET_LABELS = {"gold": "골드", "dragon_stone": "용린석", "iron": "현철", "food": "군량", "protect_tickets": "파괴방지권"}
 # [v1.5.1] 거래소 아이콘 화이트리스트 — static/trade/<name>.jpg (256×256, 글자 없는 일러스트)
@@ -1942,6 +1958,8 @@ _last_load_failed = False            # 마지막 원격 GET 실패 여부 → Tr
 _last_storage_error: "str | None" = None  # 짧은 에러 코드만 (토큰·URL 절대 금지)
 _arena_reset_version_live: "str | None" = None  # [v2.2.1] 마지막으로 로드된 DB의 duel_ranking_state.reset_version
 _arena_reset_applied_on_boot = False            # [v2.2.1] 이번 프로세스(부팅)에서 1회성 초기화가 실제로 실행됐는지
+_legacy_comp_version_live: "str | None" = None  # [v2.5.1] 마지막으로 로드된 DB의 duel_ranking_state.legacy_material_comp_version
+_legacy_comp_applied_on_boot = False            # [v2.5.1] 이번 프로세스(부팅)에서 1회성 현철·용린석 정산 보상이 실행됐는지
 
 
 def _upstash_settings():
@@ -1962,6 +1980,7 @@ def reset_storage_state() -> None:
     """인메모리 캐시·오류 상태 초기화 (테스트의 '재시작' 시뮬레이션용)."""
     global _db_cache, _loaded_from_remote, _last_load_failed, _last_storage_error
     global _arena_reset_version_live, _arena_reset_applied_on_boot
+    global _legacy_comp_version_live, _legacy_comp_applied_on_boot
     with DB_LOCK:
         _db_cache = None
         _loaded_from_remote = False
@@ -1969,6 +1988,8 @@ def reset_storage_state() -> None:
         _last_storage_error = None
         _arena_reset_version_live = None
         _arena_reset_applied_on_boot = False
+        _legacy_comp_version_live = None
+        _legacy_comp_applied_on_boot = False
 
 
 def _storage_error_code(exc: BaseException) -> str:
@@ -2053,6 +2074,35 @@ def _stamp_arena_reset_marker(db) -> None:
         st["reset_version"] = ARENA_RESET_VERSION
 
 
+def _legacy_comp_marker(db) -> "str | None":
+    """[v2.5.1] DB의 1회성 현철·용린석 정산 보상 마커(duel_ranking_state.legacy_material_comp_version). 없으면 None."""
+    if not isinstance(db, dict):
+        return None
+    st = db.get(DUEL_RANKING_STATE_KEY)
+    if isinstance(st, dict):
+        cv = st.get("legacy_material_comp_version")
+        if isinstance(cv, str) and cv:
+            return cv
+    return None
+
+
+def _stamp_legacy_comp_marker(db) -> None:
+    """[v2.5.1] 정상 저장 시 정산 보상 마커가 없으면 현재 기준선을 새긴다.
+    부팅 로드의 _apply_one_time_legacy_material_comp 가 먼저 실행되므로 이 함수 때문에 보상을 건너뛰는 일은 없다.
+    신규 생성 DB(부팅 후 첫 요청에서 만들어진 DB)가 다음 부팅에서 보상 대상으로 오인되는 것을 막는다.
+    duel_ranking_state 가 아예 없는 아주 오래된 DB 라면 새로 만들어 천하비무 초기화 마커도 함께 새긴다."""
+    if not isinstance(db, dict) or not db:
+        return
+    st = db.get(DUEL_RANKING_STATE_KEY)
+    if not isinstance(st, dict):
+        st = {"last_settled_season": kst_duel_season_info(now_ts())[0], "last_results": [], "feed": []}
+        db[DUEL_RANKING_STATE_KEY] = st
+    if not (isinstance(st.get("reset_version"), str) and st.get("reset_version")):
+        st["reset_version"] = ARENA_RESET_VERSION
+    if not (isinstance(st.get("legacy_material_comp_version"), str) and st.get("legacy_material_comp_version")):
+        st["legacy_material_comp_version"] = LEGACY_MATERIAL_COMP_VERSION
+
+
 def _load_db_impl() -> dict:
     """DB 로드 구현부 — 공개 load_db() 가 여기에 pvp_rooms 기본값 {} 를 보장한다.
     - file 모드: 기존처럼 매번 SAVE_FILE을 읽는다(동작 변화 없음).
@@ -2061,20 +2111,28 @@ def _load_db_impl() -> dict:
       반환하며, _last_load_failed=True 로 표시해 이후 save_db가 원격 SET을 건너뛰게 한다.
     - [v2.2.1] 원격 GET 성공 직후(또는 file 모드 로드 직후) DB_LOCK 안에서 1회성 전장 기록 초기화를
       원자적으로 실행하고, 실행됐다면 즉시 같은 SET 경로로 영속화한다.
+    - [v2.5.1] 같은 자리에서 1회성 현철·용린석 정산 보상도 원자적으로 실행·영속화한다(마커가 있으면 재실행 0).
     """
     url, token, key = _upstash_settings()
     global _db_cache, _loaded_from_remote, _last_load_failed, _last_storage_error
     global _arena_reset_version_live, _arena_reset_applied_on_boot
+    global _legacy_comp_version_live, _legacy_comp_applied_on_boot
     if not (url and token):
         with DB_LOCK:
             db = _load_local_file()
-            if _apply_one_time_arena_reset(db):
+            arena_done = _apply_one_time_arena_reset(db)
+            if arena_done:
                 _arena_reset_applied_on_boot = True
+            comp_done = _apply_one_time_legacy_material_comp(db, now_ts())
+            if comp_done:
+                _legacy_comp_applied_on_boot = True
+            if arena_done or comp_done:
                 try:
                     _atomic_write_json(SAVE_FILE, db)
                 except Exception:
                     pass
             _arena_reset_version_live = _arena_reset_marker(db)
+            _legacy_comp_version_live = _legacy_comp_marker(db)
             return db
 
     with DB_LOCK:
@@ -2103,8 +2161,13 @@ def _load_db_impl() -> dict:
         _loaded_from_remote = True
         _last_load_failed = False
         _last_storage_error = None
-        if _apply_one_time_arena_reset(db):
+        arena_done = _apply_one_time_arena_reset(db)
+        if arena_done:
             _arena_reset_applied_on_boot = True
+        comp_done = _apply_one_time_legacy_material_comp(db, now_ts())
+        if comp_done:
+            _legacy_comp_applied_on_boot = True
+        if arena_done or comp_done:
             try:
                 _atomic_write_json(SAVE_FILE, db)
             except Exception:
@@ -2115,6 +2178,7 @@ def _load_db_impl() -> dict:
                 # 원격 영속화 실패 — 성공한 척하지 않고 짧은 에러 코드만 남긴다(토큰·URL 금지)
                 _last_storage_error = f"arena_reset_save_error:{_storage_error_code(exc)}"
         _arena_reset_version_live = _arena_reset_marker(db)
+        _legacy_comp_version_live = _legacy_comp_marker(db)
         return copy.deepcopy(db)
 
 
@@ -2136,6 +2200,7 @@ def save_db(db: dict) -> None:
     url, token, key = _upstash_settings()
     with DB_LOCK:
         _stamp_arena_reset_marker(db)
+        _stamp_legacy_comp_marker(db)
         if not (url and token):
             _atomic_write_json(SAVE_FILE, db)
             return
@@ -2691,6 +2756,111 @@ def _apply_one_time_arena_reset(db: dict) -> bool:
     new_st["reset_version"] = ARENA_RESET_VERSION
     db[DUEL_RANKING_STATE_KEY] = new_st
     db[PVP_ROOMS_KEY] = {}
+    return True
+
+
+def _trade_offer_is_legacy_deprecated(offer: dict) -> bool:
+    """[v2.5.1] 현철·용린석(구버전 조건 1·2·5 또는 iron/dragon_stone 자산)을 쓰는 거래 제안인지."""
+    if not isinstance(offer, dict):
+        return False
+    if str(offer.get("cond_id") or "") in TRADE_DEPRECATED_CONDITION_IDS:
+        return True
+    for k in ("give_type", "want_type", "escrow_type", "item_type", "pay_type"):
+        if str(offer.get(k) or "") in TRADE_DEPRECATED_ASSETS:
+            return True
+    return False
+
+
+def _apply_one_time_legacy_material_comp(db: dict, now: int | None = None) -> bool:
+    """[v2.5.1] 2027-01-02 1회성 간소화 정산 보상 — 멱등 · 무손실.
+    - 마커 duel_ranking_state.legacy_material_comp_version == "2027-01-02-v1" 이면 두 번 다시 실행하지 않는다.
+    - 먼저 현철·용린석(구버전 조건) 대기 중 거래 제안을 전부 취소하고 에스크로(골드·군량·현철·용린석)를 제안자에게 전액 반환한다.
+    - 그 다음 모든 플레이어의 현철 1개 → 군량 2석 · 용린석 1개 → 골드 1,000만으로 자동 환산하고 iron/dragon_stone = 0 (키는 보존).
+    - 골드·군량 외 다른 필드(파괴방지권·장군·병력·주간 점수·영지·옥새·장비·reset_version)는 절대 건드리지 않는다.
+    - 환산/정리를 실제로 하나라도 수행했으면 True.
+    """
+    if not db or not isinstance(db, dict):
+        return False
+    if _legacy_comp_marker(db) == LEGACY_MATERIAL_COMP_VERSION:
+        return False  # 이미 1회 실행됨 — 단일 실행 락
+    now = now_ts() if now is None else int(now)
+    changed = False
+    offers_refunded = 0
+
+    # 1) 구버전 대기 제안 먼저 취소·에스크로 전액 반환 (환산보다 먼저 — 보관 자산 손실 0)
+    offers = db.get(TRADE_OFFERS_KEY)
+    if isinstance(offers, list):
+        for offer in offers:
+            if not isinstance(offer, dict) or offer.get("status") != "pending":
+                continue
+            if not _trade_offer_is_legacy_deprecated(offer):
+                continue
+            _refund_trade_escrow(db, offer)
+            offer["status"] = "canceled"
+            offer["settled_at"] = now
+            offers_refunded += 1
+            changed = True
+            proposer = _get_player_by_uid(db, offer.get("from_uid", ""))
+            if proposer is not None:
+                _add_trade_notice(
+                    proposer,
+                    "↩️ [간소화 업데이트] 구버전 거래 제안(현철·용린석)이 자동 취소되어 보관하셨던 자산이 전액 반환되었습니다.",
+                )
+        if offers_refunded:
+            _prune_trade_offers(db)
+
+    # 2) 플레이어 현철·용린석 → 군량·골드 1회 환산
+    players_compensated = 0
+    iron_total = 0
+    food_granted = 0
+    ds_total = 0
+    gold_granted = 0
+    for _uid, p in player_items(db):
+        if not isinstance(p, dict):
+            continue
+        iron = max(0, _safe_int(p.get("iron", 0), 0))
+        ds = max(0, _safe_int(p.get("dragon_stone", 0), 0))
+        if iron <= 0 and ds <= 0:
+            continue
+        gain_food = iron * LEGACY_IRON_TO_FOOD
+        gain_gold = ds * LEGACY_DRAGON_STONE_TO_GOLD
+        if gain_food > 0:
+            p["food"] = max(0, _safe_int(p.get("food", 0), 0)) + gain_food
+        if gain_gold > 0:
+            p["gold"] = max(0, _safe_int(p.get("gold", 0), 0)) + gain_gold
+        p["iron"] = 0
+        p["dragon_stone"] = 0
+        parts = []
+        if iron > 0:
+            parts.append(f"현철 {iron:,}개 → 군량 +{gain_food:,}석")
+        if ds > 0:
+            parts.append(f"용린석 {ds:,}개 → +{gain_gold:,}골드")
+        _add_trade_notice(
+            p,
+            "🎁 [간소화 업데이트 정산 보상] 보유 " + " / ".join(parts) + " 자동 환산되었습니다.",
+        )
+        players_compensated += 1
+        iron_total += iron
+        food_granted += gain_food
+        ds_total += ds
+        gold_granted += gain_gold
+        changed = True
+
+    if not changed:
+        return False  # 환산할 자산도, 정리할 구버전 제안도 없음 — 마커를 새기지 않고 지나간다
+
+    # 3) 마커·집계 요약 영속화 (reset_version 등 기존 duel_ranking_state 필드는 그대로)
+    st = _duel_ranking_state(db, now)
+    st["legacy_material_comp_version"] = LEGACY_MATERIAL_COMP_VERSION
+    st["legacy_material_comp_summary"] = {
+        "players_compensated": players_compensated,
+        "iron_converted": iron_total,
+        "food_granted": food_granted,
+        "dragon_stone_converted": ds_total,
+        "gold_granted": gold_granted,
+        "legacy_offers_refunded": offers_refunded,
+        "applied_at_kst": kst_now(now).strftime("%Y-%m-%d %H:%M:%S"),
+    }
     return True
 
 
@@ -4709,6 +4879,18 @@ def health():
         )
         # [v2.2.1] 1회성 전장 초기화 검증용 비밀 없는 집계값만 노출 (이름·UID·토큰·비밀 필드 0)
         arena_reset_marker = _arena_reset_marker(db)
+        # [v2.5.1] 1회성 현철·용린석 정산 보상 — 집계 수치만 노출 (이름·UID·토큰 0)
+        legacy_comp_marker = _legacy_comp_marker(db)
+        _rs = db.get(DUEL_RANKING_STATE_KEY) if isinstance(db.get(DUEL_RANKING_STATE_KEY), dict) else {}
+        _cs = _rs.get("legacy_material_comp_summary") if isinstance(_rs.get("legacy_material_comp_summary"), dict) else {}
+        legacy_comp_stats = {
+            "players": max(0, _safe_int(_cs.get("players_compensated", 0), 0)),
+            "iron": max(0, _safe_int(_cs.get("iron_converted", 0), 0)),
+            "food": max(0, _safe_int(_cs.get("food_granted", 0), 0)),
+            "dragon_stone": max(0, _safe_int(_cs.get("dragon_stone_converted", 0), 0)),
+            "gold": max(0, _safe_int(_cs.get("gold_granted", 0), 0)),
+            "offers_refunded": max(0, _safe_int(_cs.get("legacy_offers_refunded", 0), 0)),
+        }
         arena_score_total = sum(max(0, _safe_int(p.get("duel_season_score", 0), 0)) for p in player_values(db))
         arena_wins_total = sum(max(0, _safe_int(p.get("duel_wins", 0), 0)) for p in player_values(db))
         arena_pvp_rooms = len(db.get(PVP_ROOMS_KEY) or {}) if isinstance(db.get(PVP_ROOMS_KEY), dict) else 0
@@ -4740,6 +4922,15 @@ def health():
         "arena_reset_version": ARENA_RESET_VERSION,
         "arena_reset_marker_ok": arena_reset_marker == ARENA_RESET_VERSION,
         "arena_reset_applied_on_boot": bool(_arena_reset_applied_on_boot),
+        "legacy_comp_version": LEGACY_MATERIAL_COMP_VERSION,
+        "legacy_comp_marker_ok": legacy_comp_marker == LEGACY_MATERIAL_COMP_VERSION,
+        "legacy_comp_applied_on_boot": bool(_legacy_comp_applied_on_boot),
+        "legacy_comp_players": legacy_comp_stats["players"],
+        "legacy_comp_iron": legacy_comp_stats["iron"],
+        "legacy_comp_food": legacy_comp_stats["food"],
+        "legacy_comp_dragon_stone": legacy_comp_stats["dragon_stone"],
+        "legacy_comp_gold": legacy_comp_stats["gold"],
+        "legacy_comp_offers_refunded": legacy_comp_stats["offers_refunded"],
         "arena_score_total": arena_score_total,
         "arena_wins_total": arena_wins_total,
         "arena_pvp_rooms": arena_pvp_rooms,
@@ -4903,15 +5094,15 @@ def _cmd_workshop_entry(player, now, note: str = ""):
         if isinstance(codex.get(str(bp["id"])), dict)
         and _safe_int(codex[str(bp["id"])].get("count", 0), 0) > 0
     )
-    iron = max(0, _safe_int(player.get("iron", 0), 0))
+    food_have = max(0, _safe_int(player.get("food", 0), 0))
     lines = ["🔨 [명장 공방 — 천하제일 대장공방]"]
     if note:
         lines.append(f"• {note}")
-    lines.append(f"• 장인 등급: {_workshop_level_text(xp)} · 보유 현철 {iron:,}개")
+    lines.append(f"• 장인 등급: {_workshop_level_text(xp)} · 보유 군량 {food_have:,}석")
     lines.append(f"• 오늘 납품 수익: {fmt_gold(used)} / 5,000만 G · 도감 {registered}/{len(WORKSHOP_BLUEPRINTS)}")
     for bp in WORKSHOP_BLUEPRINTS:
         lock = "" if lv >= bp["req_level"] else f" 🔒Lv.{bp['req_level']} 필요"
-        cost = f" · 현철 {bp['cost_iron']}개" if bp["cost_iron"] > 0 else ""
+        cost = f" · 군량 {bp['cost_food']}석" if bp["cost_food"] > 0 else ""
         bonus = f" · 전설 보너스 +{bp['legend_bonus']}" if bp["legend_bonus"] > 0 else ""
         lines.append(
             f"{bp['id']}) {bp['name']}{lock} · Lv.{bp['req_level']} · {bp['temp_min']}~{bp['temp_max']}℃ · "
@@ -4939,7 +5130,7 @@ def _cmd_workshop_codex(player, now):
             )
         else:
             lock = f" 🔒Lv.{bp['req_level']}" if lv < bp["req_level"] else ""
-            cost = f" · 현철 {bp['cost_iron']}개" if bp["cost_iron"] > 0 else ""
+            cost = f" · 군량 {bp['cost_food']}석" if bp["cost_food"] > 0 else ""
             lines.append(
                 f"{bp['id']}) {bp['name']}{lock} — 미등록 · Lv.{bp['req_level']} · {bp['temp_min']}~{bp['temp_max']}℃ · "
                 f"×{_ws_mult_label(bp['mult'])}{cost}"
@@ -5213,7 +5404,7 @@ def _workshop_finish(player, bp, quality, now, reason: str = "", forced_hahpum: 
         entry["best_grade"] = grade
     codex[key] = entry
 
-    xp_gain = xp_base + (WORKSHOP_IRON_XP_BONUS if bp.get("cost_iron", 0) > 0 else 0)
+    xp_gain = xp_base + (WORKSHOP_IRON_XP_BONUS if bp.get("cost_food", 0) > 0 else 0)
     old_xp = max(0, _safe_int(player.get("craft_xp", 0), 0))
     old_lv = craft_level_from_xp(old_xp)
     new_xp = old_xp + xp_gain
@@ -5262,7 +5453,7 @@ def _workshop_finish(player, bp, quality, now, reason: str = "", forced_hahpum: 
 
 
 def _cmd_workshop_start(player, bp, now):
-    """제작 시작 — 등급 잠금 · 현철 즉시 차감(환불 없음 경고) · 초기 세션 생성."""
+    """제작 시작 — 등급 잠금 · 군량 즉시 차감(환불 없음 경고) · 초기 세션 생성."""
     s, cur_bp = _workshop_session_view(player)
     if s is not None:
         return _cmd_workshop_forge_status(
@@ -5279,17 +5470,17 @@ def _cmd_workshop_start(player, bp, now):
             "• '공방'으로 열린 도안을 확인하십시오.",
             _ws_menu_qrs(player), scene="workshop",
         )
-    cost_iron = max(0, _safe_int(bp.get("cost_iron", 0), 0))
-    iron = max(0, _safe_int(player.get("iron", 0), 0))
-    if cost_iron > 0 and iron < cost_iron:
+    cost_food = max(0, _safe_int(bp.get("cost_food", 0), 0))
+    food_have = max(0, _safe_int(player.get("food", 0), 0))
+    if cost_food > 0 and food_have < cost_food:
         return kakao_text(
-            f"⛏️ [명장 공방 — {bp['name']} · 현철 부족]\n"
-            f"• {bp['name']} 제작에는 현철 {cost_iron}개가 필요합니다 (보유 {iron:,}개).\n"
-            "• 현철이 들지 않는 도안을 고르거나, 보유 현철이 넉넉할 때 도전하십시오.",
+            f"🌾 [명장 공방 — {bp['name']} · 군량 부족]\n"
+            f"• {bp['name']} 제작에는 군량 {cost_food}석이 필요합니다 (보유 {food_have:,}석).\n"
+            "• 군량이 들지 않는 도안을 고르거나, 보유 군량이 넉넉할 때 도전하십시오.",
             [qr("공방"), qr("공방 도감"), qr("내정보")], scene="workshop",
         )
-    if cost_iron > 0:
-        player["iron"] = iron - cost_iron
+    if cost_food > 0:
+        player["food"] = food_have - cost_food
 
     start_q = min(55, 30 + (lv - 1) * 2 + _safe_int(bp.get("legend_bonus", 0), 0))
     player["workshop_session"] = {
@@ -5310,13 +5501,13 @@ def _cmd_workshop_start(player, bp, now):
         f"🔨 [명장 공방 — {bp['name']} 제작 시작!]",
         f"• 시작 품질 {start_q}/100 ({' · '.join(q_bits)})",
     ]
-    if cost_iron > 0:
+    if cost_food > 0:
         lines.append(
-            f"• ⚠️ 현철 {cost_iron}개를 즉시 투입했습니다 — '공방 포기'·하품으로 끝나도 환불되지 않습니다. "
-            f"(남은 현철 {player['iron']:,}개)"
+            f"• ⚠️ 군량 {cost_food}석을 즉시 투입했습니다 — '공방 포기'·하품으로 끝나도 환불되지 않습니다. "
+            f"(남은 군량 {player['food']:,}석)"
         )
     else:
-        lines.append("• 현철 소모 없음 — 대금은 담금질까지 마친 뒤 등급에 따라 받습니다.")
+        lines.append("• 군량 소모 없음 — 대금은 담금질까지 마친 뒤 등급에 따라 받습니다.")
     lines.append(f"🔥 온도 [{_ws_temp_bar(WORKSHOP_START_TEMP)}] {WORKSHOP_START_TEMP}℃ · 적정 {bp['temp_min']}~{bp['temp_max']}℃")
     lines.append(f"⚒️ 진척 [{_ws_bar(0, bp['target_progress'])}] 0/{bp['target_progress']}")
     lines.append(f"🛡️ 내구 [{_ws_bar(100, 100)}] 100/100")
@@ -5326,7 +5517,7 @@ def _cmd_workshop_start(player, bp, now):
 
 
 def _cmd_workshop_abandon(player, now):
-    """공방 포기 — 세션만 정리. 대금·XP·도감 없음, 투입 현철 환불 없음."""
+    """공방 포기 — 세션만 정리. 대금·XP·도감 없음, 투입 군량 환불 없음."""
     s, bp = _workshop_session_view(player)
     if s is None:
         return kakao_text(
@@ -5336,8 +5527,8 @@ def _cmd_workshop_abandon(player, now):
     player["workshop_session"] = None
     lines = [f"🚪 [명장 공방 — {bp['name']} 제작 포기]"]
     lines.append("• 진행 중이던 제작을 접었습니다. 납품 대금·숙련 XP·도감 기록은 없습니다.")
-    if bp.get("cost_iron", 0) > 0:
-        lines.append(f"• ⚠️ 투입했던 현철 {bp['cost_iron']}개는 환불되지 않습니다.")
+    if bp.get("cost_food", 0) > 0:
+        lines.append(f"• ⚠️ 투입했던 군량 {bp['cost_food']}석은 환불되지 않습니다.")
     return kakao_text(
         "\n".join(lines),
         [qr("공방"), qr(f"제작 {bp['id']}"), qr("내정보")], scene="workshop",
@@ -7440,8 +7631,14 @@ def _trade_url_text() -> str:
 
 
 def _trade_condition_label(cond_id) -> str:
-    cond = TRADE_CONDITIONS.get(str(cond_id or ""))
-    return cond["label"] if cond else "알 수 없는 조건"
+    cid = str(cond_id or "")
+    cond = TRADE_CONDITIONS.get(cid)
+    if cond:
+        return cond["label"]
+    legacy = TRADE_LEGACY_CONDITIONS.get(cid)
+    if legacy:
+        return f"구버전 조건(거래 종료) · {legacy['label']}"
+    return "알 수 없는 조건"
 
 
 def _gunryeong_salt() -> str:
@@ -7644,12 +7841,18 @@ def _pending_trade_count(db: dict, uid: str, role: str = "from") -> int:
 
 
 def create_trade_offer(db: dict, proposer_uid: str, cond_id, direction, to_name, discount_raw, now: int):
-    """제안 생성 — 에스크로 즉시 차감. 반환: (ok, code, offer)."""
+    """제안 생성 — 에스크로 즉시 차감. 반환: (ok, code, offer).
+    [v2.5.1] 현철·용린석(구버전 조건 1·2·5) 신규 제안은 거절(deprecated_cond)."""
     if direction not in ("sell", "buy"):
         return False, "bad_direction", None
-    cond = TRADE_CONDITIONS.get(str(cond_id or "").strip())
+    raw_cid = str(cond_id or "").strip()
+    if raw_cid in TRADE_DEPRECATED_CONDITION_IDS:
+        return False, "deprecated_cond", None
+    cond = TRADE_CONDITIONS.get(raw_cid)
     if cond is None:
         return False, "bad_cond", None
+    if cond["item_type"] in TRADE_DEPRECATED_ASSETS or cond["pay_type"] in TRADE_DEPRECATED_ASSETS:
+        return False, "deprecated_cond", None
     proposer = _get_player_by_uid(db, proposer_uid)
     if proposer is None:
         return False, "login_required", None
@@ -7968,13 +8171,10 @@ def _cmd_trade(db, player, uid, now):
         f"• 받은 제안 {recv}건 대기 · 보낸 제안 {sent}건 대기",
         f"• 웹 거래소: {trade_url}",
         "",
-        "📜 거래 규칙 5종 (모두 양방향 — 사고팔기 모두 가능)",
-        "① 용린석 1개 ↔ 1,000만 골드",
-        "② 현철 10개 ↔ 1,000만 골드",
-        "③ 군량 10석 ↔ 500만 골드",
-        "④ 파괴방지권 1장 ↔ 1,000만 골드",
-        "⑤ 현철 5개 ↔ 군량 10석 (물물교환 · 할인 없음)",
-        "• 할인: 판매자가 골드 거래(①~④)에서 0~10% 지정 가능 · 수수료 없음",
+        "📜 거래 규칙 2종 (모두 양방향 — 사고팔기 모두 가능)",
+        "① 군량 10석 ↔ 500만 골드",
+        "② 파괴방지권 1장 ↔ 1,000만 골드",
+        "• 할인: 판매자가 골드 거래에서 0~10% 지정 가능 · 수수료 없음",
         "• 보낸 제안은 최대 5건 · 24시간 후 자동 만료(보관 자산 반환) · 알림은 다음 명령 때 1회만",
     ]
     return kakao_text("\n".join(lines), [qr("군령"), qr("거래소"), qr("내정보"), qr("/지도")], scene="trade")
@@ -7991,7 +8191,8 @@ TRADE_FLASH_MESSAGES = {
     "logged_out": ("ok", "거래소에서 나왔습니다."),
     "self_trade": ("err", "자기 자신에게는 거래를 제안할 수 없습니다."),
     "target_not_found": ("err", "상대 주군을 찾을 수 없습니다. 이름을 정확히 입력하십시오."),
-    "bad_cond": ("err", "거래 조건(1~5)을 선택하십시오."),
+    "bad_cond": ("err", "거래 조건을 선택하십시오."),
+    "deprecated_cond": ("err", TRADE_DEPRECATED_MSG),
     "bad_direction": ("err", "거래 방향이 올바르지 않습니다."),
     "bad_discount": ("err", "할인율은 0~10 사이의 정수만 가능합니다."),
     "insufficient_funds": ("err", "보관할 자산이 부족합니다."),
@@ -8302,25 +8503,20 @@ TRADE_LOGIN_TEMPLATE = """<!DOCTYPE html>
     <p class="note">※ 군령을 잊었다면 카카오톡에서 <b>군령 &lt;새 비밀번호&gt;</b>로 다시 정하면 됩니다.</p>
   </form>
   <div class="panel">
-    <div class="panel-title">💎 거래 가능한 자산 5종</div>
+    <div class="panel-title">💎 거래 가능한 자산 3종</div>
     <div class="item-strip">
       <div class="item-chip"><img src="/img/trade/gold.jpg" alt="골드" width="44" height="44"><span>골드</span></div>
       <div class="item-chip"><img src="/img/trade/food.jpg" alt="군량" width="44" height="44"><span>군량</span></div>
-      <div class="item-chip"><img src="/img/trade/iron.jpg" alt="현철" width="44" height="44"><span>현철</span></div>
-      <div class="item-chip"><img src="/img/trade/dragon_stone.jpg" alt="용린석" width="44" height="44"><span>용린석</span></div>
       <div class="item-chip"><img src="/img/trade/protect_ticket.jpg" alt="파괴방지권" width="44" height="44"><span>파괴방지권</span></div>
     </div>
   </div>
   <div class="panel">
-    <div class="panel-title">📜 거래 규칙 5종 (모두 양방향 — 사고팔기 모두 가능)</div>
+    <div class="panel-title">📜 거래 규칙 2종 (모두 양방향 — 사고팔기 모두 가능)</div>
     <ul class="rules">
-      <li>① 용린석 1개 ↔ 1,000만 골드</li>
-      <li>② 현철 10개 ↔ 1,000만 골드</li>
-      <li>③ 군량 10석 ↔ 500만 골드</li>
-      <li>④ 파괴방지권 1장 ↔ 1,000만 골드</li>
-      <li>⑤ 현철 5개 ↔ 군량 10석 (물물교환 · 할인 없음)</li>
+      <li>① 군량 10석 ↔ 500만 골드</li>
+      <li>② 파괴방지권 1장 ↔ 1,000만 골드</li>
     </ul>
-    <p class="note">판매자는 골드 거래(①~④)에서 0~10% 할인 지정 가능 · 수수료 없음 · 제안은 24시간 후 자동 만료(보관 자산 반환)</p>
+    <p class="note">판매자는 골드 거래에서 0~10% 할인 지정 가능 · 수수료 없음 · 제안은 24시간 후 자동 만료(보관 자산 반환)</p>
   </div>
   <footer><a href="{{ map_path }}">🗺️ 천하 영지 지도</a> · <a href="/전장">⚔️ 천하의 전장</a></footer>
 </div>
@@ -8519,12 +8715,12 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
       </select>
       <label>거래 조건 <span class="lab-note">카드를 누르면 선택됩니다</span></label>
       <select id="cond-select" name="cond_id" class="cond-native" aria-label="거래 조건">
-        {% for c in conditions %}<option value="{{ c.id }}">{{ c.id }}. {{ c.label }}</option>{% endfor %}
+        {% for c in conditions %}<option value="{{ c.id }}">{{ loop.index }}. {{ c.label }}</option>{% endfor %}
       </select>
       <div class="cond-grid" id="cond-grid">
         {% for c in conditions %}
         <button type="button" class="cond-card{% if loop.first %} active{% endif %}" data-cond="{{ c.id }}">
-          <span class="cond-id">{{ c.id }}</span>
+          <span class="cond-id">{{ loop.index }}</span>
           <span class="cond-icons">
             <img src="{{ c.item_icon }}" alt="" width="32" height="32" loading="lazy">
             <span class="cond-arrow">⇄</span>
@@ -8540,7 +8736,7 @@ TRADE_PAGE_TEMPLATE = """<!DOCTYPE html>
         <label class="radio"><input type="radio" name="direction" value="buy"> <span id="dir-buy-text">내가 사기 (골드/교환 자산 → 물품)</span></label>
       </div>
       <div id="discount-box">
-        <label for="discount-select">판매자 할인 (골드 거래 ①~④ · 0~10%)</label>
+        <label for="discount-select">판매자 할인 (골드 거래 · 0~10%)</label>
         <select id="discount-select" name="discount_pct">
           {% for d in range(11) %}<option value="{{ d }}">{{ d }}%</option>{% endfor %}
         </select>
@@ -8799,8 +8995,6 @@ def trade_home():
         balances = [
             {"key": "gold", "label": "골드", "value": fmt_gold(_asset_balance(player, "gold")), "icon": _trade_icon_url("gold")},
             {"key": "food", "label": "군량", "value": f"{_asset_balance(player, 'food'):,}석", "icon": _trade_icon_url("food")},
-            {"key": "iron", "label": "현철", "value": f"{_asset_balance(player, 'iron'):,}개", "icon": _trade_icon_url("iron")},
-            {"key": "dragon_stone", "label": "용린석", "value": f"{_asset_balance(player, 'dragon_stone'):,}개", "icon": _trade_icon_url("dragon_stone")},
             {"key": "protect_ticket", "label": "파괴방지권", "value": f"{_asset_balance(player, 'protect_tickets'):,}장", "icon": _trade_icon_url("protect_tickets")},
         ]
         other_names = sorted(
@@ -8945,6 +9139,9 @@ def _trade_handle_action(action_fn, now: int):
         after = json.dumps(db, ensure_ascii=False, sort_keys=True)
         if after != before:
             save_db(db)
+        if code == "deprecated_cond":
+            # [v2.5.1] 현철·용린석 신규 제안은 HTTP 400 + 한국어 안내로 거절
+            return Response(TRADE_DEPRECATED_MSG, status=400, mimetype="text/plain; charset=utf-8")
     return redirect(TRADE_PATH + "?msg=" + urllib.parse.quote(str(code or "")), code=302)
 
 
@@ -10360,8 +10557,9 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int, opp_ctx: dict | Non
             gold = cfg["win_gold"]
             xp = cfg["win_xp"]
             if cfg.get("win_iron"):
-                reward["iron"] = int(cfg["win_iron"])
-                player["iron"] = _safe_int(player.get("iron", 0), 0) + reward["iron"]
+                # [v2.5.1] 현철 폐지 — 연습 수련 승리 보상 현철 N개를 공식 환산(1개=군량 2석) 그대로 군량으로 지급
+                reward["food"] = int(cfg["win_iron"]) * LEGACY_IRON_TO_FOOD
+                player["food"] = max(0, _safe_int(player.get("food", 0), 0)) + reward["food"]
             if tier_key == "여포":
                 # [v1.9.1] 하루 최대 3장 상한 — 첫 승 1장 확정 + 이후 35% 추가, 3장에 도달하면 더 이상 지급하지 않는다
                 tickets_today = _duel_boss_tickets_today(player, today)
@@ -13020,7 +13218,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.5.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.5.1 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
