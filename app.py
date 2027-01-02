@@ -132,6 +132,12 @@
    - 📜 build_tutorial_bubbles() — 1️⃣~3️⃣ / 4️⃣~6️⃣ 2말풍선(카드 1 + 말풍선 2 = outputs 3 · 각 1,000자 이내 · https 없으면 말풍선 2). 원문 그대로, 오타·사실 불일치만 최소 보정('사용됩니다.' · '6️⃣' · '천하 제패' · '1~4위' = DAILY_DRAFT_TOP_RANK 4) · '• [천하비무] 업뎃중' 유지 · 복권/천하복권/제비/추첨/옥새 0건.
    - 기존 기능·명령어·DB·마커 2종·v2.8.0 천자 하사·영지 정산·경제 버프 100% 무변경 · /전장 푸터 v2.8.1.
 
+26. [v2.9.0 ⏳ 녹봉(시간 적립형 골드) — 2027-01-02] 시간당 +200만 G 자동 적립 · 최대 12시간(2,400만 G) · 1시간 단위 정산.
+   - '녹봉'·'녹봉수령'·'봉록'·'급료'·'녹봉확인' — 읽기/수령 통합 1단어 명령(_cmd_stipend). 1시간 미만은 차감 없이 남은 분만 안내.
+   - 정산: hours = min(12, elapsed // 3600) · gold = hours × 200만 G 통째 지급 · 12시간 미만이면 나머지 분·초를 보존해 stipend_at = now - (elapsed % 3600) · 12시간 만충이면 stipend_at = now.
+   - player["stipend_at"] (신규 유저는 생성 시 now로 초기화 · 기존 유저는 처음 '녹봉'을 친 순간부터 적립 시작 — 소급 지급 없음 · normalize_player 변경 없음 · 새 DB 최상위 키 없음).
+   - /health stipend_per_hour·stipend_max_hours 상수만 추가(개인정보 0) · 기존 명령어·DB·마커 2종·v2.8.x 100% 보존 · /전장 푸터 v2.9.0.
+
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
 
@@ -170,7 +176,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.8.1"
+APP_VERSION = "2.9.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -672,6 +678,12 @@ ROYAL_GRANT_CMD_LABEL = "하사"             # 대표 명령·퀵리플라이·�
 ROYAL_GRANT_BRAND = "천자 하사"            # 응답 제목·안내 문구에 쓰는 이름
 ROYAL_GRANT_ALIASES = (ROYAL_GRANT_CMD_LABEL, "천자하사", "하사청원", "하사확인", "하사결과", "황은", "오늘하사")
 ROYAL_GRANT_ALIASES = tuple(dict.fromkeys("".join(a.split()) for a in ROYAL_GRANT_ALIASES if a))
+# [v2.9.0] ⏳ 녹봉 — 시간 적립형 골드 수급 (시간당 +200만 G · 최대 12시간 = 2,400만 G · 1시간 단위 정산, 나머지 초 보존)
+STIPEND_GOLD_PER_HOUR = 2_000_000
+STIPEND_MAX_HOURS = 12
+STIPEND_INTERVAL_SEC = 3600
+STIPEND_MAX_GOLD = STIPEND_GOLD_PER_HOUR * STIPEND_MAX_HOURS
+STIPEND_ALIASES = tuple(dict.fromkeys("".join(a.split()) for a in ("녹봉", "녹봉수령", "봉록", "급료", "녹봉확인") if a))
 NON_PLAYER_DB_KEYS = (IMPERIAL_SEAL_KEY, TERRITORY_SHIELDS_KEY, TRADE_SECRET_KEY, TRADE_OFFERS_KEY, DUEL_RANKING_STATE_KEY, PVP_ROOMS_KEY, ROYAL_GRANT_STATE_KEY)
 TRADE_CONDITIONS = {
     "3": {"id": "3", "item_type": "food", "item_amount": 10, "pay_type": "gold", "pay_amount": 5_000_000, "is_gold": True,
@@ -2446,6 +2458,8 @@ def new_player(name: str, now: int) -> dict:
         "horse_count": 0,
         "draft_date": "",
         "draft_count": 0,
+        # [v2.9.0] ⏳ 녹봉 — 적립 기준 시각(유닉스 초). 신규 유저는 생성 시점부터 적립 시작
+        "stipend_at": now,
     }
 
 
@@ -5553,6 +5567,9 @@ def health():
         "week_score_total": week_score_total,
         "royal_grant_entries_today": _rg_today,
         "royal_grant_last_settled_date": str(_rg_st.get("last_settled_date") or ""),
+        # [v2.9.0] ⏳ 녹봉 상수(개인정보 0)
+        "stipend_per_hour": STIPEND_GOLD_PER_HOUR,
+        "stipend_max_hours": STIPEND_MAX_HOURS,
     }
     return jsonify(payload), 200
 
@@ -7641,6 +7658,73 @@ def _cmd_royal_grant(db, player, uid, now):
             last_line,
         ]
     return kakao_text("\n".join(lines), [qr("출석"), qr("국가업무"), qr("기록"), qr("내정보")])
+
+
+def _stipend_g_short(amount) -> str:
+    """[v2.9.0] 녹봉 금액 표기 — 2,000,000 → '200만 G' · 24,000,000 → '2,400만 G'."""
+    return fmt_gold(amount).replace(" 골드", " G")
+
+
+def stipend_status(player: dict, now: int) -> dict:
+    """[v2.9.0] ⏳ 녹봉 적립 현황 (읽기 전용 · 상태 변경 0).
+    player['stipend_at'] = 마지막 정산 기준 시각(유닉스 초). 없거나 <= 0 이면 미초기화(기존 유저)."""
+    last = _safe_int((player or {}).get("stipend_at", 0), 0)
+    if last <= 0:
+        return {"uninitialized": True, "hours": 0, "gold": 0, "is_full": False,
+                "elapsed": 0, "next_sec": STIPEND_INTERVAL_SEC}
+    elapsed = max(0, int(now) - last)
+    hours = min(STIPEND_MAX_HOURS, elapsed // STIPEND_INTERVAL_SEC)
+    gold = hours * STIPEND_GOLD_PER_HOUR
+    is_full = hours >= STIPEND_MAX_HOURS
+    next_sec = 0 if is_full else STIPEND_INTERVAL_SEC - (elapsed % STIPEND_INTERVAL_SEC)
+    return {"uninitialized": False, "hours": hours, "gold": gold, "is_full": is_full,
+            "elapsed": elapsed, "next_sec": next_sec}
+
+
+def _cmd_stipend(db, player, now):
+    """[v2.9.0] ⏳ '녹봉' — 시간 적립형 골드 수령 (읽기/수령 통합 · 1단어).
+    시간당 +200만 G · 최대 12시간(2,400만 G) · 1시간 단위 정산, 1시간 미만의 나머지 분·초는 보존한다."""
+    qrs = [qr("출석"), qr("검강화"), qr("내정보"), qr("국가업무")]
+    per_hour = _stipend_g_short(STIPEND_GOLD_PER_HOUR)
+    max_gold = _stipend_g_short(STIPEND_MAX_GOLD)
+    st = stipend_status(player, now)
+    if st["uninitialized"]:
+        # [v2.9.0] 기존 유저 호환 — 처음 '녹봉'을 친 순간부터 적립 시작 (소급 지급 없음)
+        player["stipend_at"] = int(now)
+        lines = [
+            "⏳ [녹봉 적립 시작]",
+            f"• 시간당 +{per_hour} 자동 적립 (최대 {STIPEND_MAX_HOURS}시간 · {max_gold})",
+            f"• 첫 수령까지 {STIPEND_INTERVAL_SEC // 60}분 남음 · 생각날 때 '녹봉' 입력!",
+        ]
+        return kakao_text("\n".join(lines), qrs)
+    if st["hours"] < 1:
+        next_min = max(1, (st["next_sec"] + 59) // 60)
+        lines = [
+            "⏳ [녹봉 — 적립 중]",
+            "• 아직 1시간이 채워지지 않았습니다.",
+            f"• 다음 +{per_hour}까지 {next_min}분 (시간당 +{per_hour} · 최대 {STIPEND_MAX_HOURS}시간)",
+        ]
+        return kakao_text("\n".join(lines), qrs)
+    hours = st["hours"]
+    gold = st["gold"]
+    is_full = st["is_full"]
+    player["gold"] = _safe_int(player.get("gold", 0), 0) + gold
+    if is_full:
+        player["stipend_at"] = int(now)
+        next_line = "새로 1시간 뒤부터 다시 수령 가능!"
+    else:
+        rem = st["elapsed"] % STIPEND_INTERVAL_SEC  # 남은 분·초 보존
+        player["stipend_at"] = int(now) - rem
+        next_min = max(1, (STIPEND_INTERVAL_SEC - rem + 59) // 60)
+        next_line = f"다음 +{per_hour}까지 {next_min}분"
+    full_note = " · 최대" if is_full else ""
+    lines = [
+        "⏳ [녹봉 수령 완료!]",
+        f"• +{_stipend_g_short(gold)} ({hours}시간분{full_note}) · 보유 {_stipend_g_short(player['gold'])}",
+        f"• 시간당 +{per_hour} · 최대 {STIPEND_MAX_HOURS}시간 ({max_gold})",
+        f"• {next_line}",
+    ]
+    return kakao_text("\n".join(lines), qrs)
 
 
 def _cmd_protect(db, player, now, arg: str = ""):
@@ -14410,7 +14494,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.8.1 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.9.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -19337,6 +19421,9 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
     _settle_royal_grant_if_needed(db, now)
     if compact_top in ROYAL_GRANT_ALIASES:
         return _cmd_royal_grant(db, player, uid, now)
+    # ── [v2.9.0] ⏳ 녹봉 — 시간 적립형 골드 수급 (읽기/수령 통합 · 1단어) ──
+    if compact_top in STIPEND_ALIASES:
+        return _cmd_stipend(db, player, now)
     # ── [v2.4.0] 간소화 업데이트 — 정리된 기능은 짧은 안내 한 줄(절대 광고하지 않는다) ──
     if _is_removed_feature_cmd(compact_top):
         return _removed_feature_reply()
