@@ -120,6 +120,13 @@
    - 📜 튜토리얼 카테고리형 재정리 — 은우님 지시 "튜토리얼 명령어 똑바로 정리 잘 정리해줘". 살아 있는 명령어만 7카테고리(기본·검 강화·안전·군량병력·장군명마·영지비무·웹/명장 공방)로 1말풍선(10줄 · 1,000자 이내). 삭제 기능 미노출.
    - ❓ FALLBACK_TEXT — 은우님 지시 "이상한 거 쳤을 때 주군 정해지지 않은 군령입니다만 표시" → 정확히 "주군, 정해지지 않은 군령입니다." 한 줄만.
    - 기존 데이터 100% 보존 · 새 최상위 DB 키 없음 · normalize_player 변경 없음.
+24. [v2.8.0 👑 천자 하사 · 영지 점령 보상 3종 — 2027-01-02] 은우님 확정 원문 "시대적 배경에 맞게" → "👑 천자 하사 ('하사' 청원 → 매일 밤 천자가 1명 택해 황은 1억 G · 나머지 노자 500만 G!)" → "출석만 누르면 천자 하사 자동 청원!".
+   - 👑 천자 하사 — 청원 등록은 오직 '출석' 성공 순간 자동 1장(청원 죽간 번호 #001~#999 · 영지 보너스 없음 — 전원 공정 1장!) · '하사'·천자하사·하사청원·하사확인·하사결과·황은·오늘하사는 현황 조회 전용(필수 명령어 0개 · 오늘 출석 후 미등록 기존 유저만 1회 소급 청원) · 매일 자정(KST) 지난 날짜 청원 제후 중 천자가 1명을 택해 황은 1억 G + 나머지 청원 제후 전원에게 노자 500만 G · 다음 날 첫 명령 때 개인 알림 1회 + 천하 속보('기록') 1줄 · db[royal_grant_state](NON_PLAYER_DB_KEYS) 멱등 자동 정산(정산 끝난 날짜는 pop → DB 비대화 0) · 사용자 노출 문구에 현대적 도박 용어 0건.
+   - 💰 출석에 영지 세금 자동 합산: _cmd_attendance가 supply_bonus(player)(territory_supply_value 합계)를 출석 골드에 그대로 더하고 '· 🚩 영지 세금 (N곳): +X' 1줄 표시(0곳이면 0G 안내 1줄) · 조황비전 +25%는 기존처럼 출석 기본 골드에만.
+   - 🏆 월요일 초기화 정산 대박: refresh_weeks의 주간 영지 초기화(territories.clear()) '직전'에 초기화 전 보유 영지 기준으로 1회 정산 — 산 1,000만 / 일반영지 2,000만 / 궁 5,000만 G + 강화 1강당 +200만/300만/500만 G · 파괴방지권 영지 2곳당 1장(최대 5장) · duel_ranking_state.territory_weekly_settled_week 로 멱등(재지급 0) · 개인 알림 + 천하 속보 1줄.
+   - ⚒️ 검 강화비 할인 + 판매가 UP: 영지 1곳당 강화비 -2% · 판매가 +2% (최대 20% — 10곳에서 캡) · territory_econ_rate·effective_enhance_cost·effective_sell_price · 검강화 실제 차감·확률표·검판매(강동 적마와 합연산)에 반영.
+   - 📋 국가업무 7종 → 8종(천자 하사 추가 · 미완료 시 퀵리플라이에 '하사' 포함) · 📜 튜토리얼 📋 기본 줄에 하사 추가 · /health royal_grant_entries_today·royal_grant_last_settled_date(읽기 전용 집계).
+   - 기존 DB 마커 2종(reset_version 2027-01-01-v1 · legacy_material_comp_version 2027-01-02-v1)과 모든 유저 기록 100% 보존 · 삭제 기능(의뢰소·토벌·적벽·보급·채굴·대장간·약탈·전쟁·병종 분배·현철·용린석) 부활 0 · 옥새 미노출 유지.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -159,7 +166,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.8.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -363,6 +370,16 @@ TERRITORY_UPGRADE_COST = 10_000_000
 # 영지 보급 보너스 (DEFAULT — 기본값: 등급별 기본 + 강화 1단계당 증가)
 TERRITORY_SUPPLY_BASE = {"산": 1_000_000, "일반영지": 2_000_000, "궁": 4_000_000}
 TERRITORY_SUPPLY_STEP = {"산": 300_000, "일반영지": 500_000, "궁": 1_000_000}
+
+# [v2.8.0] 🏆 월요일 주간 영지 정산 — 영지 초기화 직전 1회 지급 (등급 기본 + 강화 1강당 증가분 · 영지 2곳당 파방 1장, 최대 5장)
+TERRITORY_WEEKLY_BASE_GOLD = {"산": 10_000_000, "일반영지": 20_000_000, "궁": 50_000_000}
+TERRITORY_WEEKLY_STEP_GOLD = {"산": 2_000_000, "일반영지": 3_000_000, "궁": 5_000_000}
+TERRITORY_WEEKLY_TICKETS_PER = 2      # 영지 2곳당 파괴방지권 1장
+TERRITORY_WEEKLY_TICKETS_CAP = 5      # 최대 5장
+# [v2.8.0] ⚒️ 영지 경제 버프 — 영지 1곳당 검 강화비 -2% · 판매가 +2% (최대 20% = 영지 10곳에서 캡)
+TERRITORY_ENHANCE_DISCOUNT_STEP = 0.02
+TERRITORY_SELL_BONUS_STEP = 0.02
+TERRITORY_ECON_BUFF_CAP = 0.20
 
 # 삼국지 보급로 연결망 (실제 15개 영지 기준, 20개 노선 — 지리 기반, 전 노드 BFS 연결)
 SUPPLY_ROUTES = [
@@ -639,7 +656,19 @@ TRADE_SECRET_KEY = "trade_secret"
 TRADE_OFFERS_KEY = "trade_offers"
 DUEL_RANKING_STATE_KEY = "duel_ranking_state"  # [v1.8.0] 천하비무 시즌 결산 기록 (플레이어 아님)
 PVP_ROOMS_KEY = "pvp_rooms"  # [v1.8.4] ⚡ 실시간 유저 대결 방 (플레이어 아님)
-NON_PLAYER_DB_KEYS = (IMPERIAL_SEAL_KEY, TERRITORY_SHIELDS_KEY, TRADE_SECRET_KEY, TRADE_OFFERS_KEY, DUEL_RANKING_STATE_KEY, PVP_ROOMS_KEY)
+# [v2.8.0] 👑 천자 하사 — 하루 1회 무료 청원 1장(전원 공정 · 영지 보너스 없음) · 매일 자정 천자가 1명 택해 황은 1억 G + 나머지 노자 500만 G
+ROYAL_GRANT_STATE_KEY = "royal_grant_state"
+ROYAL_GRANT_FIRST_PRIZE = 100_000_000      # 황은 — 천자가 택한 1명
+ROYAL_GRANT_PART_PRIZE = 5_000_000         # 노자 — 나머지 청원 제후 전원
+ROYAL_GRANT_TICKET_MIN = 1                 # 청원 죽간 번호 '001'~'999' (당일 청원 제후끼리 중복 없음)
+ROYAL_GRANT_TICKET_MAX = 999
+ROYAL_GRANT_SETTLED_KEEP = 14              # settled_dates 최근 보관 수 (DB 비대화 방지)
+# 사용자 노출 명칭(명령·문구·국가업무·튜토리얼·기록·알림 — 현대적 도박 용어 0건)
+ROYAL_GRANT_CMD_LABEL = "하사"             # 대표 명령·퀵리플라이·국가업무·튜토리얼에 쓰는 이름
+ROYAL_GRANT_BRAND = "천자 하사"            # 응답 제목·안내 문구에 쓰는 이름
+ROYAL_GRANT_ALIASES = (ROYAL_GRANT_CMD_LABEL, "천자하사", "하사청원", "하사확인", "하사결과", "황은", "오늘하사")
+ROYAL_GRANT_ALIASES = tuple(dict.fromkeys("".join(a.split()) for a in ROYAL_GRANT_ALIASES if a))
+NON_PLAYER_DB_KEYS = (IMPERIAL_SEAL_KEY, TERRITORY_SHIELDS_KEY, TRADE_SECRET_KEY, TRADE_OFFERS_KEY, DUEL_RANKING_STATE_KEY, PVP_ROOMS_KEY, ROYAL_GRANT_STATE_KEY)
 TRADE_CONDITIONS = {
     "3": {"id": "3", "item_type": "food", "item_amount": 10, "pay_type": "gold", "pay_amount": 5_000_000, "is_gold": True,
           "label": "군량 10석 ↔ 500만 골드"},
@@ -3076,6 +3105,9 @@ def refresh_weeks(db: dict, now: int) -> bool:
     # ── ⓞ [v1.8.0] 천하비무 3주 시즌 결산 (기존 주간 점수·영지 초기화와 완전 별개 — 21일마다 1회) ──
     if _settle_duel_season(db, now):
         changed = True
+    # ── [v2.8.0] 👑 천자 하사 자정 정산 — 지난 날짜 청원분 1회 지급(멱등) ──
+    if _settle_royal_grant_if_needed(db, now):
+        changed = True
     had_seal = isinstance(db.get(IMPERIAL_SEAL_KEY), dict)
     seal = ensure_imperial_seal(db, now)
     if seal is not None and not had_seal:
@@ -3085,6 +3117,10 @@ def refresh_weeks(db: dict, now: int) -> bool:
         _grant_seal_weekly_reward(db, seal, wk)
         changed = True
     territory_reset_on = wk >= TERRITORY_RESET_START_WEEK
+    # ── ①-b [v2.8.0] 🏆 주간 영지 정산 대박 — 주간 영지 초기화(territories.clear()) '직전'에
+    #     초기화 전 보유 영지 기준으로 1회 정산 (새 주차 첫 진입 때 정확히 1회 · 멱등) ──
+    if territory_reset_on and _settle_territory_weekly_if_needed(db, wk, now):
+        changed = True
     # ── ② 주간 점수 · (2027-W01부터) 영지 점령 초기화 ──
     for p in player_values(db):
         if p.get("week_key") != wk:
@@ -3459,6 +3495,71 @@ def territory_supply_value(name: str, level: int) -> int:
 
 def supply_bonus(player: dict) -> int:
     return sum(territory_supply_value(n, lv) for n, lv in player.get("territories", {}).items())
+
+
+# ── [v2.8.0] 🏆 주간 영지 정산 · ⚒️ 영지 경제 버프 헬퍼 ──
+def territory_weekly_value(name: str, level) -> int:
+    """[v2.8.0] 🏆 주간 영지 정산 1곳 골드 — 등급 기본(산 1,000만 / 일반영지 2,000만 / 궁 5,000만 G)
+    + 강화 1강당(+"200만 / 300만 / 500만 G). 모르는 영지 이름은 0."""
+    ter = TERRITORY_MAP.get(name)
+    if not ter:
+        return 0
+    rank = ter["rank"]
+    try:
+        lv = max(1, int(level))
+    except Exception:
+        lv = 1
+    return TERRITORY_WEEKLY_BASE_GOLD.get(rank, 0) + TERRITORY_WEEKLY_STEP_GOLD.get(rank, 0) * (lv - 1)
+
+
+def territory_weekly_gold(territories) -> int:
+    """[v2.8.0] 보유 영지 전체의 주간 정산 골드 합계."""
+    if not isinstance(territories, dict):
+        return 0
+    return sum(territory_weekly_value(n, lv) for n, lv in territories.items())
+
+
+def territory_weekly_tickets(count) -> int:
+    """[v2.8.0] 주간 정산 파괴방지권 — 영지 2곳당 1장, 최대 5장 (1곳=0 · 2~3곳=1 · 4~5곳=2 · 6~7곳=3 · 8~9곳=4 · 10곳+=5)."""
+    try:
+        n = max(0, int(count))
+    except Exception:
+        n = 0
+    return min(TERRITORY_WEEKLY_TICKETS_CAP, n // TERRITORY_WEEKLY_TICKETS_PER)
+
+
+def territory_econ_rate(player) -> float:
+    """[v2.8.0] ⚒️ 영지 경제 버프 — 영지 1곳당 +2%, 최대 20%(영지 10곳에서 캡). 강화비 할인·판매가 보너스 공용."""
+    ters = player.get("territories") if isinstance(player, dict) else None
+    n = len(ters) if isinstance(ters, dict) else 0
+    return min(TERRITORY_ECON_BUFF_CAP, n * TERRITORY_ENHANCE_DISCOUNT_STEP)
+
+
+def territory_econ_pct(player) -> int:
+    """[v2.8.0] 영지 경제 버프 % 정수 (0~20)."""
+    return int(round(territory_econ_rate(player) * 100.0))
+
+
+def effective_enhance_cost(player, base_cost) -> int:
+    """[v2.8.0] ⚒️ 영지 할인이 적용된 실제 검 강화 비용 — base_cost × (1 - 영지 버프), 최소 1(0이면 0)."""
+    base_cost = max(0, _safe_int(base_cost, 0))
+    if base_cost <= 0:
+        return 0
+    rate = territory_econ_rate(player)
+    if rate <= 0:
+        return base_cost
+    return max(1, int(round(base_cost * (1.0 - rate))))
+
+
+def effective_sell_price(player, base_price) -> int:
+    """[v2.8.0] ⚒️ 영지 보너스가 적용된 판매가 — base_price × (1 + 영지 버프)."""
+    base_price = max(0, _safe_int(base_price, 0))
+    if base_price <= 0:
+        return 0
+    rate = territory_econ_rate(player)
+    if rate <= 0:
+        return base_price
+    return int(round(base_price * (1.0 + rate)))
 
 
 # ── v1.1.0 수급처 확장 헬퍼 (출석 · 의뢰 · 최초 파괴 방어/파괴방지권 · 토벌) ──
@@ -5404,6 +5505,9 @@ def health():
         arena_pvp_rooms = len(db.get(PVP_ROOMS_KEY) or {}) if isinstance(db.get(PVP_ROOMS_KEY), dict) else 0
         week_score_total = sum(max(0, _safe_int(p.get("week_score", 0), 0)) for p in player_values(db))
     now = now_ts()
+    # [v2.8.0] 👑 천자 하사 집계(읽기 전용 · 이름·UID·토큰 0)
+    _rg_st = db.get(ROYAL_GRANT_STATE_KEY) if isinstance(db.get(ROYAL_GRANT_STATE_KEY), dict) else {}
+    _rg_today = len(_royal_grant_entries_for(db, today_kst(now)))
     lore_total = sum(len(v) for v in WEAPON_LORE.values())
     payload = {
         "status": "ok",
@@ -5443,6 +5547,8 @@ def health():
         "arena_wins_total": arena_wins_total,
         "arena_pvp_rooms": arena_pvp_rooms,
         "week_score_total": week_score_total,
+        "royal_grant_entries_today": _rg_today,
+        "royal_grant_last_settled_date": str(_rg_st.get("last_settled_date") or ""),
     }
     return jsonify(payload), 200
 
@@ -6099,7 +6205,7 @@ def build_tutorial_bubbles() -> list:
     """[v2.7.0] 카테고리형 튜토리얼 — 말풍선 1개(10줄 · 1,000자 이내). 현재 살아 있는 명령어만 정리."""
     text = (
         "주군, 지금 쓰실 수 있는 군령을 한눈에 정리해 아뢰겠습니다.\n"
-        "📋 기본: 내정보 · 국가업무 · 기록 · 랭킹 · 미션 · 출석 · 확률표\n"
+        "📋 기본: 내정보 · 국가업무 · 기록 · 랭킹 · 미션 · 출석(영지 세금·천자 하사) · 확률표\n"
         "⚔️ 성장 — 검 강화: 검강화 · 검판매(판매) · 진급 · 환생(2티어 +20강 수동 · 소환권 +1장)\n"
         "🛡️ 안전 — 방어: 방지권 · 파방강화 · 파방제작\n"
         "🌾 군량·병력: 둔전 · 군량 · 군량 병력 · 병력 · 모병(랭킹 1~4위 5회 · 5위 이하 10회)\n"
@@ -6212,7 +6318,9 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
             manual_note = f"현재 +{lv}강은 파괴 확률이 0%라 파방을 쓰지 않고 일반 강화합니다.\n"
             use_protection = False
 
-    cost = 0 if free_with_iron else enhance_cost(lv)
+    base_cost = enhance_cost(lv)
+    cost = 0 if free_with_iron else effective_enhance_cost(player, base_cost)
+    terr_pct = 0 if free_with_iron else territory_econ_pct(player)
     if free_with_iron:
         iron_have = int(player.get("iron", 0) or 0)
         if iron_have < IRON_ENHANCE_COST:
@@ -6248,6 +6356,11 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
     cost_txt = (
         f"현철 {IRON_ENHANCE_COST}개 차감 (0 G)" if free_with_iron
         else f"강화 비용 {fmt_gold_full(cost)} 차감"
+    )
+    # [v2.8.0] ⚒️ 영지 할인 적용 시 1줄 표기
+    discount_line = (
+        f"· 🚩 영지 할인 -{terr_pct}% (원가 {fmt_gold_full(base_cost)} → {fmt_gold_full(cost)})\n"
+        if (not free_with_iron and terr_pct > 0) else ""
     )
     remain_txt = f"남은 자금: {fmt_gold(player['gold'])}"
     if free_with_iron:
@@ -6289,6 +6402,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
                 f"{manual_note}{action_tag} {rates_txt}\n"
                 f"{whet_txt}"
                 f"· {cost_txt} — 2티어 {weapon} +{new_lv}강 달성!! (검 유지)\n"
+                f"{discount_line}"
                 f"👑 2티어 {weapon} +{MAX_ENHANCE_LEVEL}강 그대로 유지됩니다 — 검이 초기화되지 않습니다.\n"
                 f"· 원하실 때만 직접 '환생'을 입력하시면 장군 소환권 +{TIER2_ASCEND_TICKET}장 + 1티어 +0강으로 환생합니다.\n"
                 f"· 그대로 계속 쓰시거나 '검판매'로 5억 골드를 받으실 수도 있습니다.\n"
@@ -6314,6 +6428,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
             f"{manual_note}{action_tag} {rates_txt}\n"
             f"{whet_txt}"
             f"· {cost_txt} · {tier}티어 {weapon} +{new_lv}강\n"
+            f"{discount_line}"
             f"{protect_kept_note}"
             f"🛡️ {protection_summary(player)}{asc_note}"
         )
@@ -6334,6 +6449,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
             f"{manual_note}{action_tag} {rates_txt}\n"
             f"{whet_txt}"
             f"· {cost_txt} — 단계 하락은 없습니다.\n"
+            f"{discount_line}"
             f"{protect_kept_note}"
             f"🛡️ {protection_summary(player)}{keep_asc_note}"
         )
@@ -6361,6 +6477,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
             f"{manual_note}{action_tag} 💥 {rates_txt}\n"
             f"{whet_txt}"
             f"· {cost_txt} — '파괴' 판정!\n"
+            f"{discount_line}"
             f"🐎 [적로의 가호!] 단계 강을 뛰어넘듯 검이 기적처럼 살아남았습니다! "
             f"(생환 {dilu_rate:g}% · 최초 파괴 방어·파괴방지권 미소모)\n"
             f"🛡️ {protection_summary(player)}"
@@ -6388,6 +6505,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
                 f"{action_tag} 💥 {rates_txt}\n"
                 f"{whet_txt}"
                 f"· {cost_txt} — '파괴' 판정!\n"
+                f"{discount_line}"
                 f"{lead} 생애 첫 파괴를 막고 +{lv}강을 지켜냈습니다! "
                 f"(이후 파괴는 '파방제작'으로 만든 파괴방지권으로 방어할 수 있습니다.)\n"
                 f"🛡️ {protection_summary(player)}"
@@ -6415,6 +6533,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
                 f"{action_tag} 💥 {rates_txt}\n"
                 f"{whet_txt}"
                 f"· {cost_txt} — '파괴' 판정!\n"
+                f"{discount_line}"
                 f"{lead} 파괴를 막고 +{lv}강을 지켜냈습니다. (남은 파괴방지권: {remaining}장)\n"
                 f"🛡️ {protection_summary(player)}"
             )
@@ -6448,6 +6567,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
     intro = (
         f"{manual_note}{action_tag} {whet_txt}💥 {rates_txt}\n"
         f"· {cost_txt} — 실패 시 단계 하락 없이 파괴 처리되었습니다.\n"
+        f"{discount_line}"
         f"· {after_txt}{manual_keep_note}\n"
         f"🛡️ {protection_summary(player)}"
     )
@@ -6472,7 +6592,10 @@ def _cmd_sell(db, player, now):
         )
     base_price = sell_price(tier, lv)
     jiangdong_pct = horse_jiangdong_sell_pct(player)
-    price = _round_man_won(base_price * (100 + jiangdong_pct) // 100) if jiangdong_pct else base_price
+    # [v2.8.0] ⚒️ 영지 판매가 보너스 — 영지 1곳당 +2% (최대 +20%) · 강동 적마(+8~18%)와 합연산 (기본가 × (1 + 영지 + 명마))
+    territory_pct = territory_econ_pct(player)
+    total_pct = territory_pct + jiangdong_pct
+    price = _round_man_won(base_price * (100 + total_pct) // 100) if total_pct else base_price
     old_name = weapon
     old_lv = lv
     player["gold"] += price
@@ -6482,8 +6605,16 @@ def _cmd_sell(db, player, now):
     new_weapon = random.choice(WEAPONS_T1)
     player["weapon"] = new_weapon
     intro = f"💰 {old_name} +{old_lv}강 ({tier}티어) 판매 완료!\n· 판매금 {fmt_gold_full(price)} 입금 → 보유 자금 {fmt_gold(player['gold'])}"
+    if territory_pct:
+        intro += f"\n· 🚩 영지 판매가 +{territory_pct}% (영지 {len(player.get('territories') or {})}곳)"
     if jiangdong_pct:
-        intro += f"\n· 🐎 강동 적마: 검 판매 +{jiangdong_pct}% (기본 {fmt_gold(base_price)} → {fmt_gold(price)})"
+        if territory_pct:
+            intro += (
+                f"\n· 🐎 강동 적마: 검 판매 +{jiangdong_pct}% → 합산 +{total_pct}% "
+                f"(기본 {fmt_gold(base_price)} → {fmt_gold(price)})"
+            )
+        else:
+            intro += f"\n· 🐎 강동 적마: 검 판매 +{jiangdong_pct}% (기본 {fmt_gold(base_price)} → {fmt_gold(price)})"
     desc = f"새 검이 지급되었습니다: {new_weapon} +0강 (1티어)\n보유 자금: {fmt_gold(player['gold'])}"
     return kakao_card(
         title=f"💰 검 판매 완료! +{old_lv}강 → {fmt_gold(price)}",
@@ -6810,6 +6941,9 @@ def _cmd_territory_list(db, player, now):
                 )
     lines.append("")
     lines.append("명령: '영지점령 [영지명]' · '영지강화 [영지명]' · '영지쟁탈 [영지명]' · '/지도'")
+    # [v2.8.0] 영지 점령 이유 3종 한 줄 안내 (출석 영지 세금 · 월요일 정산 · 강화비/판매가 버프)
+    lines.append("🏆 월요일 00:00 정산: 산 1,000만 / 일반영지 2,000만 / 궁 5,000만 G (+강화분) · 영지 2곳당 파방 1장(최대 5장)")
+    lines.append("⚒️ 영지 1곳당 검 강화비 -2% · 판매가 +2% (최대 20%) · 💰 출석 시 영지 세금 자동 합산")
     return kakao_text("\n".join(lines), [qr("영지점령"), qr("영지강화"), qr("영지쟁탈"), qr("/지도"), qr("내정보")])
 
 
@@ -7278,22 +7412,32 @@ def _cmd_mission(db, player, now):
     return kakao_text("\n".join(lines), [qr("랭킹"), qr("내정보"), qr("영지쟁탈"), qr("/지도")])
 
 
-def build_rates_bubbles() -> list:
+def build_rates_bubbles(player=None) -> list:
+    """[v2.8.0] 확률표 — player 가 있으면 ⚒️ 영지 할인이 반영된 실제 강화 비용으로 표기한다."""
+    def _cost(lv: int) -> int:
+        base = enhance_cost(lv)
+        return effective_enhance_cost(player, base) if player is not None else base
+
     head = "⚔️ [삼국의 서막] 검 강화 확률표 (+0 → +20)\n형식: 성공 / 유지 / 파괴 · 비용\n"
     rows_lo = []
     for lv in range(0, 10):
         s, k, d = ENHANCE_TABLE[lv]
-        rows_lo.append(f"+{lv}→+{lv + 1} : {s:g}% / {k:g}% / {d:g}% · {fmt_man_short(enhance_cost(lv))}")
+        rows_lo.append(f"+{lv}→+{lv + 1} : {s:g}% / {k:g}% / {d:g}% · {fmt_man_short(_cost(lv))}")
     rows_hi = []
     for lv in range(10, 20):
         s, k, d = ENHANCE_TABLE[lv]
-        rows_hi.append(f"+{lv}→+{lv + 1} : {s:g}% / {k:g}% / {d:g}% · {fmt_man_short(enhance_cost(lv))}")
+        rows_hi.append(f"+{lv}→+{lv + 1} : {s:g}% / {k:g}% / {d:g}% · {fmt_man_short(_cost(lv))}")
     b1 = head + "\n".join(rows_lo) + "\n(+10→+11 부터 파괴 등장)"
+    terr_pct = territory_econ_pct(player) if player is not None else 0
+    terr_note = (
+        f"※ 🚩 영지 할인 -{terr_pct}% 적용 중 (강화비 · 판매가 +{terr_pct}%)\n" if terr_pct > 0 else ""
+    )
     foot = (
         "※ 실패 시 단계 하락 없음 — '유지' 또는 '파괴'뿐\n"
         "※ 파괴 시 +0강 초기화 (2티어는 2티어 자격 유지 · +0강)\n"
         "※ 강화 비용 최대 400만 골드 상한\n"
-        "※ +19→+20: 성공 5% / 유지 75% / 파괴 20%\n"
+        + terr_note
+        + "※ +19→+20: 성공 5% / 유지 75% / 파괴 20%\n"
         "※ 판매가(1티어): 19강 4,500만 → 20강 2억 골드 (2티어 ×2.5)\n"
         "※ 영지 강화: 1회 1,000만 골드 고정 · 최대 +10강\n"
         "※ 영지쟁탈 하루 3회 / 출석 하루 1회 / 천하비무 하루 10회 / 둔전 하루 3회"
@@ -7303,7 +7447,7 @@ def build_rates_bubbles() -> list:
 
 
 def _cmd_rates(db, player, now):
-    return kakao_text(build_rates_bubbles(), [qr("검강화"), qr("내정보"), qr("튜토리얼")])
+    return kakao_text(build_rates_bubbles(player), [qr("검강화"), qr("내정보"), qr("튜토리얼")])
 
 
 def _cmd_ranking(db, player, now):
@@ -7343,38 +7487,64 @@ def _cmd_map(db, player, now):
 
 # ── v1.1.0 수급처 확장 명령 (출석 · 의뢰/순찰 · 토벌 · 방지권) ──
 def _cmd_attendance(db, player, now):
-    """출석 — 하루 1회 (KST 자정 리셋). 연속 출석일수에 따라 1,000만~3,000만, 7일마다 +5,000만."""
+    """출석 — 하루 1회 (KST 자정 리셋). 연속 출석일수에 따라 1,000만~3,000만, 7일마다 +5,000만.
+    [v2.8.0] 💰 영지 세금(supply_bonus 합계) 자동 합산 + 👑 천자 하사 자동 청원(하루 1장 무료 · 죽간 번호 #001~#999)."""
     reply = scene_reply("attendance")
     today = today_kst(now)
+    uid = _duel_db_uid(db, player)
     if player.get("attendance_last_date") == today:
         streak = int(player.get("attendance_streak", 0) or 0)
         total_days = int(player.get("attendance_total", 0) or 0)
-        return reply(
-            "📅 주군, 오늘의 출석은 이미 마치셨습니다.\n"
-            f"• 연속 출석: {streak}일차 · 누적 출석: {total_days}일\n"
-            f"• 보유 자금: {fmt_gold_full(player['gold'])}\n"
-            f"• 자정(KST)이 지나면 내일 출석({streak + 1}일차)을 다시 하실 수 있습니다.",
-            [qr("검강화"), qr("방지권"), qr("내정보"), qr("둔전")],
-        )
+        lines = [
+            "📅 주군, 오늘의 출석은 이미 마치셨습니다.",
+            f"• 연속 출석: {streak}일차 · 누적 출석: {total_days}일",
+            f"• 보유 자금: {fmt_gold_full(player['gold'])}",
+        ]
+        if uid:
+            entries = _royal_grant_entries_for(db, today)
+            cur = entries.get(uid) if isinstance(entries.get(uid), dict) else None
+            if cur and cur.get("ticket"):
+                ticket, rg_n = str(cur.get("ticket")), len(entries)
+            else:
+                # [v2.8.0] 배포 전 이미 오늘 출석을 마친 기존 유저 — 미등록분 1회 소급 청원(중복 0 · 손해 0)
+                ticket, _is_new, rg_n = _royal_grant_register(db, player, uid, now)
+            st = _royal_grant_state(db)
+            lines.append(
+                f"· 👑 천자 하사 자동 청원: 죽간 #{ticket} (오늘 청원 {rg_n}명 · 자정 황은 1억 G / 노자 500만 G!)"
+            )
+            lines.append(_royal_grant_last_result_line(st))
+        lines.append(f"• 자정(KST)이 지나면 내일 출석({streak + 1}일차)을 다시 하실 수 있습니다.")
+        return reply("\n".join(lines), [qr("검강화"), qr("방지권"), qr("내정보"), qr("둔전")])
     if player.get("attendance_last_date") == yesterday_kst(now):
         streak = int(player.get("attendance_streak", 0) or 0) + 1
     else:
         streak = 1
     base, bonus, reward = attendance_reward(streak)
-    # [v2.6.0] 🐎 조황비전 — 출석 기본 골드 +25% (+5%p×돌파, 상한 +50%)
+    # [v2.6.0] 🐎 조황비전 — 출석 기본 골드 +25% (+5%p×돌파, 상한 +50%) — 기본 출석금(base)에만 적용
     zhua_pct = horse_zhua_attendance_pct(player)
     horse_gold = (base * zhua_pct // 100) if zhua_pct else 0
-    total_reward = reward + horse_gold
+    # [v2.8.0] 💰 영지 세금 자동 합산 — 보유 영지 수입(territory_supply_value 합계)을 출석 골드에 그대로 더한다
+    ter_tax = supply_bonus(player)
+    ter_count = len(player.get("territories") or {})
+    total_reward = reward + horse_gold + ter_tax
     player["attendance_last_date"] = today
     player["attendance_streak"] = streak
     player["attendance_total"] = int(player.get("attendance_total", 0) or 0) + 1
     player["gold"] += total_reward
+    # [v2.8.0] 👑 천자 하사 자동 청원 — 출석 성공 순간 오늘 회차 무료 1장 자동 접수(전원 공정 · 영지 보너스 없음)
+    rg_ticket, _rg_new, rg_n = ("", False, 0)
+    if uid:
+        rg_ticket, _rg_new, rg_n = _royal_grant_register(db, player, uid, now)
+    else:
+        rg_n = len(_royal_grant_entries_for(db, today))
     if bonus:
         reward_detail = f"기본 {fmt_gold(base)} + {ATTENDANCE_MILESTONE_EVERY}일 연속 보너스 {fmt_gold(bonus)}"
     else:
         reward_detail = f"연속 {streak}일차"
     if horse_gold:
         reward_detail += f" + 🐎 조황비전 +{zhua_pct}% {fmt_gold(horse_gold)}"
+    if ter_tax > 0:
+        reward_detail += f" + 🚩 영지 세금 {fmt_gold(ter_tax)}"
     nxt_streak = streak + 1
     _nb, nxt_bonus, nxt_total = attendance_reward(nxt_streak)
     nxt_txt = fmt_gold(nxt_total) + (f" ({ATTENDANCE_MILESTONE_EVERY}일 보너스 포함)" if nxt_bonus else "")
@@ -7385,12 +7555,57 @@ def _cmd_attendance(db, player, now):
     ]
     if horse_gold:
         lines.append(f"• 🐎 조황비전의 가호: 출석 기본 골드 +{zhua_pct}% (+{fmt_gold(horse_gold)})")
+    if ter_tax > 0:
+        lines.append(f"· 🚩 영지 세금 ({ter_count}곳): +{fmt_gold(ter_tax)}")
+    else:
+        lines.append("· 🚩 영지 세금: 0G (영지 점령 시 출석마다 자동 합산!)")
+    if rg_ticket:
+        lines.append(
+            f"· 👑 천자 하사 자동 청원: 죽간 #{rg_ticket} (오늘 청원 {rg_n}명 · 자정 황은 1억 G / 노자 500만 G!)"
+        )
+        lines.append(_royal_grant_last_result_line(_royal_grant_state(db)))
     lines += [
         f"• 보유 자금: {fmt_gold_full(player['gold'])}",
         f"• 내일({nxt_streak}일차) 보상: {nxt_txt}",
         f"• 하루 1회 · KST 자정 초기화 · {ATTENDANCE_MILESTONE_EVERY}일마다 +{fmt_gold(ATTENDANCE_MILESTONE_BONUS)} 보너스!",
     ]
     return reply("\n".join(lines), [qr("검강화"), qr("방지권"), qr("내정보"), qr("둔전")])
+
+
+def _cmd_royal_grant(db, player, uid, now):
+    """[v2.8.0] 👑 '하사'·'천자하사'·'하사결과'·'황은' — 천자 하사 현황 조회 전용(필수 명령어 아님).
+    청원 등록은 오직 '출석' 성공 순간 자동 1장 — 여기서는 미출석자는 조회만, 오늘 출석 후 미등록인 기존 유저만 1회 소급 청원."""
+    today = today_kst(now)
+    mmdd = f"{today[5:7]}/{today[8:10]}" if len(today) >= 10 else today
+    attended_today = player.get("attendance_last_date") == today
+    entries = _royal_grant_entries_for(db, today)
+    cur = entries.get(uid) if isinstance(entries.get(uid), dict) else None
+    ticket = str(cur.get("ticket") or "") if cur else ""
+    if attended_today and not ticket and uid:
+        # [v2.8.0] 배포 전 이미 오늘 출석을 마친 기존 유저 — 미등록분 1회 소급 청원(중복 0)
+        ticket, _is_new, _n = _royal_grant_register(db, player, uid, now)
+        entries = _royal_grant_entries_for(db, today)
+    rg_n = len(entries)
+    st = db.get(ROYAL_GRANT_STATE_KEY) if isinstance(db.get(ROYAL_GRANT_STATE_KEY), dict) else {}
+    last_line = _royal_grant_last_result_line(st)
+    if ticket:
+        lines = [
+            f"👑 [천자 하사 — 오늘 청원 현황 ({mmdd})]",
+            f"• 내 청원: 완료 · 청원 죽간 번호 #{ticket}",
+            f"• 오늘 청원 제후: {rg_n}명 · 하루 1장 무료 (영지 보너스 없음 — 전원 공정!)",
+            "• 매일 자정(KST) 천자께서 1명을 택해 황은 1억 G를 하사하시고, 나머지 청원 제후 전원에게 노자 500만 G를 내리십니다!",
+            "• 매일 자정(KST) 낙점 · 다음 날 첫 접속 시 자동 지급!",
+            last_line,
+        ]
+    else:
+        lines = [
+            f"👑 [천자 하사 — 현황 ({mmdd})]",
+            "• 아직 오늘 청원 전입니다.",
+            "• 오늘 '출석'을 하시면 천자 하사에 자동 청원됩니다!",
+            "• 매일 자정(KST) 천자께서 1명을 택해 황은 1억 G를 하사하시고, 나머지 청원 제후 전원에게 노자 500만 G를 내리십니다!",
+            last_line,
+        ]
+    return kakao_text("\n".join(lines), [qr("출석"), qr("국가업무"), qr("기록"), qr("내정보")])
 
 
 def _cmd_protect(db, player, now, arg: str = ""):
@@ -8007,6 +8222,240 @@ def _cmd_seal_challenge(db, player, uid, now, instant: bool = False):
     )
 
 
+# ──────────────────────────────────────────────────────────────────────────────
+# [v2.8.0] 👑 천자 하사 — 하루 1회 무료 청원 1장(출석 시 자동 청원 · 전원 공정 · 영지 보너스 없음)
+#   db["royal_grant_state"] (NON_PLAYER_DB_KEYS) = {
+#       "entries_by_date": {"YYYY-MM-DD": {uid: {"name", "ticket", "at"}}},
+#       "settled_dates": [...최근 14일], "last_settled_date": "YYYY-MM-DD",
+#       "last_result": {"date","winner_id","winner_name","winner_ticket","participants","prize","part_prize"},
+#   }
+#   · 청원 등록은 오직 '출석' 성공 순간 자동 1장(죽간 번호 #001~#999) — 별도 필수 명령어 없음
+#   · '하사'류 명령은 현황 조회 전용(읽기 전용 · 오늘 출석 후 미등록 기존 유저만 1회 소급 청원)
+#   · 매일 자정(KST)이 지나면 지난 날짜 청원 제후 중 1명에게 황은 1억 G(1명만 청원해도 그 1명이 황은!) · 나머지 전원에게 노자 500만 G
+#   · 오래된 날짜부터 자동 정산 · 정산한 날짜는 entries_by_date에서 pop · settled_dates로 멱등(재지급 0)
+#   · 개인 알림 큐(royal_grant_notices) + 천하 속보('기록') 1줄 + last_result
+# ──────────────────────────────────────────────────────────────────────────────
+def _royal_grant_g_short(amount) -> str:
+    """[v2.8.0] 알림용 금액 표기 — 100,000,000 → '1억 G' · 5,000,000 → '500만 G'."""
+    return fmt_gold(amount).replace(" 골드", " G")
+
+
+def _royal_grant_state(db: dict) -> dict:
+    """[v2.8.0] db["royal_grant_state"]를 없으면 만들고 껍데기를 채운다."""
+    st = db.get(ROYAL_GRANT_STATE_KEY)
+    if not isinstance(st, dict):
+        st = {}
+        db[ROYAL_GRANT_STATE_KEY] = st
+    if not isinstance(st.get("entries_by_date"), dict):
+        st["entries_by_date"] = {}
+    if not isinstance(st.get("settled_dates"), list):
+        st["settled_dates"] = []
+    if not isinstance(st.get("last_settled_date"), str):
+        st["last_settled_date"] = ""
+    return st
+
+
+def _royal_grant_entries_for(db: dict, date_str: str) -> dict:
+    """[v2.8.0] 읽기 전용 — 해당 날짜 청원 딕셔너리 (없으면 빈 딕셔너리 · DB 변형 0)."""
+    st = db.get(ROYAL_GRANT_STATE_KEY) if isinstance(db, dict) else None
+    if not isinstance(st, dict):
+        return {}
+    ebd = st.get("entries_by_date")
+    if not isinstance(ebd, dict):
+        return {}
+    ent = ebd.get(date_str)
+    return ent if isinstance(ent, dict) else {}
+
+
+def _queue_player_notice(player: dict, key: str, text: str) -> None:
+    """[v2.8.0] 다음 카카오톡 명령 때 1회만 보여 줄 개인 알림 큐(최근 5줄) — _consume_player_notices 가 소비."""
+    if not isinstance(player, dict):
+        return
+    arr = player.get(key)
+    if not isinstance(arr, list):
+        arr = []
+    arr.append(str(text or "")[:300])
+    player[key] = arr[-5:]
+
+
+def _royal_grant_new_ticket(entries: dict) -> str:
+    """[v2.8.0] 오늘 청원 제후와 겹치지 않는 청원 죽간 번호 '001'~'999'."""
+    used = set()
+    if isinstance(entries, dict):
+        for v in entries.values():
+            if isinstance(v, dict) and v.get("ticket"):
+                used.add(str(v.get("ticket")))
+    for _ in range(40):
+        t = f"{random.randint(ROYAL_GRANT_TICKET_MIN, ROYAL_GRANT_TICKET_MAX):03d}"
+        if t not in used:
+            return t
+    for n in range(ROYAL_GRANT_TICKET_MIN, ROYAL_GRANT_TICKET_MAX + 1):
+        t = f"{n:03d}"
+        if t not in used:
+            return t
+    return f"{random.randint(ROYAL_GRANT_TICKET_MIN, ROYAL_GRANT_TICKET_MAX):03d}"
+
+
+def _royal_grant_register(db: dict, player: dict, uid: str, now: int) -> tuple:
+    """[v2.8.0] 👑 오늘 청원 1장 자동 등록(출석 전용 · 같은 날 중복 0) — (ticket, is_new, 오늘 청원 수).
+    이미 등록돼 있으면 기존 죽간 번호를 그대로 반환한다(중복 청원·차감 없음)."""
+    today = today_kst(now)
+    st = _royal_grant_state(db)
+    ebd = st["entries_by_date"]
+    entries = ebd.get(today)
+    if not isinstance(entries, dict):
+        entries = {}
+        ebd[today] = entries
+    cur = entries.get(uid)
+    if isinstance(cur, dict) and cur.get("ticket"):
+        player["royal_grant_date"] = today
+        player["royal_grant_ticket"] = str(cur.get("ticket"))
+        return str(cur.get("ticket")), False, len(entries)
+    ticket = _royal_grant_new_ticket(entries)
+    entries[uid] = {"name": str(player.get("name") or "무명"), "ticket": ticket, "at": int(now)}
+    player["royal_grant_date"] = today
+    player["royal_grant_ticket"] = ticket
+    return ticket, True, len(entries)
+
+
+def _royal_grant_last_result_line(st: dict) -> str:
+    """[v2.8.0] 직전 회차 황은 수령자 1줄."""
+    lr = st.get("last_result") if isinstance(st, dict) and isinstance(st.get("last_result"), dict) else None
+    if not lr or not lr.get("winner_name"):
+        return "• 지난 황은 수령자: 아직 없음 — 오늘 자정 첫 하사!"
+    d = str(lr.get("date") or "")
+    dmmdd = f"{d[5:7]}/{d[8:10]}" if len(d) >= 10 else d
+    return (
+        f"• 지난({dmmdd}) 황은 수령자: {lr.get('winner_name')} "
+        f"({_royal_grant_g_short(ROYAL_GRANT_FIRST_PRIZE)} · 청원 {lr.get('participants') or 0}명)"
+    )
+
+
+def _settle_royal_grant_if_needed(db: dict, now: int) -> bool:
+    """[v2.8.0] 👑 자정이 지난 미정산 하사 회차를 오래된 날짜부터 자동 정산 (정확히 1회 · 멱등).
+    · 천자가 1명을 택해 황은 +1억 G(청원자가 1명뿐이어도 그 1명이 황은!) · 나머지 청원 제후 전원에게 노자 +500만 G
+    · 개인 알림 큐(royal_grant_notices) + 천하 속보(feed) 1줄 + last_result 기록
+    · 정산 후 entries_by_date.pop(date) · last_settled_date·settled_dates(최근 14일) 기록
+    반환: 하나라도 정산했으면 True(저장 필요 플래그)."""
+    st = db.get(ROYAL_GRANT_STATE_KEY) if isinstance(db, dict) else None
+    if not isinstance(st, dict):
+        return False
+    ebd = st.get("entries_by_date")
+    if not isinstance(ebd, dict) or not ebd:
+        return False
+    today = today_kst(now)
+    settled = st.get("settled_dates")
+    if not isinstance(settled, list):
+        settled = []
+    due = sorted(d for d in ebd.keys() if isinstance(d, str) and d < today)
+    if not due:
+        return False
+    changed = False
+    for date in due:
+        entries = ebd.pop(date, None)
+        if date in settled:
+            if entries is not None:
+                changed = True
+            continue  # 이미 정산한 날짜 — 재지급 0
+        if not isinstance(entries, dict):
+            entries = {}
+        valid_ids = []
+        for pid, ent in entries.items():
+            if not isinstance(ent, dict):
+                continue
+            p = db.get(pid)
+            if isinstance(p, dict) and pid not in NON_PLAYER_DB_KEYS:
+                valid_ids.append(pid)
+        winner_id = random.choice(valid_ids) if valid_ids else ""
+        winner_ent = entries.get(winner_id) if winner_id else None
+        winner_p = db.get(winner_id) if winner_id else None
+        winner_name = str((winner_ent or {}).get("name") or (winner_p or {}).get("name") or "무명") if winner_id else ""
+        winner_ticket = str((winner_ent or {}).get("ticket") or "") if winner_id else ""
+        mmdd = f"{date[5:7]}/{date[8:10]}" if len(date) >= 10 else date
+        n = sum(1 for ent in entries.values() if isinstance(ent, dict))
+        for pid, ent in entries.items():
+            if not isinstance(ent, dict):
+                continue
+            p = db.get(pid)
+            if not isinstance(p, dict) or pid in NON_PLAYER_DB_KEYS:
+                continue
+            if pid == winner_id:
+                p["gold"] = _safe_int(p.get("gold", 0), 0) + ROYAL_GRANT_FIRST_PRIZE
+                _queue_player_notice(
+                    p, "royal_grant_notices",
+                    f"👑 [천자 하사 · 황은!] 천자께서 {mmdd} 주군의 청원을 택하셨습니다! 황은 +{_royal_grant_g_short(ROYAL_GRANT_FIRST_PRIZE)} (총 {n}명 청원)",
+                )
+            else:
+                p["gold"] = _safe_int(p.get("gold", 0), 0) + ROYAL_GRANT_PART_PRIZE
+                _queue_player_notice(
+                    p, "royal_grant_notices",
+                    f"📜 [천자 하사 · 노자] {mmdd} 황은은 {winner_name}님께 돌아갔습니다. 노자 +{_royal_grant_g_short(ROYAL_GRANT_PART_PRIZE)} 지급!",
+                )
+        if winner_name:
+            _arena_feed_push(db, "news",
+                             f"👑 {mmdd} 천자 하사 황은: {winner_name} (1억 G · 청원 {n}명)", now)
+        st["last_result"] = {
+            "date": date, "winner_id": winner_id, "winner_name": winner_name,
+            "winner_ticket": winner_ticket, "participants": n,
+            "prize": ROYAL_GRANT_FIRST_PRIZE, "part_prize": ROYAL_GRANT_PART_PRIZE,
+        }
+        st["last_settled_date"] = date
+        settled.append(date)
+        changed = True
+    st["settled_dates"] = settled[-ROYAL_GRANT_SETTLED_KEEP:]
+    return changed
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# [v2.8.0] 🏆 월요일 초기화 정산 대박 — 주간 영지 초기화 '직전' 1회 정산 (멱등)
+# ──────────────────────────────────────────────────────────────────────────────
+def _settle_territory_weekly_if_needed(db: dict, wk: str, now: int) -> bool:
+    """[v2.8.0] 🏆 주간 영지 정산 — 새 주차 첫 진입(refresh_weeks) 때 영지 초기화 전에 정확히 1회.
+    · 등급별 기본(산 1,000만 / 일반영지 2,000만 / 궁 5,000만 G) + 강화 1강당(+200만/300만/500만)
+    · 파괴방지권 영지 2곳당 1장(최대 5장)
+    · duel_ranking_state.territory_weekly_settled_week == wk 이면 재지급 0 (멱등 · 새 최상위 키 없음)
+    · 개인 알림 큐(territory_weekly_notices) + 천하 속보 1줄
+    반환: 이번 호출에서 멱등 기록을 새로 남겼으면 True(저장 필요)."""
+    if wk < TERRITORY_RESET_START_WEEK:
+        return False
+    st = _duel_ranking_state(db, now)
+    if st.get("territory_weekly_settled_week") == wk:
+        return False
+    totals = []
+    total_gold = 0
+    recipients = 0
+    prev_week = kst_week_key(now - 7 * 86400)  # 직전 주차 (새 주차 첫 진입 시점의 지난주)
+    for uid, p in player_items(db):
+        ters = p.get("territories")
+        if not isinstance(ters, dict) or not ters:
+            continue
+        gold = territory_weekly_gold(ters)
+        count = len(ters)
+        tickets = territory_weekly_tickets(count)
+        if gold <= 0 and tickets <= 0:
+            continue
+        p["gold"] = _safe_int(p.get("gold", 0), 0) + gold
+        if tickets > 0:
+            p["protect_tickets"] = max(0, _safe_int(p.get("protect_tickets", 0), 0)) + tickets
+        _queue_player_notice(
+            p, "territory_weekly_notices",
+            f"🏆 [주간 영지 정산 ({prev_week})] 영지 {count}곳 → +{fmt_gold_full(gold)} · 파방 +{tickets}장!",
+        )
+        recipients += 1
+        total_gold += gold
+        totals.append((gold, str(p.get("name") or "무명"), count, tickets))
+    if recipients > 0:
+        totals.sort(key=lambda t: (-t[0], t[1]))
+        top_gold, top_name, top_n, top_t = totals[0]
+        _arena_feed_push(
+            db, "news",
+            f"🏆 {prev_week} 주간 영지 정산 1위 {top_name} — 영지 {top_n}곳 · {_royal_grant_g_short(top_gold)} · 파방 {top_t}장 (총 {recipients}명)",
+            now,
+        )
+    st["territory_weekly_settled_week"] = wk
+    return True
+
+
 def _consume_player_notices(player: dict) -> list:
     """다음 명령 때 1회만 보여 줄 비공개 통지들을 뽑아내고 즉시 지운다."""
     out = []
@@ -8043,6 +8492,15 @@ def _consume_player_notices(player: dict) -> list:
         player["duel_reward_notices"] = []
     elif not isinstance(duel_notices, list):
         player["duel_reward_notices"] = []
+    # [v2.8.0] 🏆 주간 영지 정산 · 👑 천자 하사 정산 1회 알림 — 다음 카카오톡 명령 때 한 번만 붙이고 즉시 비운다
+    for _nk in ("territory_weekly_notices", "royal_grant_notices"):
+        _arr = player.get(_nk)
+        if isinstance(_arr, list) and _arr:
+            for line in _arr:
+                text_line = str(line or "").strip()
+                if text_line:
+                    out.append(text_line)
+            player[_nk] = []
     return out
 
 
@@ -13917,7 +14375,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.7.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.8.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -18793,7 +19251,7 @@ def _cmd_daily_tasks(db: dict, player: dict, now: int):
         lines.append(f"✅ 출석 — 완료 · 연속 {st['attendance_streak']}일차")
     else:
         streak_txt = f" (연속 {st['attendance_streak']}일차)" if st["attendance_streak"] else ""
-        lines.append(f"⬜ 출석 — 미완료 · 0/1회{streak_txt} · '출석'")
+        lines.append(f"⬜ 출석 — 미완료 · 0/1회 (영지 세금 · 천자 하사 자동 청원){streak_txt} · '출석'")
     mark = lambda it: "✅" if it["done"] else "⬜"
     lines.append(f"{mark(items[1])} 둔전 — {items[1]['left']}/{items[1]['limit']}회 · '둔전'")
     if rank and rank > DAILY_DRAFT_TOP_RANK:
@@ -18840,6 +19298,10 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
         return _cmd_gunryeong(db, player, uid, now, arg, True)
 
     compact_top = "".join(u.split())
+    # ── [v2.8.0] 👑 천자 하사 자정 정산(멱등) · 현황 조회 전용 (청원 등록은 오직 '출석' 성공 순간 자동 1장) ──
+    _settle_royal_grant_if_needed(db, now)
+    if compact_top in ROYAL_GRANT_ALIASES:
+        return _cmd_royal_grant(db, player, uid, now)
     # ── [v2.4.0] 간소화 업데이트 — 정리된 기능은 짧은 안내 한 줄(절대 광고하지 않는다) ──
     if _is_removed_feature_cmd(compact_top):
         return _removed_feature_reply()
