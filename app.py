@@ -103,6 +103,12 @@
    - 1회성 부팅 정산 보상(duel_ranking_state.legacy_material_comp_version == "2027-01-02-v1"): 대기 중인 구버전 현철/용린석 거래 제안을 먼저 취소·에스크로 전액 반환한 뒤,
      모든 플레이어의 현철 1개 → 군량 2석 · 용린석 1개 → 골드 1,000만(구 거래소 ⑤·① 시세)으로 자동 환산. 환산 후 iron/dragon_stone = 0(키 보존·재지급 없음).
    - 기존 데이터(골드·군량·파괴방지권·장군·병력·주간 점수·영지·옥새·reset_version "2027-01-01-v1")는 100% 보존.
+22. [v2.6.0 🐴 명마 10필 · 모병 하루 5회 제한 — 2027-01-02] 은우님 지시 "명마는 버프 주게해줘", "복잡하니까 버프 한개씩만", "하루 10회로 하자", "군량 30석", "하루 모병 제한 넣어줘" → "하루 5회".
+   - 🐴 명마 10필(천하명마 3% 적토마 / 일품 명마 15% 적로·절영·조황비전·야조옥사자 / 준마 32% 오추마·백룡구·서량 준마 / 전마 50% 강동 적마·북방 철갑마) — 1필당 버프 1개.
+   - '명마'(마구간·말·내 명마·명마목록) · '명마 소환'(군량 30석 · 하루 10회 · KST 자정 초기화) · '명마 장착 <이름|번호>'(말 장착·명마 선택·탑승).
+   - 중복 소환 = 자동 돌파(+1~+5돌 · +5돌 중복은 군량 10석 환급) · 첫 명마 자동 장착 · 전용 유화 카드 10장(static/horses/<key>.jpg → /img/horse/<key>.jpg 화이트리스트).
+   - ⚔️ 모병 하루 5회 제한(10명 1묶음 = 1회 · KST 자정 리셋 · '군량 병력'은 별도) · 천하비무는 손대지 않음.
+   - 기존 플레이어 데이터 100% 보존(새 필드 horses·active_horse·horse_date·horse_count·draft_date·draft_count만 추가).
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -142,7 +148,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.5.1"
+APP_VERSION = "2.6.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -698,6 +704,40 @@ CONTEST_FORTIFY_PER_LEVEL = 3.0    # 수비 영지 (Lv-1)×3%p 차감
 CONTEST_FINAL_MIN = 20.0           # 최종 승률 20% ~ 80%
 CONTEST_FINAL_MAX = 80.0
 CONTEST_WIN_WEEK_SCORE = 20        # 승리 시 주간 3국 점수 +20
+
+# ── [v2.6.0] ⚔️ 모병 일일 한도 · 🐴 명마 10필 (1필 1버프 · 소환 군량 30석 · 하루 10회) ──
+DAILY_DRAFT_LIMIT = 5              # 모병 하루 5회 (10명 1묶음 = 1회 · KST 자정 초기화 · '군량 병력'은 별도)
+HORSE_SUMMON_FOOD_COST = 30        # 명마 소환 1회 — 군량 30석
+HORSE_SUMMON_DAILY_LIMIT = 10      # 명마 소환 하루 10회 (KST 자정 초기화)
+HORSE_MAX_BREAKTHROUGH = 5         # 중복 소환 = 자동 돌파 (+1~+5돌)
+HORSE_DUP_REFUND_FOOD = 10         # +5돌 중복 소환 시 군량 10석 환급
+HORSE_GRADE_ORDER = ("천하명마", "일품 명마", "준마", "전마")
+HORSE_GRADE_RATES = {"천하명마": 3.0, "일품 명마": 15.0, "준마": 32.0, "전마": 50.0}
+HORSE_GRADE_ICONS = {"천하명마": "🔥", "일품 명마": "🌟", "준마": "⚡", "전마": "🐎"}
+HORSE_ORDER = ("적토마", "적로", "절영", "조황비전", "야조옥사자", "오추마", "백룡구", "서량 준마", "강동 적마", "북방 철갑마")
+HORSES = {
+    "적토마": {"key": "chitu", "grade": "천하명마", "lore": "여포가 타던 천하제일의 붉은 준마 — 그 기세가 영지쟁탈의 횟수를 늘린다.",
+             "scale": "+3돌 이상 +2회 (최대 +2회)"},
+    "적로": {"key": "dilu", "grade": "일품 명마", "lore": "익주의 명마 — 단계를 단숨에 뛰어넘어 유비를 구했다.",
+            "scale": "+1돌당 +2%p · 상한 25%"},
+    "절영": {"key": "jueying", "grade": "일품 명마", "lore": "조조의 애마 '그림자처럼 빠른 말' — 완 전투에서 주인을 태우고 탈출했다.",
+            "scale": "+1돌당 +5%p · 상한 75%"},
+    "조황비전": {"key": "zhua", "grade": "일품 명마", "lore": "허도 개선식에서 빛난 황금 갈기의 천마.",
+              "scale": "+1돌당 +5%p · 상한 +50%"},
+    "야조옥사자": {"key": "yezhao", "grade": "일품 명마", "lore": "장판파 혈로 — 어둠을 밝히는 옥빛 사자 같은 준마.",
+               "scale": "+1돌당 -3%p · 상한 -30%"},
+    "오추마": {"key": "wuzhui", "grade": "준마", "lore": "초패왕 항우의 기백 — 천하를 호령한 흑마.",
+            "scale": "+1돌당 +1명 · 상한 +7명"},
+    "백룡구": {"key": "bailong", "grade": "준마", "lore": "백마의종의 기습 — 용처럼 날렵한 은빛 준마.",
+             "scale": "+1돌당 +1%p · 상한 +9%p"},
+    "서량 준마": {"key": "xiliang", "grade": "준마", "lore": "서량의 보급로를 지키는 든든한 변경마.",
+              "scale": "+3돌 이상 +2회 (최대 +2회)"},
+    "강동 적마": {"key": "jiangdong", "grade": "전마", "lore": "강동 상인의 거래길을 누비는 밤붉은 준마.",
+              "scale": "+1돌당 +2%p · 상한 +18%"},
+    "북방 철갑마": {"key": "ironhorse", "grade": "전마", "lore": "북방 성벽을 지키는 철갑의 수호마.",
+               "scale": "+1돌당 -1%p · 상한 -10%p"},
+}
+HORSE_ART_KEYS = {h["key"]: f"{h['key']}.jpg" for h in HORSES.values()}  # /img/horse/<key>.jpg 화이트리스트
 
 # ──────────────────────────────────────────────────────────────────────────────
 # [v1.8.0] 👑 명장 22인 · 4등급 · ⚔️ 사선 일기토 · 🔥 적벽 화계 · 일기토 3주 시즌 랭킹
@@ -2351,6 +2391,13 @@ def new_player(name: str, now: int) -> dict:
         # [v2.4.0] 최근 5전 · 상대전적(숙적) — 랭킹 PvP 전용
         "duel_recent": [],
         "duel_h2h": {},
+        # [v2.6.0] 🐴 명마 · ⚔️ 모병 일일 한도
+        "horses": {},
+        "active_horse": "",
+        "horse_date": "",
+        "horse_count": 0,
+        "draft_date": "",
+        "draft_count": 0,
     }
 
 
@@ -2636,6 +2683,25 @@ def normalize_player(p: dict, now: int) -> dict:
     p["duel_season_score"] = p["duel_rating"] if p["duel_season_plays"] > 0 else 0
     if not isinstance(p.get("duel_reward_notices"), list):
         p["duel_reward_notices"] = []
+    # ── [v2.6.0] 🐴 명마 · ⚔️ 모병 일일 한도 — 비파괴 기본값(기존 필드·자산 절대 불변) ──
+    _h_raw = p.get("horses")
+    _clean_horses = {}
+    if isinstance(_h_raw, dict):
+        for _hn, _hv in _h_raw.items():
+            if _hn not in HORSES:
+                continue
+            _hlv = _hv.get("lv", 0) if isinstance(_hv, dict) else 0
+            _clean_horses[_hn] = {"lv": max(0, min(HORSE_MAX_BREAKTHROUGH, _safe_int(_hlv, 0)))}
+    p["horses"] = _clean_horses
+    if not isinstance(p.get("active_horse"), str) or p.get("active_horse") not in _clean_horses:
+        # 보유 명마가 있는데 장착이 비어 있으면 첫 명마를 자동 장착
+        p["active_horse"] = next((n for n in HORSE_ORDER if n in _clean_horses), "")
+    if not isinstance(p.get("horse_date"), str):
+        p["horse_date"] = ""
+    p["horse_count"] = max(0, _safe_int(p.get("horse_count", 0), 0))
+    if not isinstance(p.get("draft_date"), str):
+        p["draft_date"] = ""
+    p["draft_count"] = max(0, _safe_int(p.get("draft_count", 0), 0))
     for obsolete in ("sword_index", "mission_count", "last_supply", "last_war", "last_pillage"):
         p.pop(obsolete, None)
     return p
@@ -3361,9 +3427,9 @@ def raid_daily_limit(player: dict, now: int) -> int:
 
 
 def farm_remaining_today(player: dict, now: int) -> int:
-    """오늘 남은 둔전 횟수 (읽기 전용)."""
+    """오늘 남은 둔전 횟수 (읽기 전용 · 서량 준마 장착 시 +1/+2회)."""
     used = _safe_int(player.get("farm_count", 0), 0) if player.get("farm_date") == today_kst(now) else 0
-    return max(0, FOOD_FARM_DAILY_LIMIT - used)
+    return max(0, farm_daily_limit(player) - used)
 
 
 def mine_remaining_today(player: dict, now: int) -> int:
@@ -3477,6 +3543,347 @@ def enhance_quick_replies(player: dict) -> list:
     if 10 <= lv < MAX_ENHANCE_LEVEL and can_manual_protect(player):
         return (base[:2] + [qr("파방강화")] + base[2:])[:10]
     return base
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# [v2.6.0] 🐴 명마 10필 헬퍼 — 1필 1버프 · 장착 중인 명마일 때만 적용
+# ──────────────────────────────────────────────────────────────────────────────
+def _round_man_won(value) -> int:
+    """만 원(1만 G) 단위 반올림."""
+    return max(0, (int(value) + 5_000) // 10_000 * 10_000)
+
+
+def horse_image_url(key: str) -> str:
+    """[v2.6.0] 명마 유화 카드 URL — HORSE_ART_KEYS 화이트리스트 키 + https 베이스일 때만(아니면 '' → 2461 방지)."""
+    if key not in HORSE_ART_KEYS:
+        return ""
+    base = get_base_url()
+    if not base.startswith("https://"):
+        return ""
+    return f"{base}/img/horse/{key}.jpg"
+
+
+def horse_lv(player: dict, name: str) -> int:
+    """보유 명마의 돌파 수치(0~5). 미보유면 0."""
+    h = (player.get("horses") or {}).get(name) if isinstance(player, dict) else None
+    if isinstance(h, dict) and name in HORSES:
+        return max(0, min(HORSE_MAX_BREAKTHROUGH, _safe_int(h.get("lv", 0), 0)))
+    return 0
+
+
+def active_horse_name(player: dict) -> str:
+    """장착 중인 명마 이름 — 보유한 명마일 때만 인정(없으면 '')."""
+    name = player.get("active_horse") if isinstance(player, dict) else ""
+    if isinstance(name, str) and name in HORSES and name in (player.get("horses") or {}):
+        return name
+    return ""
+
+
+def horse_equipped_lv(player: dict, name: str) -> int:
+    """장착 중인 명마가 name 이면 돌파 수치(0~5), 아니면 -1(미장착)."""
+    return horse_lv(player, name) if active_horse_name(player) == name else -1
+
+
+def horse_buff_line(name: str, lv: int = 0) -> str:
+    """명마 1개 버프를 현재 돌파(+lv돌) 수치로 표기."""
+    lv = max(0, min(HORSE_MAX_BREAKTHROUGH, _safe_int(lv, 0)))
+    if name == "적토마":
+        return f"영지쟁탈 하루 +{2 if lv >= 3 else 1}회"
+    if name == "적로":
+        return f"검강화 파괴 시 {min(25, 15 + lv * 2)}% 기적 생환"
+    if name == "절영":
+        return f"영지쟁탈 패배 참전비 {min(75, 50 + lv * 5)}% 환급"
+    if name == "조황비전":
+        return f"출석 골드 +{min(50, 25 + lv * 5)}%"
+    if name == "야조옥사자":
+        return f"모병 비용 -{min(30, 15 + lv * 3)}%"
+    if name == "오추마":
+        extra = min(7, 2 + lv)
+        return f"모병 병력 +{extra}명 (10→{10 + extra}명)"
+    if name == "백룡구":
+        return f"영지쟁탈 승률 +{min(9.0, 4.0 + lv):g}%p"
+    if name == "서량 준마":
+        return f"둔전 하루 +{2 if lv >= 3 else 1}회"
+    if name == "강동 적마":
+        return f"검 판매 +{min(18, 8 + lv * 2)}%"
+    if name == "북방 철갑마":
+        return f"내 영지 방어 시 상대 영지쟁탈 승률 -{min(10.0, 5.0 + lv):g}%p"
+    return ""
+
+
+def horse_contest_daily_bonus(player: dict) -> int:
+    """적토마 — 영지쟁탈 하루 +1회 (+3돌 이상 +2회)."""
+    lv = horse_equipped_lv(player, "적토마")
+    return 0 if lv < 0 else (2 if lv >= 3 else 1)
+
+
+def contest_daily_limit(player: dict) -> int:
+    """오늘 영지쟁탈 한도 = 기본 3회 + 적토마(+1/+2회)."""
+    return DAILY_CONTEST_LIMIT + horse_contest_daily_bonus(player)
+
+
+def horse_farm_daily_bonus(player: dict) -> int:
+    """서량 준마 — 둔전 하루 +1회 (+3돌 이상 +2회)."""
+    lv = horse_equipped_lv(player, "서량 준마")
+    return 0 if lv < 0 else (2 if lv >= 3 else 1)
+
+
+def farm_daily_limit(player: dict) -> int:
+    """오늘 둔전 한도 = 기본 3회 + 서량 준마(+1/+2회)."""
+    return FOOD_FARM_DAILY_LIMIT + horse_farm_daily_bonus(player)
+
+
+def horse_dilu_save_rate(player: dict) -> float:
+    """적로 — 검강화 '파괴' 판정 시 기적 생환 확률 % (15% + 2%p×돌파, 상한 25%)."""
+    lv = horse_equipped_lv(player, "적로")
+    return 0.0 if lv < 0 else float(min(25, 15 + lv * 2))
+
+
+def horse_jueying_refund_pct(player: dict) -> int:
+    """절영 — 영지쟁탈 패배 시 참전비 환급 % (50% + 5%p×돌파, 상한 75%)."""
+    lv = horse_equipped_lv(player, "절영")
+    return 0 if lv < 0 else min(75, 50 + lv * 5)
+
+
+def horse_zhua_attendance_pct(player: dict) -> int:
+    """조황비전 — 출석 기본 골드 +% (25% + 5%p×돌파, 상한 50%)."""
+    lv = horse_equipped_lv(player, "조황비전")
+    return 0 if lv < 0 else min(50, 25 + lv * 5)
+
+
+def horse_yezhao_draft_discount_pct(player: dict) -> int:
+    """야조옥사자 — 모병 비용 -% (15% + 3%p×돌파, 상한 30%)."""
+    lv = horse_equipped_lv(player, "야조옥사자")
+    return 0 if lv < 0 else min(30, 15 + lv * 3)
+
+
+def horse_wuzhui_draft_extra(player: dict) -> int:
+    """오추마 — 모병 묶음(10명)당 추가 병력 (+2명=12명, +1명×돌파, 상한 +7명)."""
+    lv = horse_equipped_lv(player, "오추마")
+    return 0 if lv < 0 else min(7, 2 + lv)
+
+
+def horse_bailong_win_bonus(player: dict) -> float:
+    """백룡구 — 영지쟁탈 승률 +%p (4.0 + 1.0×돌파, 상한 9.0)."""
+    lv = horse_equipped_lv(player, "백룡구")
+    return 0.0 if lv < 0 else min(9.0, 4.0 + lv * 1.0)
+
+
+def horse_ironhorse_defense_malus(player: dict) -> float:
+    """북방 철갑마 — 방어 시 상대(공격자) 승률 -%p (5.0 + 1.0×돌파, 상한 10.0)."""
+    lv = horse_equipped_lv(player, "북방 철갑마")
+    return 0.0 if lv < 0 else min(10.0, 5.0 + lv * 1.0)
+
+
+def horse_jiangdong_sell_pct(player: dict) -> int:
+    """강동 적마 — 검 판매 +% (8% + 2%p×돌파, 상한 18%)."""
+    lv = horse_equipped_lv(player, "강동 적마")
+    return 0 if lv < 0 else min(18, 8 + lv * 2)
+
+
+def _roll_horse_name() -> str:
+    """[v2.6.0] 명마 등급 확률(천하명마 3% / 일품 명마 15% / 준마 32% / 전마 50%)로 등급을 뽑고 그 등급에서 한 필을 고른다."""
+    roll = _rng() * 100.0
+    acc = 0.0
+    grade = HORSE_GRADE_ORDER[-1]
+    for g in HORSE_GRADE_ORDER:
+        acc += HORSE_GRADE_RATES[g]
+        if roll < acc:
+            grade = g
+            break
+    pool = [n for n in HORSE_ORDER if HORSES[n]["grade"] == grade]
+    idx = int(_rng() * len(pool)) % len(pool)
+    return pool[idx]
+
+
+def _horse_owned_names(player: dict) -> list:
+    """보유 명마 이름 목록 — HORSE_ORDER 순서(명마·장착 번호의 기준)."""
+    owned = player.get("horses") if isinstance(player.get("horses"), dict) else {}
+    return [n for n in HORSE_ORDER if n in owned]
+
+
+def _horse_quick_replies(player: dict) -> list:
+    """명마 응답용 퀵리플라이 — 보유 명마 장착 바로가기 + '명마'·'명마 소환'·'내정보' (최대 10)."""
+    out = [qr(f"명마 장착 {n}") for n in _horse_owned_names(player)][:6]
+    out.append(qr("명마"))
+    out.append(qr("명마 소환"))
+    if len(out) < 10:
+        out.append(qr("내정보"))
+    if len(out) < 10:
+        out.append(qr("군량"))
+    return out[:10]
+
+
+def _cmd_horse(db, player, now):
+    """[v2.6.0] '명마' · '마구간' · '말' · '내 명마' · '명마목록' — 장착 명마(전용 유화 카드) · 버프 · 돌파 · 오늘 소환 횟수 · 보유 목록."""
+    owned = player.get("horses") if isinstance(player.get("horses"), dict) else {}
+    owned_names = _horse_owned_names(player)
+    active = active_horse_name(player)
+    qrs = _horse_quick_replies(player)
+    today = today_kst(now)
+    used = _safe_int(player.get("horse_count", 0), 0) if player.get("horse_date") == today else 0
+    left = max(0, HORSE_SUMMON_DAILY_LIMIT - used)
+    food = max(0, _safe_int(player.get("food", 0), 0))
+    lines = ["🐎 [마구간 — 주군의 명마]"]
+    if active:
+        h = HORSES[active]
+        lv = horse_lv(player, active)
+        lines.append(f"• 장착 명마: {HORSE_GRADE_ICONS.get(h['grade'], '')} [{h['grade']}] {active} +{lv}돌")
+        lines.append(f"• 버프: {horse_buff_line(active, lv)} · {h['scale']}")
+        lines.append(f"• {h['lore']}")
+    else:
+        lines.append("• 아직 장착한 명마가 없습니다 — '명마 소환'(군량 30석)으로 천하의 명마를 부르십시오. 첫 명마는 자동으로 장착됩니다.")
+    lines.append(f"• 보유 군량: {food:,}석 · 오늘 남은 소환: {left}/{HORSE_SUMMON_DAILY_LIMIT}회 (KST 자정 초기화)")
+    lines.append("")
+    if owned_names:
+        lines.append("── 보유 명마 ──")
+        for i, name in enumerate(owned_names, start=1):
+            lv = horse_lv(player, name)
+            mark = " 👈장착" if name == active else ""
+            lines.append(f"{i}. [{HORSES[name]['grade']}] {name} +{lv}돌 — {horse_buff_line(name, lv)}{mark}")
+        lines.append("• 장착: '명마 장착 <이름|번호>' (예: '명마 장착 1' 또는 '명마 장착 적토마')")
+        lines.append("• 중복 소환 = 자동 돌파(+1돌, 최대 +5돌 · +5돌 중복은 군량 10석 환급)")
+    else:
+        lines.append("── 소환 확률 ──")
+        lines.append("• 🔥 천하명마 3% — 적토마")
+        lines.append("• 🌟 일품 명마 15% — 적로·절영·조황비전·야조옥사자")
+        lines.append("• ⚡ 준마 32% — 오추마·백룡구·서량 준마")
+        lines.append("• 🐎 전마 50% — 강동 적마·북방 철갑마")
+        lines.append(f"• 소환: '명마 소환' — 군량 {HORSE_SUMMON_FOOD_COST}석 · 하루 {HORSE_SUMMON_DAILY_LIMIT}회")
+    text = "\n".join(lines)
+    if len(text) > 1000:
+        text = text[:999] + "…"
+    if active:
+        h = HORSES[active]
+        lv = horse_lv(player, active)
+        return kakao_card(
+            title=f"🐎 [{h['grade']}] {active} +{lv}돌",
+            description=_clip(f"{horse_buff_line(active, lv)} · {h['scale']}\n{h['lore']}\n보유 군량 {food:,}석 · 오늘 남은 소환 {left}/{HORSE_SUMMON_DAILY_LIMIT}회", 230),
+            image_url=horse_image_url(h["key"]),
+            intro_text=text,
+            buttons=[btn("명마 소환", "명마 소환"), btn("내정보", "내정보")],
+            quick_replies=qrs,
+        )
+    return kakao_text(text, qrs)
+
+
+def _cmd_horse_summon(db, player, now):
+    """[v2.6.0] '명마 소환' — 군량 30석 · 하루 10회(KST 자정) → 명마 1필. 중복은 자동 돌파(+5돌 중복은 군량 10석 환급)."""
+    today = today_kst(now)
+    used = _safe_int(player.get("horse_count", 0), 0) if player.get("horse_date") == today else 0
+    left = max(0, HORSE_SUMMON_DAILY_LIMIT - used)
+    food = max(0, _safe_int(player.get("food", 0), 0))
+    qrs = _horse_quick_replies(player)
+    if left <= 0:
+        return kakao_text(
+            f"⏳ 주군, 오늘의 명마 소환 {HORSE_SUMMON_DAILY_LIMIT}회를 모두 마치셨습니다. ({used}/{HORSE_SUMMON_DAILY_LIMIT}회)\n"
+            f"• 자정(KST)이 지나면 다시 {HORSE_SUMMON_DAILY_LIMIT}회 소환하실 수 있습니다.\n"
+            f"• 보유 군량: {food:,}석",
+            qrs,
+        )
+    if food < HORSE_SUMMON_FOOD_COST:
+        return kakao_text(
+            f"💸 군량이 부족합니다 — 명마 소환에는 군량 {HORSE_SUMMON_FOOD_COST}석이 필요합니다. (보유 {food}석)\n"
+            f"• '둔전'으로 군량을 수확하십시오. (하루 {farm_daily_limit(player)}회 · 0 G · KST 자정 초기화)\n"
+            f"• 오늘 남은 소환: {left}/{HORSE_SUMMON_DAILY_LIMIT}회",
+            qrs,
+        )
+    player["food"] = food - HORSE_SUMMON_FOOD_COST
+    player["horse_date"] = today
+    player["horse_count"] = used + 1
+    name = _roll_horse_name()
+    h = HORSES[name]
+    horses = player.get("horses")
+    if not isinstance(horses, dict):
+        horses = {}
+        player["horses"] = horses
+    owned = horses.get(name)
+    refunded = False
+    if isinstance(owned, dict):
+        cur = max(0, min(HORSE_MAX_BREAKTHROUGH, _safe_int(owned.get("lv", 0), 0)))
+        if cur >= HORSE_MAX_BREAKTHROUGH:
+            player["food"] = int(player.get("food", 0) or 0) + HORSE_DUP_REFUND_FOOD
+            refunded = True
+            status = f"+{HORSE_MAX_BREAKTHROUGH}돌 중복 — 군량 {HORSE_DUP_REFUND_FOOD}석 환급!"
+            title = f"🐎 [{h['grade']}] {name} +{HORSE_MAX_BREAKTHROUGH}돌 중복"
+        else:
+            owned["lv"] = cur + 1
+            status = f"💥 돌파! +{cur + 1}돌 달성 — 버프가 강해집니다."
+            title = f"🐎 [{h['grade']}] {name} +{cur + 1}돌 돌파!"
+    else:
+        horses[name] = {"lv": 0}
+        status = "✨ 신규 획득!"
+        title = f"🐎 [{h['grade']}] {name} 획득!"
+    if not active_horse_name(player):
+        player["active_horse"] = name
+        status += " 첫 명마 — 자동 장착!"
+    lv_now = horse_lv(player, name)
+    if name == "적토마":
+        pname = str(player.get("name", "무명"))[:20]
+        _arena_feed_push(db, "horse", f"🐎 [{pname}], 전설의 [적토마] 획득!", now)
+    desc = _clip(
+        f"{status}\n"
+        f"버프: {horse_buff_line(name, lv_now)} · {h['scale']}\n"
+        f"남은 군량 {int(player.get('food', 0) or 0):,}석 · 오늘 남은 소환 {max(0, left - 1)}/{HORSE_SUMMON_DAILY_LIMIT}회",
+        230,
+    )
+    return kakao_card(
+        title=_clip(title, 50),
+        description=desc,
+        image_url=horse_image_url(h["key"]),
+        buttons=[btn("명마 소환", "명마 소환"), btn("명마", "명마")],
+        quick_replies=_horse_quick_replies(player),
+    )
+
+
+def _cmd_horse_equip(db, player, now, arg: str):
+    """[v2.6.0] '명마 장착 <이름|번호>' — 보유 명마를 장착(탑승). 이름은 공백 무시·부분 일치 1건 허용."""
+    token = "".join(str(arg or "").split())
+    owned_names = _horse_owned_names(player)
+    if not owned_names:
+        return kakao_text(
+            "🐎 아직 보유한 명마가 없습니다. '명마 소환'(군량 30석)으로 첫 명마를 부르십시오.",
+            _horse_quick_replies(player),
+        )
+    if not token:
+        return _cmd_horse(db, player, now)
+    target = None
+    if token.isdigit():
+        idx = int(token)
+        if 1 <= idx <= len(owned_names):
+            target = owned_names[idx - 1]
+    else:
+        for n in owned_names:
+            if "".join(n.split()) == token:
+                target = n
+                break
+        if target is None:
+            hits = [n for n in owned_names if token in "".join(n.split())]
+            if len(hits) == 1:
+                target = hits[0]
+    if target is None:
+        listing = ", ".join(f"{i}. {n}" for i, n in enumerate(owned_names, start=1))
+        return kakao_text(
+            f"❌ '{str(arg or '').strip()}' — 보유한 명마를 찾지 못했습니다.\n• 보유 명마: {listing}\n• 장착: '명마 장착 <이름|번호>'",
+            _horse_quick_replies(player),
+        )
+    player["active_horse"] = target
+    h = HORSES[target]
+    lv = horse_lv(player, target)
+    text = (
+        f"🐎 [{h['grade']}] {target} +{lv}돌 장착 완료!\n"
+        f"• 버프: {horse_buff_line(target, lv)} · {h['scale']}\n"
+        f"• 이제부터 이 버프가 적용됩니다.\n"
+        f"• {h['lore']}"
+    )
+    return kakao_card(
+        title=_clip(f"🐎 {target} 장착! +{lv}돌", 50),
+        description=_clip(f"{horse_buff_line(target, lv)} · {h['scale']}\n{h['lore']}", 230),
+        image_url=horse_image_url(h["key"]),
+        intro_text=text,
+        buttons=[btn("명마", "명마"), btn("내정보", "내정보")],
+        quick_replies=_horse_quick_replies(player),
+    )
 
 
 def raid_win_chance(player: dict, tier: str) -> float:
@@ -3637,7 +4044,7 @@ def link_btn(label: str, url: str) -> dict:
 
 
 def default_quick_replies() -> list:
-    """[v2.5.0] 기본 퀵리플라이 10개 — 활성 핵심만(4재화 · 성장 · 세력 · 천하비무 · 기록 · /지도)."""
+    """[v2.6.0] 기본 퀵리플라이 10개 — 활성 핵심만(4재화 · 성장 · 세력 · 명마 · 천하비무 · /지도)."""
     return [
         qr("내정보"),
         qr("검강화"),
@@ -3645,9 +4052,9 @@ def default_quick_replies() -> list:
         qr("둔전"),
         qr("군량"),
         qr("모병"),
+        qr("명마"),
         qr("영지쟁탈"),
         qr("천하비무"),
-        qr("기록"),
         qr("/지도"),
     ]
 
@@ -3905,6 +4312,7 @@ WEAPON_IMG_DIR = os.path.join(STATIC_DIR, "weapons")
 TERRITORY_IMG_DIR = os.path.join(STATIC_DIR, "territories")
 SCENE_IMG_DIR = os.path.join(STATIC_DIR, "scenes")
 TRADE_ICON_DIR = os.path.join(STATIC_DIR, "trade")  # [v1.5.1] 거래소 자산 아이콘 5종(256×256 JPEG)
+HORSE_IMG_DIR = os.path.join(STATIC_DIR, "horses")  # [v2.6.0] 명마 유화 카드 10장(800×400 JPEG · /img/horse/<key>.jpg)
 
 # [v1.8.2] 원화 캐릭터 스프라이트 — static/sprites/<key>.webp (투명 알파, 높이 560px)
 # [v1.8.3] 공격 포즈 <key>_atk.webp 11종 추가 — 원화 그대로 돌진·휘두르기 자세(동일 화풍) · /img/sprite 화이트리스트
@@ -4579,6 +4987,20 @@ def img_scene(name):
     path = os.path.join(SCENE_IMG_DIR, filename)
     if not os.path.isfile(path):
         return Response("씬 이미지 파일이 없습니다.", status=404, mimetype="text/plain; charset=utf-8")
+    resp = send_file(path, mimetype="image/jpeg", conditional=True, max_age=86400)
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
+@app.route("/img/horse/<name>.jpg", methods=["GET"])
+def img_horse(name):
+    """[v2.6.0] 명마 유화 카드 10장(800×400 JPEG) — HORSE_ART_KEYS 화이트리스트만 허용(경로 이탈 404), 하루 캐시."""
+    filename = HORSE_ART_KEYS.get(name)
+    if not filename:
+        return Response("존재하지 않는 명마 이미지입니다.", status=404, mimetype="text/plain; charset=utf-8")
+    path = os.path.join(HORSE_IMG_DIR, filename)
+    if not os.path.isfile(path):
+        return Response("명마 이미지 파일이 없습니다.", status=404, mimetype="text/plain; charset=utf-8")
     resp = send_file(path, mimetype="image/jpeg", conditional=True, max_age=86400)
     resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
@@ -5588,12 +6010,12 @@ def _route_workshop(player, compact: str, now):
 # 8. 명령어 처리 (모두 충복 '주군' 어조)
 # ──────────────────────────────────────────────────────────────────────────────
 def build_tutorial_bubbles() -> list:
-    """[v2.4.0] 간소화 튜토리얼 — 말풍선 1개(10줄 이내 · 450자 이내). 세 기둥만 짧게."""
+    """[v2.6.0] 간소화 튜토리얼 — 말풍선 1개(10줄 이내 · 430자 이내). 핵심만 짧게 + 명마 한 줄."""
     text = (
         "주군, 이것만 아시면 바로 출진하실 수 있습니다.\n"
         "⚔️ 성장: '출석'·'둔전'으로 골드·군량을 모아 '검강화'→+20강, '진급'→2티어, '검판매'로 골드.\n"
-        "🌾 군량: '군량'에서 '군량 병력'·'장군 훈련'·'파방제작'.\n"
-        "🏰 세력: '모병'·'영지점령'·'영지강화'·'영지쟁탈'.\n"
+        "🌾 군량: '군량'에서 '군량 병력'·'장군 훈련'·'파방제작'·'명마 소환'(30석).\n"
+        "🏰 세력: '모병'(하루 5회)·'명마'·'영지점령'·'영지강화'·'영지쟁탈'.\n"
         "🛡️ 안전: '파방강화'로 파괴 1회 방어 · 파괴방지권은 '파방제작'·'천하비무'.\n"
         "⚒️ 명장 공방: '공방'·'공방 도감'·'제작 1~8'.\n"
         "👑 장군: '장군'·'장군 소환'·'장군 훈련'·'환생'.\n"
@@ -5638,6 +6060,14 @@ def _cmd_info(db, player, now):
     _ag = active_general_name(player)
     if _ag and _ag in GENERALS:
         lines.append(f"👑 대표 장군: {_general_label(player, _ag)}")
+    _horse = active_horse_name(player)
+    if _horse:
+        _hlv = horse_lv(player, _horse)
+        lines.append(f"🐎 명마: [{HORSES[_horse]['grade']}] {_horse} +{_hlv}돌 · {horse_buff_line(_horse, _hlv)}")
+    elif player.get("horses"):
+        lines.append(f"🐎 명마: 없음 (보유 {len(player['horses'])}필 — '명마'에서 장착)")
+    else:
+        lines.append("🐎 명마: 없음")
     lines += [
         rank_line,
         "",
@@ -5838,6 +6268,32 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
     #   · 일반 검강화: protect_mode != off(자동 보호를 명시적으로 켠 경우)에만 최초 파괴 방어 → 기준 이상이면 파괴방지권 1장 소모.
     #     기본(off)에서는 어떤 방어 수단도 소모하지 않고 +0강 초기화.
     #   · 2티어는 어떤 경우에도 2티어 자격 유지.
+    # [v2.6.0] 🐎 적로 — '파괴' 판정 시 기적 생환 (15% + 2%p×돌파, 상한 25%).
+    #   발동 시 단계 유지 · 최초 파괴 방어·파괴방지권은 소모하지 않는다. 장착 중일 때만 적용.
+    dilu_rate = horse_dilu_save_rate(player)
+    if dilu_rate > 0 and _rng() * 100.0 < dilu_rate:
+        intro = (
+            f"{manual_note}{action_tag} 💥 {rates_txt}\n"
+            f"{whet_txt}"
+            f"· {cost_txt} — '파괴' 판정!\n"
+            f"🐎 [적로의 가호!] 단계 강을 뛰어넘듯 검이 기적처럼 살아남았습니다! "
+            f"(생환 {dilu_rate:g}% · 최초 파괴 방어·파괴방지권 미소모)\n"
+            f"🛡️ {protection_summary(player)}"
+        )
+        desc = (
+            f"{weapon} +{lv}강 그대로 — 적로의 가호로 파괴를 면했습니다.\n"
+            f"{remain_txt}\n"
+            f"{_weapon_lore(player, lv)}"
+        )
+        return kakao_card(
+            title=f"🐎 적로의 가호! +{lv}강 생환",
+            description=desc,
+            image_url=get_sword_image_url(tier, weapon, lv),
+            intro_text=intro,
+            buttons=[retry_btn, btn("내정보", "내정보")],
+            quick_replies=enhance_quick_replies(player),
+        )
+
     auto_threshold = protect_threshold(player)
     if use_protection or auto_threshold is not None:
         if player.get("first_destroy_shield", True):
@@ -5929,7 +6385,9 @@ def _cmd_sell(db, player, now):
             "주군, +0강의 검은 팔 수 없는 법입니다. +1강 이상으로 단련하신 후 '검판매'를 명하십시오.",
             default_quick_replies(),
         )
-    price = sell_price(tier, lv)
+    base_price = sell_price(tier, lv)
+    jiangdong_pct = horse_jiangdong_sell_pct(player)
+    price = _round_man_won(base_price * (100 + jiangdong_pct) // 100) if jiangdong_pct else base_price
     old_name = weapon
     old_lv = lv
     player["gold"] += price
@@ -5939,6 +6397,8 @@ def _cmd_sell(db, player, now):
     new_weapon = random.choice(WEAPONS_T1)
     player["weapon"] = new_weapon
     intro = f"💰 {old_name} +{old_lv}강 ({tier}티어) 판매 완료!\n· 판매금 {fmt_gold_full(price)} 입금 → 보유 자금 {fmt_gold(player['gold'])}"
+    if jiangdong_pct:
+        intro += f"\n· 🐎 강동 적마: 검 판매 +{jiangdong_pct}% (기본 {fmt_gold(base_price)} → {fmt_gold(price)})"
     desc = f"새 검이 지급되었습니다: {new_weapon} +0강 (1티어)\n보유 자금: {fmt_gold(player['gold'])}"
     return kakao_card(
         title=f"💰 검 판매 완료! +{old_lv}강 → {fmt_gold(price)}",
@@ -5992,6 +6452,10 @@ def _cmd_promote(db, player, now):
 
 
 def _cmd_draft(db, player, now, arg: str):
+    """[v2.6.0] 모병 — 10명 1묶음 = 하루 5회 제한(KST 자정 리셋) · 1묶음 500만 G.
+    · '군량 병력'은 이 한도와 별도.
+    · 🐎 야조옥사자: 비용 -15% (+3%p×돌파, 상한 30%) · 🐎 오추마: 묶음당 병력 +2명=12명 (+1명×돌파, 상한 +7명).
+    """
     arg = (arg or "").strip()
     reply = scene_reply("war")
     if not arg:
@@ -6004,24 +6468,61 @@ def _cmd_draft(db, player, now, arg: str):
     if count <= 0 or count % TROOP_BATCH != 0:
         return reply(
             f"주군, 모병은 {TROOP_BATCH}명 단위로 명하십시오. (예: '모병' = {TROOP_BATCH}명, '모병 30' = 30명)\n"
-            f"· 비용: {TROOP_BATCH}명당 {fmt_gold_full(TROOP_BATCH_COST)}",
+            f"· 비용: {TROOP_BATCH}명당 {fmt_gold_full(TROOP_BATCH_COST)} · 하루 {DAILY_DRAFT_LIMIT}회 (1묶음 = 1회)",
             default_quick_replies(),
         )
-    cost = count // TROOP_BATCH * TROOP_BATCH_COST
-    if player["gold"] < cost:
+    batches = count // TROOP_BATCH
+    today = today_kst(now)
+    used = _safe_int(player.get("draft_count", 0), 0) if player.get("draft_date") == today else 0
+    remaining = max(0, DAILY_DRAFT_LIMIT - used)
+    if batches > remaining:
+        if remaining <= 0:
+            return reply(
+                f"⏳ 주군, 오늘의 모병 {DAILY_DRAFT_LIMIT}회를 모두 마치셨습니다. ({used}/{DAILY_DRAFT_LIMIT}회)\n"
+                f"• 오늘 남은 모병: 0/{DAILY_DRAFT_LIMIT}회 · 자정(KST)에 다시 모병하실 수 있습니다.\n"
+                f"• 지금은 '군량 병력'(군량 {FOOD_TROOP_COST}석 → +{FOOD_TROOP_GAIN}명)을 쓰실 수 있습니다 — 모병 횟수와 별도!",
+                default_quick_replies(),
+            )
         return reply(
-            f"💸 모병 자금이 부족합니다.\n· 필요 비용: {fmt_gold_full(cost)} ({count}명)\n· 보유 자금: {fmt_gold_full(player['gold'])}",
+            f"⏳ 주군, 오늘 남은 모병은 {remaining}/{DAILY_DRAFT_LIMIT}회뿐입니다. ({batches}회 요청)\n"
+            f"• 모병은 {TROOP_BATCH}명 1묶음이 1회 — 하루 {DAILY_DRAFT_LIMIT}회 (KST 자정 초기화)\n"
+            f"• 오늘 남은 모병: {remaining}/{DAILY_DRAFT_LIMIT}회 · 자금은 차감되지 않았습니다.",
             default_quick_replies(),
         )
+    base_cost = batches * TROOP_BATCH_COST
+    yezhao_pct = horse_yezhao_draft_discount_pct(player)
+    cost = _round_man_won(base_cost * (100 - yezhao_pct) // 100) if yezhao_pct else base_cost
+    if player["gold"] < cost:
+        lack_txt = f"💸 모병 자금이 부족합니다.\n· 필요 비용: {fmt_gold_full(cost)} ({count}명)"
+        if yezhao_pct:
+            lack_txt += f" · 🐎 야조옥사자 -{yezhao_pct}% 적용"
+        lack_txt += f"\n· 보유 자금: {fmt_gold_full(player['gold'])}"
+        return reply(lack_txt, default_quick_replies())
+    wuzhui_extra = horse_wuzhui_draft_extra(player)
+    gained_per_batch = TROOP_BATCH + wuzhui_extra
+    gained = batches * gained_per_batch
     player["gold"] -= cost
+    player["draft_date"] = today
+    player["draft_count"] = used + batches
     # [v2.5.0] 새로 모은 병사는 기존 저장 칸(troops_reserve)에 합산 — 화면에는 단일 병력만 보인다
-    player["troops_reserve"] = max(0, _safe_int(player.get("troops_reserve", 0), 0)) + count
+    player["troops_reserve"] = max(0, _safe_int(player.get("troops_reserve", 0), 0)) + gained
     sync_troops_total(player)
-    return reply(
-        f"🛡️ 모병 완료! 군사 {count:,}명을 모았습니다.\n"
-        f"• 소모 자금: {fmt_gold_full(cost)} ({TROOP_BATCH}명당 {fmt_gold(TROOP_BATCH_COST)})\n"
-        f"• 보유 병력: {player['troops']:,}명\n"
+    left_after = max(0, DAILY_DRAFT_LIMIT - player["draft_count"])
+    lines = [
+        f"🛡️ 모병 완료! 군사 {gained:,}명을 모았습니다.",
+        f"• 소모 자금: {fmt_gold_full(cost)} — {TROOP_BATCH}명당 {fmt_gold(TROOP_BATCH_COST)} · 모병 {batches}회",
+    ]
+    if yezhao_pct:
+        lines.append(f"• 🐎 야조옥사자: 모병 비용 -{yezhao_pct}% (기본 {fmt_gold(base_cost)} → {fmt_gold(cost)})")
+    if wuzhui_extra:
+        lines.append(f"• 🐎 오추마: 묶음당 +{wuzhui_extra}명 (10→{gained_per_batch}명)")
+    lines.extend([
+        f"• 보유 병력: {player['troops']:,}명",
         f"• 남은 자금: {fmt_gold_full(player['gold'])}",
+        f"• 오늘 남은 모병: {left_after}/{DAILY_DRAFT_LIMIT}회 (KST 자정 초기화)",
+    ])
+    return reply(
+        "\n".join(lines),
         [qr("병력"), qr("모병"), qr("군량"), qr("내정보")],
     )
 
@@ -6049,7 +6550,7 @@ def _cmd_troops_simple(db, player, now):
     lines = [
         "⚔️ [보유 병력]",
         f"⚔️ 보유 병력: {troops:,}명",
-        f"• 모집: '모병'({TROOP_BATCH}명 {fmt_gold(TROOP_BATCH_COST)}) · '군량 병력'({FOOD_TROOP_COST}석 → +{FOOD_TROOP_GAIN}명)",
+        f"• 모집: '모병'({TROOP_BATCH}명 {fmt_gold(TROOP_BATCH_COST)} · 하루 {DAILY_DRAFT_LIMIT}회) · '군량 병력'({FOOD_TROOP_COST}석 → +{FOOD_TROOP_GAIN}명)",
         "• 병력은 영지점령·영지쟁탈의 최소 병력 기준이 되며, 전투에서 소모되지 않습니다.",
     ]
     return kakao_text("\n".join(lines), [qr("모병"), qr("군량 병력"), qr("군량"), qr("내정보")])
@@ -6732,21 +7233,31 @@ def _cmd_attendance(db, player, now):
     else:
         streak = 1
     base, bonus, reward = attendance_reward(streak)
+    # [v2.6.0] 🐎 조황비전 — 출석 기본 골드 +25% (+5%p×돌파, 상한 +50%)
+    zhua_pct = horse_zhua_attendance_pct(player)
+    horse_gold = (base * zhua_pct // 100) if zhua_pct else 0
+    total_reward = reward + horse_gold
     player["attendance_last_date"] = today
     player["attendance_streak"] = streak
     player["attendance_total"] = int(player.get("attendance_total", 0) or 0) + 1
-    player["gold"] += reward
+    player["gold"] += total_reward
     if bonus:
         reward_detail = f"기본 {fmt_gold(base)} + {ATTENDANCE_MILESTONE_EVERY}일 연속 보너스 {fmt_gold(bonus)}"
     else:
         reward_detail = f"연속 {streak}일차"
+    if horse_gold:
+        reward_detail += f" + 🐎 조황비전 +{zhua_pct}% {fmt_gold(horse_gold)}"
     nxt_streak = streak + 1
     _nb, nxt_bonus, nxt_total = attendance_reward(nxt_streak)
     nxt_txt = fmt_gold(nxt_total) + (f" ({ATTENDANCE_MILESTONE_EVERY}일 보너스 포함)" if nxt_bonus else "")
     lines = [
         "📅 [일일 출석 — 군자금 하사]",
         f"• 연속 출석: {streak}일차{' 🎉' if bonus else ''} (누적 {player['attendance_total']}일)",
-        f"• 오늘 획득: +{fmt_gold_full(reward)} ({reward_detail})",
+        f"• 오늘 획득: +{fmt_gold_full(total_reward)} ({reward_detail})",
+    ]
+    if horse_gold:
+        lines.append(f"• 🐎 조황비전의 가호: 출석 기본 골드 +{zhua_pct}% (+{fmt_gold(horse_gold)})")
+    lines += [
         f"• 보유 자금: {fmt_gold_full(player['gold'])}",
         f"• 내일({nxt_streak}일차) 보상: {nxt_txt}",
         f"• 하루 1회 · KST 자정 초기화 · {ATTENDANCE_MILESTONE_EVERY}일마다 +{fmt_gold(ATTENDANCE_MILESTONE_BONUS)} 보너스!",
@@ -6834,16 +7345,18 @@ MINE_FLAVOR_LINES = [
 
 
 def _cmd_farm(db, player, now):
-    """둔전 — 하루 3회 · 0 G. 기본 30~60석 + 영지별 식량 보너스(곡창 +15·궁 +12·평야 +10·산 +3, 상한 +100석), 15% 풍년 ×1.5."""
+    """둔전 — 하루 3회(🐎 서량 준마 장착 시 +1/+2회) · 0 G. 기본 30~60석 + 영지별 식량 보너스(곡창 +15·궁 +12·평야 +10·산 +3, 상한 +100석), 15% 풍년 ×1.5."""
     reply = scene_reply("farm")
     today = today_kst(now)
+    daily_limit = farm_daily_limit(player)
+    horse_bonus = daily_limit - FOOD_FARM_DAILY_LIMIT
     used = _safe_int(player.get("farm_count", 0), 0) if player.get("farm_date") == today else 0
-    if used >= FOOD_FARM_DAILY_LIMIT:
+    if used >= daily_limit:
         return reply(
-            f"🌾 주군, 오늘의 둔전 수확은 모두 마치셨습니다. ({used}/{FOOD_FARM_DAILY_LIMIT}회)\n"
+            f"🌾 주군, 오늘의 둔전 수확은 모두 마치셨습니다. ({used}/{daily_limit}회)\n"
             f"• 보유 군량: {int(player.get('food', 0) or 0):,}석\n"
-            f"• 자정(KST)이 지나면 내일 다시 {FOOD_FARM_DAILY_LIMIT}회 수확할 수 있습니다.\n"
-            f"• '군량'에서 사용처(군량 병력·장군 훈련·파방제작)를 확인하십시오.",
+            f"• 자정(KST)이 지나면 내일 다시 {daily_limit}회 수확할 수 있습니다.\n"
+            f"• '군량'에서 사용처(군량 병력·장군 훈련·파방제작·명마 소환)를 확인하십시오.",
             [qr("군량"), qr("파방제작"), qr("내정보"), qr("둔전")],
         )
     base = random.randint(FOOD_FARM_BASE_MIN, FOOD_FARM_BASE_MAX)
@@ -6857,43 +7370,47 @@ def _cmd_farm(db, player, now):
         player["farm_count"] = 0
     player["farm_count"] = int(player.get("farm_count", 0) or 0) + 1
     player["food"] = int(player.get("food", 0) or 0) + gained
-    remaining = max(0, FOOD_FARM_DAILY_LIMIT - player["farm_count"])
+    remaining = max(0, daily_limit - player["farm_count"])
 
     flavor = FARM_FLAVOR_LINES[(player["farm_count"] - 1) % len(FARM_FLAVOR_LINES)]
     bonus_detail = territory_food_bonus_text(breakdown)
     if raw_bonus > bonus:
         bonus_detail += f" (상한 {FOOD_TERRITORY_BONUS_CAP}석 적용)"
     lines = [
-        f"🌾 [둔전 수확 — 하루 {FOOD_FARM_DAILY_LIMIT}회 · 0 G]",
+        f"🌾 [둔전 수확 — 하루 {daily_limit}회 · 0 G]",
         flavor,
         f"• 수확: +{gained}석 (기본 {base}석 + 영지 보너스 {bonus}석)",
         f"• 영지 보너스 +{bonus}석 — {bonus_detail}",
     ]
     if bounty:
         lines.append(f"• ✨ 풍년(대풍)! {subtotal}석 × {FOOD_FARM_BOUNTY_MULT:g} = +{gained}석!")
+    if horse_bonus > 0:
+        lines.append(f"• 🐎 서량 준마: 둔전 +{horse_bonus}회 (하루 {daily_limit}회)")
     lines.extend([
         f"• 보유 군량: {player['food']:,}석",
-        f"• 오늘 남은 둔전: {remaining}/{FOOD_FARM_DAILY_LIMIT}회 (KST 자정 초기화)",
+        f"• 오늘 남은 둔전: {remaining}/{daily_limit}회 (KST 자정 초기화)",
     ])
     return reply("\n".join(lines), [qr("둔전"), qr("군량"), qr("파방제작"), qr("내정보")])
 
 
 def _cmd_food_menu(db, player, now):
-    """[v2.5.0] 군량 메뉴 — 읽기 전용. 사용처는 '군량 병력' · '장군 훈련' · '파방제작' 셋."""
+    """[v2.6.0] 군량 메뉴 — 읽기 전용. 사용처는 '군량 병력' · '장군 훈련' · '파방제작' · '명마 소환'."""
     reply = scene_reply("farm")
     food = int(player.get("food", 0) or 0)
+    limit = farm_daily_limit(player)
     left = farm_remaining_today(player, now)
     lines = [
         "🌾 [군량 — 둔전 · 사용처]",
         f"• 보유 군량: {food:,}석",
-        f"• 오늘 남은 둔전: {left}/{FOOD_FARM_DAILY_LIMIT}회 (하루 3회 · 0 G · KST 자정 초기화)",
+        f"• 오늘 남은 둔전: {left}/{limit}회 (하루 {limit}회 · 0 G · KST 자정 초기화)",
         "• 영지 보너스: 곡창(형주·익주·강하) +15석 / 궁 +12석 / 평야 +10석 / 산 +3석 (상한 100석)",
         "",
         f"1) 군량 병력 — {FOOD_TROOP_COST}석 → 병력 +{FOOD_TROOP_GAIN}명",
         f"2) 장군 훈련 — {GENERAL_TRAIN_FOOD_COST}석 → 대표 장군 XP +{GENERAL_TRAIN_XP}",
         f"3) 파방제작 — {TICKET_FOOD_COST}석 → 파괴방지권 1장",
+        f"4) 명마 소환 — {HORSE_SUMMON_FOOD_COST}석 → 명마 1필 (하루 {HORSE_SUMMON_DAILY_LIMIT}회)",
         "",
-        "명령: '둔전' · '군량 병력' · '장군 훈련' · '파방제작'",
+        "명령: '둔전' · '군량 병력' · '장군 훈련' · '파방제작' · '명마 소환'",
     ]
     return reply(
         "\n".join(lines),
@@ -6906,7 +7423,7 @@ def _food_lack_text(player, need: int, what: str):
     reply = scene_reply("farm")
     return reply(
         f"💸 군량이 부족합니다 — {what}에는 {need}석이 필요합니다. (보유 {food}석)\n"
-        f"• '둔전'으로 군량을 수확하십시오. (하루 {FOOD_FARM_DAILY_LIMIT}회 · 0 G · KST 자정 초기화)",
+        f"• '둔전'으로 군량을 수확하십시오. (하루 {farm_daily_limit(player)}회 · 0 G · KST 자정 초기화)",
         [qr("둔전"), qr("군량"), qr("내정보")],
     )
 
@@ -6924,7 +7441,8 @@ def _cmd_food_troops(db, player, now):
         "🛡️ [군량 병력 — 군량으로 모병]\n"
         f"• 군량 {FOOD_TROOP_COST}석을 풀어 병력 +{FOOD_TROOP_GAIN}명을 모았습니다. (0 G)\n"
         f"• 보유 병력: {player['troops']:,}명\n"
-        f"• 남은 군량: {player['food']:,}석 · 보유 자금: {fmt_gold_full(player['gold'])}",
+        f"• 남은 군량: {player['food']:,}석 · 보유 자금: {fmt_gold_full(player['gold'])}\n"
+        f"• 모병 일일 한도({DAILY_DRAFT_LIMIT}회)와 별도 — 횟수 제한 없이 쓸 수 있습니다.",
         [qr("병력"), qr("모병"), qr("군량"), qr("내정보")],
     )
 
@@ -7007,7 +7525,7 @@ def _cmd_craft_ticket(db, player, now):
         return reply(
             f"🌾 파방제작에 군량이 부족합니다 — {TICKET_FOOD_COST}석이 필요합니다. (보유 {food:,}석)\n"
             f"• 부족 {TICKET_FOOD_COST - food}석\n"
-            f"• '둔전'으로 군량을 수확하십시오. (하루 {FOOD_FARM_DAILY_LIMIT}회 · 0 G · KST 자정 초기화)",
+            f"• '둔전'으로 군량을 수확하십시오. (하루 {farm_daily_limit(player)}회 · 0 G · KST 자정 초기화)",
             [qr("둔전"), qr("군량"), qr("내정보")],
         )
     player["food"] = food - TICKET_FOOD_COST
@@ -7148,7 +7666,7 @@ def _cmd_craft_mystery_map(db, player, now):
         return reply(
             "📜 낡은 지도를 만들 재료가 부족합니다.\n"
             f"• {' / '.join(lack)}\n"
-            f"• '출석'으로 골드를, '둔전'(하루 {FOOD_FARM_DAILY_LIMIT}회 · 0 G)으로 군량을 모으십시오.",
+            f"• '출석'으로 골드를, '둔전'(하루 {farm_daily_limit(player)}회 · 0 G)으로 군량을 모으십시오.",
             [qr("둔전"), qr("출석"), qr("내정보")],
         )
     player["gold"] = gold - SEAL_MAP_GOLD_COST
@@ -7440,8 +7958,8 @@ def _territory_shield_until(db: dict, name: str) -> int:
 
 
 def territory_contest_chance(attacker: dict, defender: dict, ter_lv: int):
-    """(최종%, 기본%, 요새 차감%p) — 전투력 비율 25~85% − (Lv-1)×3%p + 병종 상성(±10%p) + 장군 대결(±15%p), 최종 20~80% 클램프.
-    [v1.8.0] 장군이 없으면 장군 보정은 0이라 기존 수치와 100% 동일."""
+    """(최종%, 기본%, 요새 차감%p) — 전투력 비율 25~85% − (Lv-1)×3%p + 병종 상성(±10%p) + 장군 대결(±15%p) + 명마 버프(백룡구 + / 북방 철갑마 -), 최종 20~80% 클램프.
+    [v1.8.0] 장군이 없으면 장군 보정은 0이라 기존 수치와 100% 동일. [v2.6.0] 명마 미장착 시에도 기존 수치와 100% 동일."""
     a = max(0, calc_power(attacker))
     d = max(0, calc_power(defender))
     total = a + d
@@ -7450,7 +7968,9 @@ def territory_contest_chance(attacker: dict, defender: dict, ter_lv: int):
     fort = max(0, _safe_int(ter_lv, 1) - 1) * CONTEST_FORTIFY_PER_LEVEL
     matchup = troop_matchup_bonus_pct(attacker, defender)
     gen_bonus = general_matchup_bonus(attacker, defender, "contest")
-    final = max(CONTEST_FINAL_MIN, min(CONTEST_FINAL_MAX, base - fort + matchup + gen_bonus))
+    # [v2.6.0] 🐎 백룡구(공격자 승률 +) · 북방 철갑마(방어자 → 상대 승률 -)
+    horse_bonus = horse_bailong_win_bonus(attacker) - horse_ironhorse_defense_malus(defender)
+    final = max(CONTEST_FINAL_MIN, min(CONTEST_FINAL_MAX, base - fort + matchup + gen_bonus + horse_bonus))
     return final, base, fort
 
 
@@ -7468,11 +7988,16 @@ def _cmd_contest_list(db, player, uid, now):
     """'영지쟁탈' — 점령된 다른 주군의 영지 목록(등급·+Lv·주인·세력·보호시간·남은 횟수). 같은 세력 포함, 본인 영지만 제외."""
     today = kst_date_str(now)
     used = _safe_int(player.get("contest_count", 0), 0) if player.get("contest_date") == today else 0
-    left = max(0, DAILY_CONTEST_LIMIT - used)
+    daily_limit = contest_daily_limit(player)
+    left = max(0, daily_limit - used)
     owners = all_territory_owners(db)
     lines = [
         "⚔️ [영지쟁탈 — 점령된 영지 공성 (같은 세력 포함)]",
-        f"• 오늘 남은 쟁탈: {left}/{DAILY_CONTEST_LIMIT}회 · 참전비 {fmt_gold(CONTEST_ENTRY_COST)} · 최소 병력 {CONTEST_MIN_TROOPS}명",
+        f"• 오늘 남은 쟁탈: {left}/{daily_limit}회 · 참전비 {fmt_gold(CONTEST_ENTRY_COST)} · 최소 병력 {CONTEST_MIN_TROOPS}명",
+    ]
+    if daily_limit > DAILY_CONTEST_LIMIT:
+        lines.append(f"• 🐎 적토마: 영지쟁탈 +{daily_limit - DAILY_CONTEST_LIMIT}회 (하루 {daily_limit}회)")
+    lines += [
         f"• 승리: 해당 영지 획득(+Lv 유지) + 3국 점수 +{CONTEST_WIN_WEEK_SCORE} · 패배: 참전비만 소모(검·영지·병력 손실 없음)",
         f"• 쟁탈로 주인이 바뀐 영지는 {CONTEST_SHIELD_SECONDS // 60}분간 재쟁탈 보호",
         "",
@@ -7529,9 +8054,11 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
         player["contest_date"] = today
         player["contest_count"] = 0
     used = _safe_int(player.get("contest_count", 0), 0)
-    if used >= DAILY_CONTEST_LIMIT:
+    daily_limit = contest_daily_limit(player)
+    if used >= daily_limit:
+        extra_txt = f" (🐎 적토마 +{daily_limit - DAILY_CONTEST_LIMIT}회 포함)" if daily_limit > DAILY_CONTEST_LIMIT else ""
         return reply(
-            f"⏳ 주군, 오늘의 영지쟁탈 {DAILY_CONTEST_LIMIT}회를 모두 마치셨습니다. 자정(KST)에 다시 출정할 수 있습니다.",
+            f"⏳ 주군, 오늘의 영지쟁탈 {daily_limit}회를 모두 마치셨습니다.{extra_txt} 자정(KST)에 다시 출정할 수 있습니다.",
             [qr("영지쟁탈"), qr("내정보"), qr("/지도")],
         )
     shield = _territory_shield_until(db, ter_name)
@@ -7562,10 +8089,17 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
     chance, _base, fort = territory_contest_chance(player, old_owner, lv)
     gen_line = general_battle_line(player)
     gen_line = (gen_line + "\n") if gen_line else ""
+    horse_chance_txt = ""
+    _bailong_bonus = horse_bailong_win_bonus(player)
+    _ironhorse_malus = horse_ironhorse_defense_malus(old_owner)
+    if _bailong_bonus:
+        horse_chance_txt += f" · 🐎 백룡구 +{_bailong_bonus:g}%p"
+    if _ironhorse_malus:
+        horse_chance_txt += f" · 🐎 북방 철갑마 -{_ironhorse_malus:g}%p"
     player["gold"] = my_gold - CONTEST_ENTRY_COST
     player["contest_count"] = used + 1
     used_after = used + 1
-    left_after = max(0, DAILY_CONTEST_LIMIT - used_after)
+    left_after = max(0, daily_limit - used_after)
     won = _rng() * 100.0 < chance
     if won:
         old_ters = old_owner.get("territories") or {}
@@ -7583,11 +8117,11 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
             _seal_relocate_if_needed(db, seal)
         intro = (
             f"🏆 영지쟁탈 승리! {own['name']}[{own['faction']}]의 {ter_name}({rank}) +{lv_now}강을 차지했습니다.\n"
-            f"· 승률 {chance:.1f}% (전투력 {calc_power(player):,} vs {calc_power(old_owner):,} · 수비 +{lv_now}강 보정 -{fort:g}%p)\n"
+            f"· 승률 {chance:.1f}% (전투력 {calc_power(player):,} vs {calc_power(old_owner):,} · 수비 +{lv_now}강 보정 -{fort:g}%p{horse_chance_txt})\n"
             f"{gen_line}"
             f"· 참전비 {fmt_gold(CONTEST_ENTRY_COST)} 차감 · 3국 미션 점수 +{CONTEST_WIN_WEEK_SCORE}점\n"
             f"· 🛡️ {ter_name}은(는) {CONTEST_SHIELD_SECONDS // 60}분간 재쟁탈 보호됩니다.\n"
-            f"· 오늘 남은 쟁탈: {left_after}/{DAILY_CONTEST_LIMIT}회 · 보유 자금: {fmt_gold(player['gold'])}"
+            f"· 오늘 남은 쟁탈: {left_after}/{daily_limit}회 · 보유 자금: {fmt_gold(player['gold'])}"
         )
         desc = (
             f"보유 영지 {len(player['territories'])}곳 · {ter_name} +{lv_now}강 그대로 획득\n"
@@ -7601,14 +8135,25 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
             buttons=[btn("영지쟁탈", "영지쟁탈"), btn("내정보", "내정보")],
             quick_replies=default_quick_replies(),
         )
+    # [v2.6.0] 🐎 절영 — 패배 시 참전비 50% 환급 (+5%p×돌파, 상한 75%)
+    refund_pct = horse_jueying_refund_pct(player)
+    refund = (CONTEST_ENTRY_COST * refund_pct // 100) if refund_pct else 0
+    refund_line = ""
+    if refund > 0:
+        player["gold"] = _safe_int(player.get("gold", 0), 0) + refund
+        refund_line = f"· 🐎 절영의 가호! 참전비 {refund_pct}% 환급 +{fmt_gold(refund)} (보유 자금 {fmt_gold(player['gold'])})\n"
     intro = (
         f"🛡️ 영지쟁탈 패배 — {own['name']}[{own['faction']}]의 {ter_name}({rank}) +{lv}강 수비를 뚫지 못했습니다.\n"
-        f"· 승률 {chance:.1f}% (전투력 {calc_power(player):,} vs {calc_power(old_owner):,} · 수비 +{lv}강 보정 -{fort:g}%p)\n"
+        f"· 승률 {chance:.1f}% (전투력 {calc_power(player):,} vs {calc_power(old_owner):,} · 수비 +{lv}강 보정 -{fort:g}%p{horse_chance_txt})\n"
         f"{gen_line}"
         f"· 손실: 참전비 {fmt_gold(CONTEST_ENTRY_COST)}뿐 — 검·영지·병력은 그대로입니다.\n"
-        f"· 오늘 남은 쟁탈: {left_after}/{DAILY_CONTEST_LIMIT}회 · 보유 자금: {fmt_gold(player['gold'])}"
+        f"{refund_line}"
+        f"· 오늘 남은 쟁탈: {left_after}/{daily_limit}회 · 보유 자금: {fmt_gold(player['gold'])}"
     )
-    desc = f"검·영지·병력 손실 없음 · 보유 영지 {len(player['territories'])}곳 그대로 · 남은 자금 {fmt_gold(player['gold'])}"
+    desc = (
+        (f"🐎 절영 환급 +{fmt_gold(refund)} · " if refund else "")
+        + f"검·영지·병력 손실 없음 · 보유 영지 {len(player['territories'])}곳 그대로 · 남은 자금 {fmt_gold(player['gold'])}"
+    )
     return kakao_card(
         title="🛡️ 영지쟁탈 패배… 참전비만 소모",
         description=desc,
@@ -13218,7 +13763,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.5.1 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.6.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -17942,7 +18487,7 @@ def img_duel_frame(token):
 
 FALLBACK_TEXT = (
     "주군, 아직 정해지지 않은 군령입니다. '튜토리얼'을 명하시면 핵심만 짧게 아뢰겠습니다.\n"
-    "주요 군령: 튜토리얼 · 내정보 · 기록 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 병력 · 영지목록 · 영지점령 · 영지강화 · 영지쟁탈 · 출석 · 둔전 · 군량 · 파방제작 · 명장 공방 · 미션 · 확률표 · 랭킹 · 거래소 · 군령 · /지도\n"
+    "주요 군령: 튜토리얼 · 내정보 · 기록 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 병력 · 명마 · 명마 소환 · 영지목록 · 영지점령 · 영지강화 · 영지쟁탈 · 출석 · 둔전 · 군량 · 파방제작 · 명장 공방 · 미션 · 확률표 · 랭킹 · 거래소 · 군령 · /지도\n"
     "천하비무: 천하비무 · 천하비무 랭킹 · /전장 · 장군 · 장군 소환 · 장군 훈련 · 환생"
 )
 
@@ -18081,6 +18626,15 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
             return _cmd_general_equip(db, player, now, u[len(_prefix):].strip())
     if compact_top in ("환생", "각성", "소환권교환"):
         return _cmd_rebirth(db, player, now)
+
+    # ── [v2.6.0] 🐎 명마 — 소환·장착·마구간 (명마 소환 → 명마 장착 → 명마 순으로 판별) ──
+    if compact_top in ("명마소환", "말소환", "말뽑기", "명마뽑기"):
+        return _cmd_horse_summon(db, player, now)
+    for _prefix in ("명마장착", "말장착", "명마선택", "탑승"):
+        if compact_top == _prefix or compact_top.startswith(_prefix):
+            return _cmd_horse_equip(db, player, now, compact_top[len(_prefix):])
+    if compact_top in ("명마", "마구간", "말", "내명마", "명마목록"):
+        return _cmd_horse(db, player, now)
 
     # ── 기본/도움말 ──
     if u == "" or u in ("튜토리얼", "도움말", "가이드", "시작", "처음", "help", "tutorial"):

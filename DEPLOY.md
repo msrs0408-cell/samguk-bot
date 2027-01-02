@@ -6,7 +6,7 @@
 
 저장소에 올릴 파일:
 `app.py` · `requirements.txt` · `Procfile` · `DEPLOY.md`(이 파일, 안 올려도 됨)
-+ `static/` 폴더(무기 5종×20강 `static/weapons/cheongryong|jangpal|bangcheon|cheolcheok|samcheom/01.jpg~20.jpg`(+`00.jpg`), 영지 15장 `static/territories/*.jpg`, 씬 15장 `static/scenes/*.jpg`(v1.6.0 명장 공방 `workshop`·`workshop_forge`·`workshop_quench`·`workshop_legend` 포함), 거래소 아이콘 5장 `static/trade/{gold,food,iron,dragon_stone,protect_ticket}.jpg`)
++ `static/` 폴더(무기 5종×20강 `static/weapons/cheongryong|jangpal|bangcheon|cheolcheok|samcheom/01.jpg~20.jpg`(+`00.jpg`), 영지 15장 `static/territories/*.jpg`, 씬 18장 `static/scenes/*.jpg`, 거래소 아이콘 5장 `static/trade/{gold,food,iron,dragon_stone,protect_ticket}.jpg`, 명마 카드 10장 `static/horses/{chitu,dilu,jueying,zhua,yezhao,wuzhui,bailong,xiliang,jiangdong,ironhorse}.jpg`)
 
 > `static/` 폴더는 저장소 루트(`app.py` 옆)에 그대로 올라가야 `/img/sword.png` · `/img/territory/<영지>.png`가 실사 이미지를 합성합니다. 폴더가 없으면 자동으로 기존 벡터 이미지로 대체됩니다.
 
@@ -327,6 +327,27 @@ Render 무료 플랜은 재배포·재시작마다 `game_save.json`이 지워집
 | 보존 | 골드·군량은 증가만, `iron`/`dragon_stone` 키는 값 0 으로 유지 · 파괴방지권·장군·병력·주간 점수·영지·옥새·`reset_version "2027-01-01-v1"` 100% 불변 |
 
 추가 테스트: `test_app.py` — `TestV251MarketAndWorkshopCleanup` (8건) · 전체 324건 통과.
+
+
+---
+
+## 🐴 v2.6.0 명마 10필 + 모병 하루 5회 제한 (2027-01-02)
+
+은우님 지시 **`🐴 명마 시스템`** · **`군량 30석`** · **`하루 10회`** · **`명마는 버프 주게해줘`** / **`복잡하니까 버프 한개씩만`** · **`하루 모병 제한 넣어줘`** → **`하루 5회`** — 천하비무는 손대지 않았습니다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 명마 10필 | 🔥 천하명마 3% — 적토마 · 🌟 일품 명마 15% — 적로·절영·조황비전·야조옥사자 · ⚡ 준마 32% — 오추마·백룡구·서량 준마 · 🐎 전마 50% — 강동 적마·북방 철갑마 |
+| 명령 | `명마`(마구간·말·내 명마·명마목록) · `명마 소환`(명마소환·말소환·말 뽑기·명마 뽑기 · 군량 30석 · 하루 10회 KST 자정) · `명마 장착 <이름|번호>`(말 장착·명마 선택·탑승) |
+| 중복·돌파 | 첫 획득 = 자동 장착 · 중복 = 자동 돌파(+1~+5돌) · +5돌 중복은 군량 10석 환급 |
+| 버프 (장착 중일 때만) | 적토마 영지쟁탈 +1회(+3돌+2) · 적로 검강화 파괴 15% 생환(최대 25%, 파방·최초방어 미소모) · 절영 영지쟁탈 패배 참전비 50% 환급(최대 75%) · 조황비전 출석 +25%(최대 +50%) · 야조옥사자 모병 비용 -15%(최대 -30%) · 오추마 모병 병력 +2명=12명(최대 +7명) · 백룡구 영지쟁탈 승률 +4%p(최대 +9%p) · 서량 준마 둔전 +1회(+3돌+2) · 강동 적마 검 판매 +8%(최대 +18%) · 북방 철갑마 방어 시 상대 승률 -5%p(최대 -10%p) |
+| ⚔️ 모병 | 하루 5회(10명 1묶음 = 1회 · KST 자정 리셋 · `모병 30` = 3회) · 초과 요청은 자금 차감 없이 거절 · `군량 병력`은 별도 |
+| 명마 카드 | `static/horses/<key>.jpg` 10장(800×400 JPEG · 총 ~686KB) → `/img/horse/<key>.jpg` (화이트리스트, max-age=86400, 외 404) |
+| 내정보 | 대표 장군 아래 `🐎 명마: [등급] 이름 +N돌 · 버프` 한 줄 (없으면 `🐎 명마: 없음`) |
+| 천하 속보 | 적토마(3%) 획득 시 `🐎 [이름], 전설의 [적토마] 획득!` 1줄 |
+| 보존 | 기존 플레이어 데이터 100% 불변 · 새 필드 `horses`·`active_horse`·`horse_date`·`horse_count`·`draft_date`·`draft_count`만 추가 · `reset_version "2027-01-01-v1"`·`legacy_material_comp_version "2027-01-02-v1"` 유지 · 천하비무 무변 |
+
+추가 테스트: `test_app.py` — `TestV260HorsesAndDraftLimit` (12건) · 전체 336건 통과.
 
 ---
 
