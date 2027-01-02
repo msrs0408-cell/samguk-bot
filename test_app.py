@@ -782,11 +782,11 @@ class TestCommandsCardsAndImages(SamgukTestCase):
 
         tutorial = self.all_text(self.post("튜토리얼", "uc"))
         self.assertIn("주군", tutorial)
-        # [v2.4.0] 간소화 튜토리얼 — 카드 + 짧은 말풍선 1개(세 기둥 + 웹 + 확인 명령)
+        # [v2.8.1] 은우님 원문 튜토리얼 — 카드 + 말풍선 2개(1️⃣~3️⃣ / 4️⃣~6️⃣)
         self.assertIn("삼국의 서막 입문 안내", tutorial)
-        for cmd in ("출석", "둔전", "군량", "검강화", "진급", "검판매", "모병", "영지점령", "영지강화",
-                    "영지쟁탈", "파방강화", "파방제작", "천하비무", "천하비무 랭킹", "공방",
-                    "/지도", "/거래소", "/전장", "내정보", "기록", "도움말"):
+        for cmd in ("출석", "둔전", "국가 업무", "군량", "검강화", "파방강화", "파괴방지권", "검판매",
+                    "확률표", "진급", "모병", "영지", "영지점령", "영지쟁탈", "환생",
+                    "장군 소환", "장군", "장군 훈련", "천하비무"):
             self.assertIn(cmd, tutorial, f"튜토리얼에 '{cmd}' 안내")
         for gone in ("의뢰", "토벌", "화계", "보급", "철강화", "숫돌", "군량 환전",
                      "전쟁", "약탈", "채굴", "대장간", "현철", "용린석", "창병", "방패병", "궁수", "삼각상성"):
@@ -1533,7 +1533,7 @@ class TestV11Income(SamgukTestCase):
             self.assertNotIn(gone, labels)
         self.post("내정보", "tut-v11")
         tut = self.all_text(self.post("튜토리얼", "tut-v11"))
-        for cmd in ("출석", "파방강화", "파방제작", "천하비무", "내정보", "기록", "/전장"):
+        for cmd in ("출석", "파방강화", "검판매", "천하비무", "영지점령", "환생", "장군 훈련"):
             self.assertIn(cmd, tut)
         for gone in ("의뢰", "토벌", "화계", "보급", "철강화", "숫돌", "군량 환전"):
             self.assertNotIn(gone, tut)
@@ -2088,16 +2088,16 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 기본 500만 불변")
         self.assertEqual(samguk.SELL_PRICES[20], 200_000_000, "20강 판매가 2억 불변")
         tut = self.all_text(self.post("튜토리얼", "pm-doc"))
-        for text in ("파방강화", "파방제작", "천하비무"):
+        for text in ("파방강화", "파괴방지권 제작", "천하비무"):
             self.assertIn(text, tut)
         self.assertNotIn("파방 켬", tut, "간소화 튜토리얼은 자동 파방 설정을 나열하지 않는다")
         fb = self.all_text(self.post("알수없는명령", "pm-doc"))
@@ -2661,9 +2661,9 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
@@ -2689,15 +2689,15 @@ class TestV12FoodAndIron(SamgukTestCase):
             ["내정보", "검강화", "출석", "둔전", "군량", "모병", "명마", "영지쟁탈", "천하비무", "/지도"],
         )
         self.assertEqual(len(labels), 10)
-        # 튜토리얼·폴백 안내 — v2.4.0 간소화: 말풍선 1개(<=450자), 삭제 기능 언급 없음
+        # 튜토리얼·폴백 안내 — [v2.8.1] 은우님 원문 2말풍선(각 1,000자 이내), 삭제 기능 언급 없음
         bubbles = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(bubbles), 1)
-        self.assertLessEqual(len(bubbles[0]), 900)
-        self.assertLessEqual(len(bubbles[0].split("\n")), 10)
+        self.assertEqual(len(bubbles), 2)
+        for b in bubbles:
+            self.assertLessEqual(len(b), 1000)
         uid = "doc-v12"
         self.post("내정보", uid)
         tut = self.all_text(self.post("튜토리얼", uid))
-        for text in ("둔전", "군량", "모병", "영지쟁탈", "파방제작", "파방강화", "/거래소", "/전장", "기록"):
+        for text in ("둔전", "군량", "모병", "영지쟁탈", "파괴방지권 제작", "파방강화", "천하비무", "장군 훈련"):
             self.assertIn(text, tut, text)
         for gone in ("철강화", "숫돌", "의뢰", "토벌", "화계", "군량 환전", "보급",
                      "전쟁", "약탈", "채굴", "대장간", "현철", "용린석", "창병", "방패병", "궁수", "삼각상성"):
@@ -3011,20 +3011,20 @@ class TestV13SceneArtwork(SamgukTestCase):
             self.assertEqual(self.cards(r_gone), [], gone_cmd)
             self.assertEqual(self.all_text(r_gone), samguk.REMOVED_FEATURE_TEXT, gone_cmd)
         t3 = self.all_text(self.post("튜토리얼", "body-check"))
-        for text in ("삼국의 서막 입문 안내", "둔전", "파방강화", "천하비무", "/지도", "/전장", "기록"):
+        for text in ("삼국의 서막 입문 안내", "둔전", "파방강화", "천하비무", "검판매", "영지쟁탈", "장군 훈련"):
             self.assertIn(text, t3)
         for gone in ("의뢰", "토벌", "화계", "보급", "숫돌", "철강화", "전쟁", "약탈", "채굴", "대장간", "현철", "용린석", "창병"):
             self.assertNotIn(gone, t3)
-        # v2.4.0 간소화 튜토리얼은 카드 1 + 짧은 말풍선 1 = outputs 2개
+        # [v2.8.1] 은우님 원문 튜토리얼은 카드 1 + 말풍선 2 = outputs 3개
         tut = self.post("튜토리얼", "body-check")
-        self.assertEqual(len(tut["template"]["outputs"]), 2)
-        self.assertEqual([list(o)[0] for o in tut["template"]["outputs"]], ["basicCard", "simpleText"])
+        self.assertEqual(len(tut["template"]["outputs"]), 3)
+        self.assertEqual([list(o)[0] for o in tut["template"]["outputs"]], ["basicCard", "simpleText", "simpleText"])
         zero = self.post("내정보", "zero-v13")
         r_zero = self.post("군량 병력", "zero-v13")
         self._assert_scene_card(r_zero, "farm", "군량 병력(보유 0)")
 
     def test_121_scene_fallback_without_https(self):
-        """[v2.4.0] https 없으면 basicCard 없이 simpleText만(≤3), 튜토리얼은 1개 말풍선."""
+        """[v2.4.0] https 없으면 basicCard 없이 simpleText만(≤3), [v2.8.1] 튜토리얼은 2개 말풍선."""
         h_http = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "samguk-bot-1.onrender.com"}
         self.post("내정보", "nf")
         self.set_player("nf", gold=500_000_000, troops=100, food=500, iron=50, dragon_stone=10,
@@ -3041,8 +3041,8 @@ class TestV13SceneArtwork(SamgukTestCase):
             self.assertTrue(all("simpleText" in o for o in outs), cmd)
             self.assertTrue(self.all_text(r).strip(), cmd)
         tut_http = self.post("튜토리얼", "nf", headers=h_http)
-        self.assertEqual(len(tut_http["template"]["outputs"]), 1)
-        self.assertEqual([list(o)[0] for o in tut_http["template"]["outputs"]], ["simpleText"])
+        self.assertEqual(len(tut_http["template"]["outputs"]), 2)
+        self.assertEqual([list(o)[0] for o in tut_http["template"]["outputs"]], ["simpleText", "simpleText"])
         self.assertIn("둔전", self.all_text(tut_http))
         self.assertIn("파방강화", self.all_text(tut_http))
         with samguk.app.test_request_context("/webhook", headers=BASE_HEADERS):
@@ -3059,42 +3059,50 @@ class TestV13SceneArtwork(SamgukTestCase):
         self.assertEqual(self.all_text(data), "본문")
 
     def test_123_tutorial_rewrite_structure_and_content(self):
-        """[v2.4.0] 튜토리얼 초압축 — 카드 + 짧은 말풍선 1개(<=10줄·<=450자). 삭제 기능 언급 없음."""
+        """[v2.8.1] 은우님 원문 튜토리얼 — 카드 1 + 말풍선 2(1️⃣~3️⃣ / 4️⃣~6️⃣ · 각 1,000자 이내). 삭제 기능 언급 없음."""
         self.post("내정보", "tut-v13")
         r = self.post("튜토리얼", "tut-v13")
         outputs = r["template"]["outputs"]
-        self.assertEqual(len(outputs), 2, "카드 1 + 말풍선 1 = outputs 2개")
-        self.assertEqual([list(o)[0] for o in outputs], ["basicCard", "simpleText"])
+        self.assertEqual(len(outputs), 3, "카드 1 + 말풍선 2 = outputs 3개")
+        self.assertEqual([list(o)[0] for o in outputs], ["basicCard", "simpleText", "simpleText"])
         card = outputs[0]["basicCard"]
         self.assertEqual(card["title"], "📜 삼국의 서막 입문 안내")
         self.assertLessEqual(len(card["description"]), 230)
         self.assertEqual(card["thumbnail"]["imageUrl"], "https://samguk-bot-1.onrender.com/img/scene/tutorial.jpg")
         self.assertTrue(card["thumbnail"]["imageUrl"].endswith("/img/scene/tutorial.jpg"))
         self.assertIs(card["thumbnail"].get("fixedRatio"), True)
-        part = outputs[1]["simpleText"]["text"]
-        self.assertLessEqual(len(part), 900, "카테고리형 튜토리얼 900자 이내")
-        self.assertLessEqual(len(part.split("\n")), 10, "10줄 이내")
-        self.assertLessEqual(len(part), 1000)
+        part1 = outputs[1]["simpleText"]["text"]
+        part2 = outputs[2]["simpleText"]["text"]
+        self.assertLessEqual(len(part1), 1000)
+        self.assertLessEqual(len(part2), 1000)
+        self.assertTrue(part1.startswith("⚔️ [삼국의 서막 — 튜토리얼]"), "1번째 말풍선은 제목부터")
+        self.assertTrue(part2.startswith("4️⃣ 천하 공략"), "2번째 말풍선은 4️⃣부터")
+        self.assertTrue(part2.endswith("• [천하비무] 업뎃중"), "은우님 원문 마지막 줄 유지")
         full = self.all_text(r)
-        for must in ("주군", "성장", "세력", "안전", "명장", "천하비무", "천하비무 랭킹",
-                     "출석", "둔전", "군량", "검강화", "진급", "검판매", "모병", "영지점령", "영지강화",
-                     "영지쟁탈", "파방강화", "파방제작", "장군", "환생", "군량 병력", "장군 훈련", "공방",
-                     "/지도", "/거래소", "/전장", "내정보", "기록"):
+        for must in ("주군", "1️⃣ 군자금 확보", "2️⃣ 신물 단련", "3️⃣ 군사 양성", "4️⃣ 천하 공략",
+                     "5️⃣ 새 시작", "6️⃣ 천하 제패", "출석", "둔전", "국가 업무", "군량", "검강화",
+                     "파방강화", "검판매", "확률표", "진급", "모병", "영지", "영지점령", "영지쟁탈",
+                     "환생", "장군 소환", "장군", "장군 훈련", "천하비무", "파괴방지권", "명마 소환",
+                     "전투력 랭킹 1~4위", "사용됩니다.", "천하 제패"):
             self.assertIn(must, full, f"튜토리얼 누락: {must}")
         for gone in ("의뢰", "토벌", "화계", "적벽", "보급", "철강화", "철파방강화", "숫돌", "군량 환전", "퀴즈", "업적",
-                     "약탈", "전쟁", "채굴", "대장간", "현철", "용린석", "창병", "방패병", "궁수", "삼각상성"):
+                     "약탈", "전쟁", "채굴", "대장간", "현철", "용린석", "창병", "방패병", "궁수", "삼각상성",
+                     "사용됩나다", "(6)", "천하 재패", "1~5위", "복권", "천하복권", "제비", "추첨"):
             self.assertNotIn(gone, full, f"튜토리얼에 남으면 안 될 표현: {gone}")
-        for alias in ("도움말", "가이드", "시작", "help", "tutorial"):
+        for alias in ("도움말", "가이드", "시작", "처음", "help", "tutorial"):
             self.assertEqual(self.all_text(self.post(alias, "tut-v13")), full, alias)
         h_http = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "samguk-bot-1.onrender.com"}
         r_fb = self.post("튜토리얼", "tut-v13", headers=h_http)
         self.assertEqual(self.cards(r_fb), [], "https 없으면 basicCard 금지")
-        self.assertEqual(len(r_fb["template"]["outputs"]), 1)
-        self.assertEqual(r_fb["template"]["outputs"][0]["simpleText"]["text"], part)
+        self.assertEqual(len(r_fb["template"]["outputs"]), 2)
+        self.assertEqual(r_fb["template"]["outputs"][0]["simpleText"]["text"], part1)
+        self.assertEqual(r_fb["template"]["outputs"][1]["simpleText"]["text"], part2)
         bubbles = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(bubbles), 1)
-        self.assertEqual(bubbles, [part])
-        self.assertLessEqual(len(bubbles[0]), 900)
+        self.assertEqual(len(bubbles), 2)
+        self.assertEqual(bubbles, [part1, part2])
+        for b in bubbles:
+            self.assertLessEqual(len(b), 1000)
+            self.assertNotIn("옥새", b)
 
     def test_122_scene_readonly_commands_skip_upstash_set(self):
         mock_srv = _MockUpstashRedis()
@@ -3764,7 +3772,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4406,7 +4414,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -5087,13 +5095,12 @@ class TestV150TradePost(SamgukTestCase):
         # 미등록 사용자에게는 미등록으로 안내
         self.post("내정보", "u3")
         self.assertIn("미등록", self.all_text(self.post("거래소", "u3")))
-        # 튜토리얼 — 거래소·군령 안내 포함, 말풍선 950자 이하, 비밀 단어 없음
+        # 튜토리얼 — [v2.8.1] 은우님 원문 2말풍선, 각 1,000자 이하, 비밀 단어 없음
         tut = self.all_text(self.post("튜토리얼", "u1"))
-        self.assertIn("군령", tut)
-        self.assertIn("거래소", tut)
-        self.assertIn("/거래소", tut)
+        self.assertIn("삼국의 서막 — 튜토리얼", tut)
+        self.assertIn("천하 제패", tut)
         for b in samguk.build_tutorial_bubbles():
-            self.assertLessEqual(len(b), 950)
+            self.assertLessEqual(len(b), 1000)
         self.assertNotIn("옥새", tut)
         self.assertNotIn("옥새", "".join(samguk.build_tutorial_bubbles()))
 
@@ -5783,7 +5790,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -5913,7 +5920,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
 
 
 
@@ -6271,7 +6278,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["scenes"], 18)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7060,20 +7067,22 @@ class TestV160Workshop(SamgukTestCase):
         _check(self.post("없는군령xyz", uid), "폴백")
         self.assertEqual(len(seen), 10)
 
-        # [v2.4.0] 튜토리얼은 짧은 말풍선 1개(<=450자) — 비밀 단어 없음, 핵심 기둥만
+        # [v2.8.1] 은우님 원문 튜토리얼은 2말풍선(각 1,000자 이내) — 비밀 단어 없음
         tut = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(tut), 1)
-        self.assertLessEqual(len(tut[0]), 900)
-        self.assertNotIn("옥새", tut[0])
-        for core in ("검강화", "파방강화", "천하비무", "/지도", "/거래소", "/전장", "기록"):
-            self.assertIn(core, tut[0])
+        self.assertEqual(len(tut), 2)
+        tut_join = "\n".join(tut)
+        for b in tut:
+            self.assertLessEqual(len(b), 1000)
+        self.assertNotIn("옥새", tut_join)
+        for core in ("검강화", "파방강화", "천하비무", "영지점령", "환생", "장군 훈련"):
+            self.assertIn(core, tut_join)
         # 폴백 도움말에 명장 공방
         self.assertEqual(samguk.FALLBACK_TEXT, "주군, 정해지지 않은 군령입니다.")
 
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["scenes"], 18)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -7492,7 +7501,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
@@ -7509,18 +7518,17 @@ class TestV170TroopClasses(SamgukTestCase):
             for bad in troop_banned:
                 self.assertNotIn(bad, raw, f"{cmd}: 비밀 누설 {bad}")
 
-        # 튜토리얼: '옥새' 계열 0 + 간소화 말풍선 1개(10줄·420자 이내), 병종 상성 없음
+        # 튜토리얼: '옥새' 계열 0 + [v2.8.1] 말풍선 2개(각 1,000자 이내), 병종 상성 없음
         tut_data = self.post("튜토리얼", uid)
         tut_raw = json.dumps(tut_data, ensure_ascii=False)
         for bad in ("옥새", "전국", "인장", "imperial_seal", "holder", "seal", "discoveries", "fatigue", "mystery"):
             self.assertNotIn(bad, tut_raw, f"튜토리얼 누설: {bad}")
         bubbles = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(bubbles), 1)
+        self.assertEqual(len(bubbles), 2)
         for b in bubbles:
-            self.assertLessEqual(len(b), 900)
-            self.assertLessEqual(len(b.split("\n")), 10)
+            self.assertLessEqual(len(b), 1000)
         self.assertIn("병력", bubbles[0])
-        self.assertNotIn("삼각상성", bubbles[0])
+        self.assertNotIn("삼각상성", "\n".join(bubbles))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -7560,9 +7568,9 @@ class TestV181ArenaRig(SamgukTestCase):
 
     # ── 01: 버전 · 파이터 리그 메타(내 편 + 상대) · cue_kind · 0 비밀 누설 ──────
     def test_v181_01_fighter_rig_metadata_and_cue_kind(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
         self._give_general("u1", "여포", stars=2, level=10)
@@ -7724,9 +7732,9 @@ class TestV182SpriteArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.2 · 스프라이트 11종 파일(투명 WebP, 높이 560px, 폴더 < 1.5MB) ──────
     def test_v182_01_version_and_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 29)  # [v2.2.0] 기존 11 + 고유 원화 18
         self.assertTrue({"lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan",
                          "zhouyu", "wei_elite", "shu_elite", "wu_elite", "wanderer"}.issubset(set(samguk.SPRITE_IDLE_KEYS)))
@@ -8197,9 +8205,9 @@ class TestV183AttackPoseArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.3 · 공격 포즈 11종 파일(투명 WebP, 높이 560px) · idle 유지 · 폴더 < 2MB ──
     def test_v183_01_version_and_attack_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 29)
         self.assertEqual(len(samguk.SPRITE_ATK_KEYS), 29)
         self.assertEqual(set(samguk.SPRITE_ATK_KEYS), {k + "_atk" for k in samguk.SPRITE_IDLE_KEYS})
@@ -8377,9 +8385,9 @@ class TestV220ArtExpansion(SamgukTestCase):
 
     # ── 01: 버전 2.2.0 · /health ──────────────────────────────────────────────
     def test_v220_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -8566,7 +8574,7 @@ class TestV220ArtExpansion(SamgukTestCase):
     # ── 08: /전장 프런트엔드 — 무대 로더·배지·초상화·스마트 지연 프리로드·VFX 8종·poseBlend ──
     def test_v220_08_arena_page_frontend_features(self):
         _c, page, _csrf = self._client_and_page()
-        self.assertIn("삼국의 서막 v2.8.0", page)
+        self.assertIn("삼국의 서막 v2.8.1", page)
         for must in ("v2.4.0", 'id="stageLabel"', 'id="lPortrait"', 'id="rPortrait"',
                      "STAGE_SCENE_SRC", "duel_bg_key", "duel_bg_label", "stageLabel",
                      "function applyStageFromState(st)", "function ensureStageBg(key)", "function ensureFighterSprites(key)",
@@ -8721,7 +8729,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 01: 버전 · 씬 18종 · 명장 22인 4등급 카탈로그 ─────────────────────────
     def test_v180_01_version_scenes_and_general_catalog(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         self.assertEqual(len(samguk.SCENE_ASSETS), 18)
         for key in ("fire_attack", "general_summon", "duel"):
             self.assertIn(key, samguk.SCENE_ASSETS)
@@ -8732,7 +8740,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             im = Image.open(path)
             self.assertEqual(im.size, (800, 400), key)
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["scenes"], 18)
         # 등급 4단계 + 확률 합 100%
         self.assertEqual(samguk.GENERAL_GRADES, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
@@ -10260,9 +10268,9 @@ class TestV184LivePvPRooms(SamgukTestCase):
 
     # ── 01: 버전 · NON_PLAYER_DB_KEYS · 기본값 · players 불변 ─────────────────
     def test_v184_01_version_non_player_key_and_players_unchanged(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertIn("pvp_rooms", samguk.NON_PLAYER_DB_KEYS)
         self.assertEqual(samguk.PVP_ROOMS_KEY, "pvp_rooms")
         self.assertNotIn("pvp_rooms", [k for k, _ in samguk.player_items({"pvp_rooms": {"ABCD": {}}, "u1": {"name": "가"}})])
@@ -10962,9 +10970,9 @@ class TestV185SwingPolish(SamgukTestCase):
 
     # ── 01: 버전 1.8.5 · /health ────────────────────────────────────────────────
     def test_v185_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
 
@@ -11070,9 +11078,9 @@ class TestV190SmoothAnim(SamgukTestCase):
 
     # ── 01: 버전 1.9.0 · /health ────────────────────────────────────────────────
     def test_v190_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -11414,9 +11422,9 @@ class TestV191BossTicketCap(SamgukTestCase):
 
     # ── 01: 버전 · 상수 · 기존 여포 스탯 보존 ─────────────────────────────────
     def test_v191_01_version_constant_and_boss_stats_untouched(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertEqual(samguk.DUEL_AI_DAILY_TICKET_CAP, 3)
@@ -11606,7 +11614,7 @@ class TestV191BossTicketCap(SamgukTestCase):
         self.assertEqual(r.status_code, 302)
         page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
         self.assertIn("파방 1장(첫 승) + ' + (t.boss_ticket_rate || 35) + '% 추가 (하루 최대 ' + (t.boss_ticket_cap || 3) + '장)", page)
-        self.assertIn("삼국의 서막 v2.8.0", page)
+        self.assertIn("삼국의 서막 v2.8.1", page)
         # /전장/state — boss_tickets_today / boss_ticket_cap 노출
         st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
         self.assertTrue(st.get("ok"))
@@ -11682,9 +11690,9 @@ class TestV200SkillVfx(SamgukTestCase):
 
     # ── 01: 버전 2.0.0 · /health ────────────────────────────────────────────────
     def test_v200_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -11954,9 +11962,9 @@ class TestV210PaintedVfx(SamgukTestCase):
 
     # ── 01: 버전 2.1.0 · /health ────────────────────────────────────────────
     def test_v210_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -11983,7 +11991,7 @@ class TestV210PaintedVfx(SamgukTestCase):
     # ── 03: /전장 페이지 — 8종 참조 · screen 합성 · BACK/FRONT 레이어 순서 ───
     def test_v210_03_arena_screen_compositing_and_layer_order(self):
         _c, page = self._client_and_page()
-        self.assertIn("삼국의 서막 v2.8.0", page)
+        self.assertIn("삼국의 서막 v2.8.1", page)
         self.assertIn("v2.4.0", page)
         # 8종 프리로드 참조 + SIG_SPRITE 매핑
         for k in self.VFX_KEYS:
@@ -12172,7 +12180,7 @@ class TestV221OneTimeArenaReset(SamgukTestCase):
         fixture = self._fixture()
         mock.data["samguk:db:v1"] = json.dumps(fixture, ensure_ascii=False)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["players"], 3)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -12968,7 +12976,7 @@ class TestV230GeneralRankingOverhaul(SamgukTestCase):
         self.assertEqual(samguk._duel_rating_of(db["keep-a"]), 1121)
         # /health 집계 — arena_score_total 은 레이팅 미러 합
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertTrue(h["arena_reset_marker_ok"])
         self.assertEqual(h["arena_score_total"], 1121 + 1100)
 
@@ -13326,12 +13334,12 @@ class TestV240Masterpiece(SamgukTestCase):
         ft = menu_texts["대장간"]
         self.assertEqual(ft, samguk.REMOVED_FEATURE_TEXT)
         self.assertNotIn("낡은 지도", ft)
-        # 튜토리얼 — 정확히 1개 말풍선, 10줄 이내, 420자 이내
+        # 튜토리얼 — [v2.8.1] 정확히 2개 말풍선, 각 1,000자 이내
         tut = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(tut), 1)
-        self.assertLessEqual(len(tut[0]), 900)
-        self.assertLessEqual(len(tut[0].split("\n")), 10)
-        self.assertEqual(len(self.post("튜토리얼", "u-del")["template"]["outputs"]), 2, "카드 1 + 말풍선 1")
+        self.assertEqual(len(tut), 2)
+        for b in tut:
+            self.assertLessEqual(len(b), 1000)
+        self.assertEqual(len(self.post("튜토리얼", "u-del")["template"]["outputs"]), 3, "카드 1 + 말풍선 2")
         # 유지 기능 — 정상 동작(삭제 안내 아님)
         for cmd in ("출석", "검강화", "파방강화", "검판매", "진급", "모병", "병력", "영지목록", "영지쟁탈",
                     "미션", "확률표", "랭킹", "군량", "군량 병력", "둔전", "파방제작",
@@ -13443,7 +13451,7 @@ class TestV240Masterpiece(SamgukTestCase):
                      "secRank", "rankSubOverall", "rankSubChamp", "rankSubTab.on { color:#1a1208 !important;",
                      "word-break: keep-all", "overflow-wrap: break-word", "white-space:nowrap",
                      ".portrait.s28", ".portrait.s46", "portraitHtml(r.general_sprite, 's28')", "portraitHtml(_cskey, 's46')",
-                     "SPRITE_PORTRAIT_POS", "addEmberAura", "삼국의 서막 v2.8.0"):
+                     "SPRITE_PORTRAIT_POS", "addEmberAura", "삼국의 서막 v2.8.1"):
             self.assertIn(must, page, must)
         self.assertEqual(page.count('data-tab='), 2, "탭은 정확히 2개")
         for gone in ("tabFire", "secFire", "fireCanvas", "bFireStart", "적벽 화계", "적벽 화공",
@@ -13698,7 +13706,7 @@ class TestV240Masterpiece(SamgukTestCase):
         self.assertEqual(samguk.player_count(db), 2, "플레이어 수 불변")
         self.assertEqual(set(db.keys()), before_keys, "새 최상위 DB 키 없음(속보는 duel_ranking_state.feed 안에)")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["players"], 2)
         self.assertTrue(h["arena_reset_marker_ok"])
         self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
@@ -13849,13 +13857,12 @@ class TestV250FourCurrencyAndUnifiedContest(SamgukTestCase):
         self.assertEqual(len(self.post("내정보", uid)["template"]["outputs"]), 1)
 
         tut = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(tut), 1)
-        self.assertLessEqual(len(tut[0]), 900)
-        self.assertLessEqual(len(tut[0].split("\n")), 10)
+        self.assertEqual(len(tut), 2, "[v2.8.1] 은우님 원문 2말풍선")
+        for b in tut:
+            self.assertLessEqual(len(b), 1000)
         tut_text = self.all_text(self.post("튜토리얼", uid))
-        for must in ("출석", "검강화", "진급", "검판매", "둔전", "군량", "군량 병력", "장군 훈련", "파방제작",
-                     "모병", "영지점령", "영지강화", "영지쟁탈", "명장 공방", "천하비무", "/지도", "/거래소",
-                     "/전장", "내정보", "기록"):
+        for must in ("출석", "검강화", "진급", "검판매", "둔전", "군량", "장군 훈련", "파괴방지권",
+                     "모병", "영지점령", "영지쟁탈", "천하비무", "확률표", "환생", "장군 소환"):
             self.assertIn(must, tut_text, must)
         for gone in ("의뢰소", "토벌", "화계", "철강화", "숫돌", "군량환전", "군량 환전", "보급", "전쟁", "약탈",
                      "채굴", "현철", "용린석", "창병", "방패병", "궁수", "삼각상성"):
@@ -14007,7 +14014,7 @@ class TestV250FourCurrencyAndUnifiedContest(SamgukTestCase):
         self.assertEqual((offers[0]["give_type"], offers[0]["want_type"]), ("dragon_stone", "gold"))
 
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["status"], "ok")
         self.assertEqual(h["storage_ok"], True)
         self.assertTrue(h["arena_reset_marker_ok"])
@@ -14024,7 +14031,7 @@ class TestV250FourCurrencyAndUnifiedContest(SamgukTestCase):
         r_login = c.post("/%EC%A0%84%EC%9E%A5/login", data={"name": name, "password": "pw-2500"}, headers=BASE_HEADERS)
         self.assertEqual(r_login.status_code, 302)
         page = c.get("/%EC%A0%84%EC%9E%A5", headers=BASE_HEADERS).get_data(as_text=True)
-        self.assertIn("삼국의 서막 v2.8.0", page)
+        self.assertIn("삼국의 서막 v2.8.1", page)
         self.assertNotIn("삼국의 서막 v2.4.0", page)
 
 
@@ -14351,7 +14358,7 @@ class TestV251MarketAndWorkshopCleanup(SamgukTestCase):
         # /health — 집계 수치만 (이름·UID 없음)
         raw = self.client.get("/health").get_data(as_text=True)
         h = json.loads(raw)
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["legacy_comp_version"], "2027-01-02-v1")
         self.assertTrue(h["legacy_comp_marker_ok"])
         self.assertFalse(h["legacy_comp_applied_on_boot"], "재시작 후에는 재실행 없음")
@@ -14459,7 +14466,7 @@ class TestV251MarketAndWorkshopCleanup(SamgukTestCase):
         resp = self.client.get("/health")
         h = resp.get_json()
         raw = resp.get_data(as_text=True)
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["players"], 2)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -14564,7 +14571,7 @@ class TestV260HorsesAndDraftLimit(SamgukTestCase):
 
     # ── 01: 상수 · 확률 · 카드 화이트리스트 ────────────────────────────────────
     def test_v260_01_constants_rates_and_art_whitelist(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         self.assertEqual(samguk.DAILY_DRAFT_LIMIT, 5)
         self.assertEqual(samguk.HORSE_SUMMON_FOOD_COST, 30)
         self.assertEqual(samguk.HORSE_SUMMON_DAILY_LIMIT, 10)
@@ -14605,14 +14612,14 @@ class TestV260HorsesAndDraftLimit(SamgukTestCase):
         self.assertEqual(labels, ["내정보", "검강화", "출석", "둔전", "군량", "모병", "명마",
                                   "영지쟁탈", "천하비무", "/지도"])
         tut = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(tut), 1)
-        self.assertLessEqual(len(tut[0]), 900)
-        self.assertLessEqual(len(tut[0].split("\n")), 10)
-        self.assertIn("명마", tut[0])
-        self.assertIn("명마 소환", tut[0])
-        # [v2.7.0] 모병 한도 랭킹 차등 — 튜토리얼도 짧게 반영
-        self.assertIn("1~4위 5회", tut[0])
-        self.assertIn("5위 이하 10회", tut[0])
+        self.assertEqual(len(tut), 2)
+        for b in tut:
+            self.assertLessEqual(len(b), 1000)
+        tut_all = "\n".join(tut)
+        self.assertIn("명마", tut_all)
+        self.assertIn("명마 소환", tut_all)
+        # [v2.7.0 → v2.8.1] 모병 한도 랭킹 차등 — 은우님 원문 튜토리얼에도 '1~4위' 반영
+        self.assertIn("전투력 랭킹 1~4위", tut_all)
 
     # ── 02: 소환 확률 경계 — 결정적 RNG ──────────────────────────────────────
     def test_v260_02_roll_horse_rates_and_pools(self):
@@ -15213,7 +15220,7 @@ class TestV260HorsesAndDraftLimit(SamgukTestCase):
         # /health
         h = self.client.get("/health").get_json()
         self.assertEqual(h["status"], "ok")
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertTrue(h["storage_ok"])
         self.assertTrue(h["arena_reset_marker_ok"])
         self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
@@ -15231,7 +15238,7 @@ class TestV260HorsesAndDraftLimit(SamgukTestCase):
                          headers=BASE_HEADERS)
         self.assertEqual(r_login.status_code, 302)
         page = c.get("/%EC%A0%84%EC%9E%A5", headers=BASE_HEADERS).get_data(as_text=True)
-        self.assertIn("삼국의 서막 v2.8.0", page)
+        self.assertIn("삼국의 서막 v2.8.1", page)
         self.assertNotIn("삼국의 서막 v2.5.1", page)
         # 공개 화면 200
         for path in ("/지도", "/거래소"):
@@ -15356,7 +15363,7 @@ class TestV270ReserveStackAndNoAutoAscend(SamgukTestCase):
 
     # ── 01: 상수 · 장군 0명/1명일 때 기존 계산 100% 동일 ─────────────────────
     def test_v270_01_constants_and_zero_or_one_general_identical(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         self.assertEqual(samguk.GENERAL_RESERVE_STACK_RATE, 0.20)
         self.assertEqual(samguk.DAILY_DRAFT_TOP_RANK, 4)
         self.assertEqual(samguk.DAILY_DRAFT_LIMIT_TOP, 5)
@@ -15636,7 +15643,7 @@ class TestV270ReserveStackAndNoAutoAscend(SamgukTestCase):
         samguk.reset_storage_state()
         h = self.client.get("/health").get_json()
         self.assertEqual(h["status"], "ok")
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["players"], 13)
         self.assertTrue(h["storage_ok"])
         self.assertIsNone(h["storage_error"])
@@ -15674,7 +15681,7 @@ class TestV270ReserveStackAndNoAutoAscend(SamgukTestCase):
         samguk.reset_storage_state()
         h2 = self.client.get("/health").get_json()
         self.assertEqual(h2["players"], 13)
-        self.assertEqual(h2["version"], "2.8.0")
+        self.assertEqual(h2["version"], "2.8.1")
         self.assertFalse(h2["legacy_comp_applied_on_boot"])
         self.assertTrue(h2["legacy_comp_marker_ok"])
         self.assertTrue(h2["arena_reset_marker_ok"])
@@ -15686,7 +15693,7 @@ class TestV270ReserveStackAndNoAutoAscend(SamgukTestCase):
                      data={"name": p1name, "password": "pw-2700"}, headers=BASE_HEADERS)
         self.assertEqual(rl.status_code, 302)
         page = cc.get("/" + urllib.parse.quote("전장"), headers=BASE_HEADERS).get_data(as_text=True)
-        self.assertIn("삼국의 서막 v2.8.0", page)
+        self.assertIn("삼국의 서막 v2.8.1", page)
         self.assertNotIn("삼국의 서막 v2.6.0", page)
         # app.py 내 옛 자동 환생/자동 획득 문구 잔존 없음
         with open(os.path.join(HERE, "app.py"), "r", encoding="utf-8") as f:
@@ -15855,36 +15862,35 @@ class TestV270ReserveStackAndNoAutoAscend(SamgukTestCase):
             self.assertIn(must, t3, must)
         self.assertIn("📊 완료 0/7 · 남은 항목 7개", t3)
 
-    # ── 08: 📜 튜토리얼 카테고리형 · ❓ 이상한 명령 한 줄 폴백 ────────────────
+    # ── 08: 📜 튜토리얼 교체(v2.8.1 은우님 원문) · ❓ 이상한 명령 한 줄 폴백 ────────────────
     def test_v270_08_tutorial_categorized_and_simple_fallback(self):
         tut = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(tut), 1, "1말풍선")
-        text = tut[0]
-        self.assertLessEqual(len(text), 1000)
-        self.assertLessEqual(len(text.split("\n")), 10)
-        self.assertGreaterEqual(len(text), 400, "카테고리형 가독성 분량")
-        for must in ("주군", "📋 기본", "내정보", "국가업무", "기록", "랭킹", "미션", "출석", "확률표",
-                     "검 강화", "검강화", "판매", "검판매", "진급", "환생", "방지권", "파방제작", "파방강화",
-                     "둔전", "군량", "군량 병력", "병력", "모병", "랭킹 1~4위 5회", "5위 이하 10회",
-                     "장군", "장군 소환", "장군 장착", "장군 훈련", "보유 장군 20% 자동 중첩",
-                     "명마", "명마 소환", "명마 장착",
-                     "영지목록", "영지쟁탈", "영지강화", "천하비무", "천하비무 랭킹", "천하비무 방",
-                     "/지도", "/거래소", "/전장", "명장 공방", "공방", "제작", "도안", "도움말"):
+        self.assertEqual(len(tut), 2, "[v2.8.1] 2말풍선")
+        for b in tut:
+            self.assertLessEqual(len(b), 1000)
+        text = "\n\n".join(tut)
+        self.assertGreaterEqual(len(text), 400, "은우님 원문 튜토리얼 분량")
+        self.assertTrue(tut[0].startswith("⚔️ [삼국의 서막 — 튜토리얼]"), "1번째 말풍선 제목")
+        self.assertTrue(tut[1].startswith("4️⃣ 천하 공략"), "2번째 말풍선은 4️⃣부터")
+        for must in ("주군", "1️⃣ 군자금 확보", "2️⃣ 신물 단련", "3️⃣ 군사 양성", "4️⃣ 천하 공략",
+                     "5️⃣ 새 시작", "6️⃣ 천하 제패",
+                     "출석", "둔전", "국가 업무", "군량", "검강화", "파방강화", "파괴방지권", "검판매",
+                     "확률표", "진급", "모병", "전투력 랭킹 1~4위", "영지", "영지점령", "영지쟁탈",
+                     "환생", "장군 소환", "장군", "장군 훈련", "천하비무", "• [천하비무] 업뎃중",
+                     "사용됩니다.", "천하 제패"):
             self.assertIn(must, text, must)
         for gone in ("의뢰소", "토벌", "적벽", "화계", "보급", "철강화", "숫돌", "군량 환전", "채굴",
-                     "대장간", "약탈", "전쟁", "병종", "창병", "방패병", "궁수", "삼각상성", "현철", "용린석", "옥새"):
+                     "대장간", "약탈", "전쟁", "병종", "창병", "방패병", "궁수", "삼각상성", "현철", "용린석",
+                     "옥새", "복권", "천하복권", "제비", "추첨",
+                     "사용됩나다", "(6)", "천하 재패", "1~5위"):
             self.assertNotIn(gone, text, gone)
         # 라우팅 일치 — 튜토리얼에 적은 명령은 실제로 폴백/삭제 안내가 아니다
         uid = "v270-tut"
         self.post("내정보", uid)
         self.set_player(uid, gold=100_000_000, food=100, troops=50)
-        for cmd in ("내정보", "국가업무", "기록", "랭킹", "미션", "확률표",
-                    "검강화", "판매", "진급", "환생", "방지권", "파방강화", "파방제작",
-                    "둔전", "군량", "군량 병력", "병력", "모병",
-                    "장군", "장군 소환", "장군 장착", "장군 훈련",
-                    "명마", "명마 소환", "명마 장착",
-                    "영지목록", "영지쟁탈", "영지강화", "천하비무", "천하비무 랭킹", "천하비무 방",
-                    "공방", "공방 도감", "제작"):
+        for cmd in ("출석", "둔전", "국가 업무", "검강화", "파방강화", "검판매", "확률표", "진급",
+                    "모병", "영지", "영지점령", "영지쟁탈", "환생", "장군 소환", "장군", "장군 훈련",
+                    "천하비무"):
             txt = self.all_text(self.post(cmd, uid))
             self.assertNotEqual(txt, samguk.FALLBACK_TEXT, "%s 가 폴백으로 빠짐" % cmd)
             self.assertNotEqual(txt, samguk.REMOVED_FEATURE_TEXT, "%s 가 삭제 안내로 빠짐" % cmd)
@@ -15953,7 +15959,7 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
 
     # ── 01: 상수 · 명칭(현대 도박 용어 0) ────────────────────────────────────
     def test_v280_01_constants_naming_and_no_modern_gambling_words(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         self.assertEqual(samguk.ROYAL_GRANT_STATE_KEY, "royal_grant_state")
         self.assertIn(samguk.ROYAL_GRANT_STATE_KEY, samguk.NON_PLAYER_DB_KEYS)
         self.assertEqual(samguk.ROYAL_GRANT_FIRST_PRIZE, 100_000_000)
@@ -16444,13 +16450,14 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
         self.assertIn("✅ 출석 — 완료 · 연속 1일차", t1)
         self.assertIn("📊 완료 1/7 · 남은 항목 6개", t1)
         self.assertNotIn("천자 하사", t1)
-        # 튜토리얼 — 1말풍선 10줄 이하 · 출석 옆에 영지 세금·천자 하사 · 새 명령어 추가 없음
+        # 튜토리얼 — [v2.8.1] 은우님 원문 2말풍선(각 1,000자 이내) · 복권/제비/추첨/옥새 0 · 새 명령어 추가 없음
         tut = samguk.build_tutorial_bubbles()
-        self.assertEqual(len(tut), 1, "1말풍선")
-        text = tut[0]
-        self.assertLessEqual(len(text), 1000)
-        self.assertLessEqual(len(text.split("\n")), 10)
-        self.assertIn("📋 기본: 내정보 · 국가업무 · 기록 · 랭킹 · 미션 · 출석(영지 세금·천자 하사) · 확률표", text)
+        self.assertEqual(len(tut), 2, "2말풍선")
+        text = "\n\n".join(tut)
+        for b in tut:
+            self.assertLessEqual(len(b), 1000)
+        self.assertIn("⚔️ [삼국의 서막 — 튜토리얼]", text)
+        self.assertIn("전투력 랭킹 1~4위", text)
         for gone in ("복권", "천하복권", "제비", "추첨", "'하사'", "하사 ·", "옥새", "의뢰소", "토벌", "적벽", "대장간"):
             self.assertNotIn(gone, text, gone)
         self.assertNotEqual(self.all_text(self.post("출석", uid)), samguk.FALLBACK_TEXT)
@@ -16458,7 +16465,7 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
 
     # ── 12: APP_VERSION 2.8.0 · 마커 2종·v2.7.0 보존 · /health royal_grant_* ───
     def test_v280_12_version_markers_v270_preserved_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.8.0")
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
         # v2.7.0 기능 보존 (보유 장군 20% 중첩 · 자동 환생 제거 · 모병 랭킹 한도 · 국가업무 · 튜토리얼)
         self.assertEqual(samguk.GENERAL_RESERVE_STACK_RATE, 0.20)
         self.assertEqual((samguk.DAILY_DRAFT_TOP_RANK, samguk.DAILY_DRAFT_LIMIT_TOP, samguk.DAILY_DRAFT_LIMIT_CATCHUP),
@@ -16477,7 +16484,7 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
         self._fixture(players)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["status"], "ok")
-        self.assertEqual(h["version"], "2.8.0")
+        self.assertEqual(h["version"], "2.8.1")
         self.assertEqual(h["players"], 13)
         self.assertTrue(h["storage_ok"])
         self.assertIsNone(h["storage_error"])
@@ -16524,10 +16531,126 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
                      headers=BASE_HEADERS)
         self.assertEqual(rl.status_code, 302)
         page = cc.get("/" + urllib.parse.quote("전장"), headers=BASE_HEADERS).get_data(as_text=True)
-        self.assertIn("삼국의 서막 v2.8.0", page)
+        self.assertIn("삼국의 서막 v2.8.1", page)
         self.assertNotIn("삼국의 서막 v2.7.0", page)
         # 공개 화면 200
         for path in ("/지도", "/거래소"):
             rr = cc.get("/" + urllib.parse.quote(path.strip("/")), headers=BASE_HEADERS)
             self.assertEqual(rr.status_code, 200, path)
             rr.close()
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+class TestV281TutorialReplacement(SamgukTestCase):
+    """[v2.8.1] 📜 은우님 직접 작성 튜토리얼 원문 교체 — 2말풍선(1️⃣~3️⃣ / 4️⃣~6️⃣)
+    · 오타·사실 불일치만 최소 보정('사용됩니다.' · '6️⃣' · '천하 제패' · '1~4위')
+    · '• [천하비무] 업뎃중' 유지 · 복권/천하복권/제비/추첨/옥새 0 · 나머지 명령·DB 무변경.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.now = self.ts(2027, 1, 2, 14, 0, 0)
+        samguk.now_ts = lambda: self.now
+
+    def _labels(self, data):
+        return [q["label"] for q in data["template"].get("quickReplies", [])]
+
+    def test_v281_01_tutorial_text_exact_rules_and_lengths(self):
+        bubbles = samguk.build_tutorial_bubbles()
+        self.assertEqual(len(bubbles), 2, "말풍선 2개(1️⃣~3️⃣ / 4️⃣~6️⃣)")
+        self.assertEqual([len(b) for b in bubbles], [692, 554], "실제 말풍선별 글자 수")
+        for b in bubbles:
+            self.assertLessEqual(len(b), 1000, "카카오 simpleText 1,000자 제한")
+        b1, b2 = bubbles
+        self.assertTrue(b1.startswith("⚔️ [삼국의 서막 — 튜토리얼]"))
+        self.assertTrue(b1.endswith("추천드립니다."))
+        self.assertTrue(b2.startswith("4️⃣ 천하 공략 — [영지], [영지점령], [영지쟁탈]"))
+        self.assertTrue(b2.endswith("• [천하비무] 업뎃중"), "은우님 직접 적으신 '업뎃중' 그대로")
+        # 섹션 분할 — 1~3은 첫 말풍선, 4~6은 두 번째 말풍선
+        for sec in ("1️⃣ 군자금 확보", "2️⃣ 신물 단련", "3️⃣ 군사 양성"):
+            self.assertIn(sec, b1)
+            self.assertNotIn(sec, b2)
+        for sec in ("4️⃣ 천하 공략", "5️⃣ 새 시작", "6️⃣ 천하 제패"):
+            self.assertIn(sec, b2)
+            self.assertNotIn(sec, b1)
+        full = "\n".join(bubbles)
+        # 오타·사실 불일치 최소 보정 4건
+        self.assertIn("사용됩니다.", full)
+        self.assertNotIn("사용됩나다", full)
+        self.assertIn("6️⃣ 천하 제패", full)
+        self.assertNotIn("천하 재패", full)
+        self.assertNotIn("(6)", full)
+        self.assertIn("전투력 랭킹 1~4위는 모병 횟수가 제한되니", full)
+        self.assertNotIn("1~5위", full)
+        self.assertEqual(samguk.DAILY_DRAFT_TOP_RANK, 4, "실제 코드 기준 1~4위")
+        # 원문 유지 — 대괄호 명령어 표기·말투·흐름
+        for must in ("주군, 대업의 첫걸음을 내디딜 때가 왔습니다.",
+                     "• [출석]으로 기본 자금을 획득할 수 있습니다.",
+                     "• [둔전]으로 '군량'을 획득할 수 있습니다.",
+                     "• [국가 업무]로 현재 할 수 있는 업무들을 모두 확인할 수 있습니다.",
+                     "* [둔전]으로 획득하는 '군량'은 '모병, 장군 훈련, 파괴방지권 제작, 명마 소환'에 사용됩니다.",
+                     "• [검강화]로 자금을 사용해 검을 강화해보십시오.",
+                     "• [파방강화]로 검강화 시 터짐을 방지하십시오. 파괴방지권은 오직 터질 때만 발동됩니다.",
+                     "• [검판매] 다른 업무에 자금이 필요할 때 사용하십시오. 검을 0강으로 되돌리고 강화 정도에 따라 재화를 지급받습니다.",
+                     "• [진급] 20강 달성이라는 조건하에 검을 2티어로 올립니다. 2티어 후 강화는 1티어의 강화와 동일하게 진행됩니다.",
+                     "• [모병]으로 병력을 증진하여 전투력을 높이십시오. '모병 10'이 기본 단위이며 10명마다 500만 골드가 필요합니다.",
+                     "* 낮은 전투력은 여러 활동에 제한을 걸 수 있지만, 전투력 랭킹 1~4위는 모병 횟수가 제한되니 그렇다고 무조건 올리지 않는 걸 추천드립니다.",
+                     "• [영지]로 현재 영지들과 영지들의 주인들을 확인하십시오.",
+                     "• [영지점령]으로 주인이 없는 영지를 점령하십시오. 획득한 영지는 [출석] 시 받는 자금의 양을 늘려줍니다.",
+                     "• [영지쟁탈]로 이미 모든 영지에 주인이 존재하거나 원하는 영지에 주인이 있을 경우 쟁탈합니다. 병력과 검 강화 정도에 따라 쟁탈 성공 여부가 결정됩니다.",
+                     "* 영지는 매주 초기화됩니다. 1주일 동안 자금을 모았다 다음 주에 영지를 노려보는 것도 좋은 전략입니다.",
+                     "• [환생] 검의 경지가 2티어 20강에 도달하였을 때 환생하여 '장군 소환권'을 획득할 수 있습니다.",
+                     "• [장군 소환]으로 자신의 첫 장군을 소환하십시오. 장군의 등급은 총 4가지 등급으로 나뉩니다. 자세한 내용은 [장군]으로 확인 가능합니다.",
+                     "• [장군 훈련]으로 자신의 장군을 더욱이 강력하게 만드십시오. 군량 20석 또는 500만 골드를 사용해 훈련할 수 있습니다.",
+                     "• [천하비무] 업뎃중"):
+            self.assertIn(must, full, must)
+        # 사용자 노출 문구 금지어 0건
+        for bad in ("복권", "천하복권", "제비", "추첨", "옥새", "전국옥새", "봉인", "인장",
+                    "의뢰", "토벌", "화계", "적벽", "보급", "철강화", "숫돌", "군량 환전",
+                    "약탈", "전쟁", "채굴", "대장간", "현철", "용린석", "창병", "방패병", "궁수", "삼각상성"):
+            self.assertNotIn(bad, full, bad)
+
+    def test_v281_02_webhook_two_bubbles_aliases_and_other_commands_untouched(self):
+        self.post("내정보", "u281")
+        before = json.dumps(self.get_player("u281"), sort_keys=True)
+        r = self.post("튜토리얼", "u281")
+        outputs = r["template"]["outputs"]
+        self.assertEqual(len(outputs), 3, "basicCard + simpleText 2개")
+        self.assertEqual([list(o)[0] for o in outputs], ["basicCard", "simpleText", "simpleText"])
+        bubbles = samguk.build_tutorial_bubbles()
+        self.assertEqual(outputs[1]["simpleText"]["text"], bubbles[0])
+        self.assertEqual(outputs[2]["simpleText"]["text"], bubbles[1])
+        for o in outputs[1:]:
+            self.assertLessEqual(len(o["simpleText"]["text"]), 1000)
+        # quickReplies — 기존 기본 10개 그대로
+        self.assertEqual(self._labels(r),
+                         ["내정보", "검강화", "출석", "둔전", "군량", "모병", "명마", "영지쟁탈", "천하비무", "/지도"])
+        base = self.all_text(r)
+        for alias in ("도움말", "가이드", "시작", "처음", "help", "tutorial"):
+            self.assertEqual(self.all_text(self.post(alias, "u281")), base, alias)
+        # 튜토리얼은 읽기 전용 — 플레이어 상태 불변
+        self.assertEqual(json.dumps(self.get_player("u281"), sort_keys=True), before)
+        # https 없으면 카드 없이 말풍선 2개 그대로
+        h_http = {"X-Forwarded-Proto": "http", "X-Forwarded-Host": "samguk-bot-1.onrender.com"}
+        r_http = self.post("튜토리얼", "u281", headers=h_http)
+        self.assertEqual(self.cards(r_http), [])
+        self.assertEqual([list(o)[0] for o in r_http["template"]["outputs"]], ["simpleText", "simpleText"])
+        self.assertEqual(self.all_text(r_http), "\n".join(bubbles))
+        # 다른 명령어 응답은 이번 변경과 무관 — 내정보 1말풍선 · 폴백 한 줄 그대로
+        self.assertEqual(len(self.post("내정보", "u281")["template"]["outputs"]), 1)
+        self.assertEqual(self.all_text(self.post("알수없는명령xyz", "u281")), samguk.FALLBACK_TEXT)
+
+    def test_v281_03_version_health_and_markers_preserved(self):
+        self.assertEqual(samguk.APP_VERSION, "2.8.1")
+        self.post("내정보", "v281")
+        h = self.client.get("/health").get_json()
+        self.assertEqual(h["version"], "2.8.1")
+        self.assertEqual(h["status"], "ok")
+        self.assertTrue(h["storage_ok"])
+        self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
+        self.assertTrue(h["arena_reset_marker_ok"])
+        self.assertEqual(h["legacy_comp_version"], "2027-01-02-v1")
+        self.assertTrue(h["legacy_comp_marker_ok"])
+        self.assertIn("royal_grant_entries_today", h)
+        self.assertIn("royal_grant_last_settled_date", h)
+        self.assertEqual(h["players"], 1)
