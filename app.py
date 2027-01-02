@@ -109,6 +109,17 @@
    - 중복 소환 = 자동 돌파(+1~+5돌 · +5돌 중복은 군량 10석 환급) · 첫 명마 자동 장착 · 전용 유화 카드 10장(static/horses/<key>.jpg → /img/horse/<key>.jpg 화이트리스트).
    - ⚔️ 모병 하루 5회 제한(10명 1묶음 = 1회 · KST 자정 리셋 · '군량 병력'은 별도) · 천하비무는 손대지 않음.
    - 기존 플레이어 데이터 100% 보존(새 필드 horses·active_horse·horse_date·horse_count·draft_date·draft_count만 추가).
+23. [v2.7.0 보유 장군 전체 중첩 · 2티어 +20강 자동 초기화(환생) 제거 — 2027-01-02] 은우님 확정 "같아 가능하게 하자" → "📚 3. 보유 장군 전체 중첩 (칸 지정 없이 뽑은 장군 전부 20%씩 자동 합산 · 제일 심플!)" · 2티어 +20강 자동 초기화 없애.
+   - 👑 대표 장군(active_general)은 기존 계산 100% 그대로 — 레벨·돌파·전속 병기 공명(+15%)·관우 검 강화(+35%)·고유 스킬(fx)·치명타 전부 대표 장군만 적용.
+   - 🎴 나머지 보유 장군 전부(reserve)는 각 '등급 기본값 × 레벨(1+0.05×(Lv-1)) × 돌파(1+0.12×돌)'의 20%(GENERAL_RESERVE_STACK_RATE=0.20)를 자동 합산 — 공명·관우 검 강화·고유 스킬·치명타·atk_pct/def_pct는 대표 장군 전용(중첩 제외).
+   - 반영: general_power_bonus(→ calc_power·general_troop_equiv·general_matchup_bonus) · duel_player_stats(hp/atk/def/power/troop_equiv) · general_battle_line '(보유 중첩 +N명 +X)' · '장군' 보유 중첩 한 줄 · '내정보' 대표 장군 줄 '(+중첩 N명)' · '장군 소환'·/전장 소환 '보유 중첩 20% 자동 합산!' 안내.
+   - ⚔️ 2티어 +20강 달성 시 자동 초기화(환생) 삭제 — 검이 초기화되지 않고 2티어 +20강 그대로 유지(enhance_20 주간 점수는 그대로 지급). 원할 때만 직접 '환생'을 입력하면 장군 소환권 +1장 + 1티어 +0강 환생(_cmd_rebirth·_grant_tier2_ascension 유지).
+   - ⚔️ 모병 한도 랭킹 차등 — 은우님 지시 "랭킹 4위까지 모병 5회 나머지 10회". 천하 랭킹('랭킹' 전투력 순) 1~4위(DAILY_DRAFT_TOP_RANK) 하루 5회(DAILY_DRAFT_LIMIT_TOP) · 5위 이하 하루 10회(DAILY_DRAFT_LIMIT_CATCHUP).
+     player_power_rank(db, player)·draft_daily_limit(db, player)가 실시간 순위로 계산(5위→4위 상승 시 남은 0/5회 차단 · 4위→5위 하락 시 즉시 추가 개방 · draft_count/date는 그대로) — 반영: '모병'·'병력'·'군량'·'랭킹'·튜토리얼.
+   - 📋 국가업무 — 은우님 지시 "국가업무라고 오늘 할일 표시하는 명령어도 추가". '국가업무'(업무·할일·오늘할일·일일업무·숙제) — 오늘 살아 있는 일일 항목 7종(출석·둔전·모병·명마 소환·영지쟁탈·천하비무 유저 대결·연습 수련+여포 파방) 남은 횟수 체크리스트(읽기 전용 · 상태 변경 없음 · KST 자정 리셋 기준).
+   - 📜 튜토리얼 카테고리형 재정리 — 은우님 지시 "튜토리얼 명령어 똑바로 정리 잘 정리해줘". 살아 있는 명령어만 7카테고리(기본·검 강화·안전·군량병력·장군명마·영지비무·웹/명장 공방)로 1말풍선(10줄 · 1,000자 이내). 삭제 기능 미노출.
+   - ❓ FALLBACK_TEXT — 은우님 지시 "이상한 거 쳤을 때 주군 정해지지 않은 군령입니다만 표시" → 정확히 "주군, 정해지지 않은 군령입니다." 한 줄만.
+   - 기존 데이터 100% 보존 · 새 최상위 DB 키 없음 · normalize_player 변경 없음.
 
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
@@ -148,7 +159,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -706,7 +717,10 @@ CONTEST_FINAL_MAX = 80.0
 CONTEST_WIN_WEEK_SCORE = 20        # 승리 시 주간 3국 점수 +20
 
 # ── [v2.6.0] ⚔️ 모병 일일 한도 · 🐴 명마 10필 (1필 1버프 · 소환 군량 30석 · 하루 10회) ──
-DAILY_DRAFT_LIMIT = 5              # 모병 하루 5회 (10명 1묶음 = 1회 · KST 자정 초기화 · '군량 병력'은 별도)
+DAILY_DRAFT_LIMIT = 5              # [v2.7.0] 호환용 기본값(랭킹 1~4위 한도) — 실제 한도 계산은 반드시 draft_daily_limit(db, player)
+DAILY_DRAFT_TOP_RANK = 4           # [v2.7.0] 천하 랭킹('랭킹' 전투력 순) 1~4위
+DAILY_DRAFT_LIMIT_TOP = 5          # [v2.7.0] 랭킹 1~4위 — 하루 모병 5회
+DAILY_DRAFT_LIMIT_CATCHUP = 10     # [v2.7.0] 랭킹 5위 이하 — 하루 모병 10회 (추격 보너스)
 HORSE_SUMMON_FOOD_COST = 30        # 명마 소환 1회 — 군량 30석
 HORSE_SUMMON_DAILY_LIMIT = 10      # 명마 소환 하루 10회 (KST 자정 초기화)
 HORSE_MAX_BREAKTHROUGH = 5         # 중복 소환 = 자동 돌파 (+1~+5돌)
@@ -766,7 +780,8 @@ GENERAL_TRAIN_GOLD_COST = 5_000_000  # 장군 훈련 골드 — 500만 G → +10
 GENERAL_TRAIN_XP = 100
 GENERAL_TRAIN_GOLD_DISCOUNT_PCT = 20  # '장군 훈련 골드'는 같은 XP를 500만 G로 (기본 훈련 골드 효율)
 GENERAL_MAX_LEVEL_GOLD = 12_000_000
-TIER2_ASCEND_TICKET = 1            # 2티어 +20강 달성 → 장군 소환권 1장 + 1티어 +0강 초기화
+GENERAL_RESERVE_STACK_RATE = 0.20  # [v2.7.0] 보유 장군 전체 중첩 — 대표 외 보유 장군 각 '등급 기본 × 레벨 × 돌파'의 20% 자동 합산
+TIER2_ASCEND_TICKET = 1            # [v2.7.0] 2티어 +20강 달성 후 직접 '환생' 입력 시에만 장군 소환권 1장 + 1티어 +0강 초기화
 
 # 명장 22인 — 등급·세력·칭호·전속 병기·전용 스킬(효과 수치는 duel/전투력에 실제 반영)
 GENERALS = {
@@ -3208,23 +3223,89 @@ def weapon_resonates(player: dict, gen_name: str) -> bool:
     return w == fav
 
 
+def general_reserve_names(player: dict) -> list:
+    """[v2.7.0] 보유 중첩 장군 — 대표 장군을 제외한 나머지 보유 장군(명장 22인에 있는 이름만).
+    대표 장군이 없으면(장군 0명·잘못된 active_general) 빈 목록 → 기존 전투력·천하비무 100% 보존."""
+    if not isinstance(player, dict):
+        return []
+    ag = active_general_name(player)
+    if not ag:
+        return []
+    gens = player.get("generals") or {}
+    if not isinstance(gens, dict):
+        return []
+    return [gname for gname in gens if gname in GENERALS and gname != ag]
+
+
+def general_reserve_count(player: dict) -> int:
+    """[v2.7.0] 보유 중첩 장군 수 (대표 장군 제외 · 대표가 없으면 0)."""
+    return len(general_reserve_names(player))
+
+
+def _general_owned_mult(st) -> float:
+    """장군 개인 배수 — 레벨(1+0.05×(Lv-1)) × 돌파(1+0.12×돌). 공명·고유 스킬 제외."""
+    st = st if isinstance(st, dict) else {}
+    stars = max(0, min(GENERAL_STAR_MAX, _safe_int(st.get("stars", 0), 0)))
+    level = max(1, min(GENERAL_LEVEL_MAX, _safe_int(st.get("level", 1), 1)))
+    return (1.0 + (level - 1) * GENERAL_LEVEL_BONUS) * (1.0 + stars * GENERAL_STAR_BONUS)
+
+
+def general_reserve_power_bonus(player: dict) -> int:
+    """[v2.7.0] 보유 중첩 장군 전투력 — 대표 외 보유 장군 각 '등급 기본 × 레벨 × 돌파'의 20%.
+    공명·관우 검 강화(+35%)·고유 스킬은 대표 장군 전용(중첩 제외, 중복 폭주 방지).
+    대표 장군이 없으면 0(기존과 동일) · 부동소수 합산 후 1회 반올림."""
+    names = general_reserve_names(player)
+    if not names:
+        return 0
+    gens = player.get("generals") or {}
+    total = 0.0
+    for gname in names:
+        info = GENERAL_GRADE_INFO[GENERALS[gname]["grade"]]
+        total += info["power"] * _general_owned_mult(gens.get(gname)) * GENERAL_RESERVE_STACK_RATE
+    return int(round(total))
+
+
+def general_reserve_troop_equiv(player: dict) -> int:
+    """[v2.7.0] 보유 중첩 장군 체감 병력 — calc_power 기준 1명 = 10 전투력. 중첩이 없으면 0."""
+    bonus = general_reserve_power_bonus(player)
+    return int(round(bonus / 10.0)) if bonus > 0 else 0
+
+
+def general_reserve_duel_bonus(player: dict) -> dict:
+    """[v2.7.0] 천하비무 보유 중첩 보정 — 대표 외 보유 장군 각 등급 hp/atk/def × 레벨 × 돌파의 20% (부동소수 합산).
+    atk_pct/def_pct 버프·공명·치명타·고유 스킬·1회성 효과는 대표 장군 전용(중첩 제외). 대표 장군이 없으면 0."""
+    out = {"hp": 0.0, "atk": 0.0, "def": 0.0}
+    names = general_reserve_names(player)
+    if not names:
+        return out
+    gens = player.get("generals") or {}
+    for gname in names:
+        info = GENERAL_GRADE_INFO[GENERALS[gname]["grade"]]
+        mult = _general_owned_mult(gens.get(gname)) * GENERAL_RESERVE_STACK_RATE
+        out["hp"] += info["hp"] * mult
+        out["atk"] += info["atk"] * mult
+        out["def"] += info["def"] * mult
+    return out
+
+
 def general_power_bonus(player: dict) -> int:
-    """대표 장군의 전투력 보너스 — 대표 장군이 없으면 0(기존 13명 전투력 100% 보존).
-    등급 기본(천하무쌍 5000 / 일품 3000 / 절세 2000 / 선봉 1200) × 레벨(1+0.05×(Lv-1)) × 돌파(1+0.12×돌) × 공명(×1.15) × 관우 검 강화(+35%)."""
+    """전투력 보너스 — 대표 장군이 없으면 0(기존 13명 전투력 100% 보존).
+    [v2.7.0] 대표 장군 100%: 등급 기본(천하무쌍 5000 / 일품 3000 / 절세 2000 / 선봉 1200) × 레벨(1+0.05×(Lv-1))
+      × 돌파(1+0.12×돌) × 공명(×1.15) × 관우 검 강화(+35%) + 나머지 보유 장군 각 20%(general_reserve_power_bonus).
+    1명(대표만)이면 기존과 100% 동일."""
     gname = active_general_name(player)
     if not gname:
         return 0
     st = (player.get("generals") or {}).get(gname) or {}
     info = GENERAL_GRADE_INFO[GENERALS[gname]["grade"]]
-    stars = max(0, min(GENERAL_STAR_MAX, _safe_int(st.get("stars", 0), 0)))
-    level = max(1, min(GENERAL_LEVEL_MAX, _safe_int(st.get("level", 1), 1)))
+    stars, level, _xp = _general_owned_stats(player, gname)
     mult = (1.0 + (level - 1) * GENERAL_LEVEL_BONUS) * (1.0 + stars * GENERAL_STAR_BONUS)
     if weapon_resonates(player, gname):
         mult *= GENERAL_RESONANCE_MULT
     fx = general_effects(gname)
     if fx.get("sword_power_pct"):
         mult *= 1.0 + float(fx["sword_power_pct"]) / 100.0
-    return int(round(info["power"] * mult))
+    return int(round(info["power"] * mult)) + general_reserve_power_bonus(player)
 
 
 def general_troop_equiv(player: dict) -> int:
@@ -3262,7 +3343,12 @@ def general_battle_line(player: dict, label: str = "대표 장군") -> str:
     lv = _safe_int(st.get("level", 1), 1)
     stars = _safe_int(st.get("stars", 0), 0)
     res = " ⭐공명" if weapon_resonates(player, gname) else ""
-    return f"• {label} [{g['grade']}] {gname} Lv.{lv} +{stars}돌{res} — 전투력 +{bonus:,} (병력 +{equiv}명 체감!)"
+    line = f"• {label} [{g['grade']}] {gname} Lv.{lv} +{stars}돌{res} — 전투력 +{bonus:,} (병력 +{equiv}명 체감!)"
+    rcount = general_reserve_count(player)
+    if rcount > 0:
+        # [v2.7.0] 보유 중첩 장군 1명 이상일 때만 덧붙임 (0명이면 기존 문자열 100% 동일)
+        line += f" (보유 중첩 +{rcount}명 +{general_reserve_power_bonus(player):,})"
+    return line
 
 
 def calc_power(player: dict) -> int:
@@ -6010,18 +6096,18 @@ def _route_workshop(player, compact: str, now):
 # 8. 명령어 처리 (모두 충복 '주군' 어조)
 # ──────────────────────────────────────────────────────────────────────────────
 def build_tutorial_bubbles() -> list:
-    """[v2.6.0] 간소화 튜토리얼 — 말풍선 1개(10줄 이내 · 430자 이내). 핵심만 짧게 + 명마 한 줄."""
+    """[v2.7.0] 카테고리형 튜토리얼 — 말풍선 1개(10줄 · 1,000자 이내). 현재 살아 있는 명령어만 정리."""
     text = (
-        "주군, 이것만 아시면 바로 출진하실 수 있습니다.\n"
-        "⚔️ 성장: '출석'·'둔전'으로 골드·군량을 모아 '검강화'→+20강, '진급'→2티어, '검판매'로 골드.\n"
-        "🌾 군량: '군량'에서 '군량 병력'·'장군 훈련'·'파방제작'·'명마 소환'(30석).\n"
-        "🏰 세력: '모병'(하루 5회)·'명마'·'영지점령'·'영지강화'·'영지쟁탈'.\n"
-        "🛡️ 안전: '파방강화'로 파괴 1회 방어 · 파괴방지권은 '파방제작'·'천하비무'.\n"
-        "⚒️ 명장 공방: '공방'·'공방 도감'·'제작 1~8'.\n"
-        "👑 장군: '장군'·'장군 소환'·'장군 훈련'·'환생'.\n"
-        "⚔️ 천하비무: '천하비무' 유저 대결 · '천하비무 랭킹' 관직 승급.\n"
-        "🌐 웹: /지도 · /거래소 · /전장 ('군령 <비밀번호>'로 입장)\n"
-        "📜 확인: '내정보' · '기록' — 자세한 것은 '도움말'."
+        "주군, 지금 쓰실 수 있는 군령을 한눈에 정리해 아뢰겠습니다.\n"
+        "📋 기본: 내정보 · 국가업무 · 기록 · 랭킹 · 미션 · 출석 · 확률표\n"
+        "⚔️ 성장 — 검 강화: 검강화 · 검판매(판매) · 진급 · 환생(2티어 +20강 수동 · 소환권 +1장)\n"
+        "🛡️ 안전 — 방어: 방지권 · 파방강화 · 파방제작\n"
+        "🌾 군량·병력: 둔전 · 군량 · 군량 병력 · 병력 · 모병(랭킹 1~4위 5회 · 5위 이하 10회)\n"
+        "👑 장군·명마: 장군 · 장군 소환 · 장군 장착 · 장군 훈련(보유 장군 20% 자동 중첩) · 명마 · 명마 소환 · 명마 장착\n"
+        "🏰 세력 — 영지·비무: 영지목록 · 영지점령 · 영지쟁탈 · 영지강화 · 천하비무 · 천하비무 랭킹 · 천하비무 방\n"
+        "🌐 웹: /지도 · /거래소 · /전장 (군령 <비밀번호> 입장)\n"
+        "⚒️ 명장 공방: 공방 · 공방 도감(도안) · 제작 1~8\n"
+        "📜 확인: 튜토리얼 · 도움말 · 국가업무로 오늘 할 일 확인"
     )
     return [text]
 
@@ -6059,7 +6145,8 @@ def _cmd_info(db, player, now):
     ]
     _ag = active_general_name(player)
     if _ag and _ag in GENERALS:
-        lines.append(f"👑 대표 장군: {_general_label(player, _ag)}")
+        _gc = general_reserve_count(player)
+        lines.append(f"👑 대표 장군: {_general_label(player, _ag)}" + (f" (+중첩 {_gc}명)" if _gc >= 1 else ""))
     _horse = active_horse_name(player)
     if _horse:
         _hlv = horse_lv(player, _horse)
@@ -6193,38 +6280,36 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
         if new_lv == MAX_ENHANCE_LEVEL:
             add_week_score(player, "enhance_20", now)
             score_note = f"\n🏳️ 20강 달성! 3국 점수 +{MISSION_POINTS['enhance_20']}점"
-        # ── [v1.8.0] 👑 2티어 +20강 달성 → 장군 소환권 +1장 자동 획득 + 1티어 +0강 초기화 ──
+        # ── [v2.7.0] 👑 2티어 +20강 달성 — 자동 초기화 제거: 검은 2티어 +20강 그대로 유지, 원할 때만 직접 '환생' ──
         if tier >= 2 and new_lv == MAX_ENHANCE_LEVEL:
-            old_weapon = weapon
-            player["general_tickets"] = max(0, _safe_int(player.get("general_tickets", 0), 0)) + TIER2_ASCEND_TICKET
-            player["tier2_ascensions"] = max(0, _safe_int(player.get("tier2_ascensions", 0), 0)) + 1
-            new_weapon = random.choice(WEAPONS_T1)
-            player["tier"] = 1
-            player["enhance_level"] = 0
-            player["weapon"] = new_weapon
+            player["enhance_level"] = MAX_ENHANCE_LEVEL
+            player["tier"] = tier
+            player["weapon"] = weapon
             intro = (
                 f"{manual_note}{action_tag} {rates_txt}\n"
                 f"{whet_txt}"
-                f"· {cost_txt} — 2티어 {old_weapon} +{new_lv}강 달성!!\n"
-                f"👑 2티어 +20강 달성 보상: 장군 소환권 +{TIER2_ASCEND_TICKET}장 자동 획득!\n"
-                f"· 신병기 {old_weapon} +20강 → 1티어 {new_weapon} +0강으로 환생(초기화)합니다.\n"
-                f"· 보유 장군 소환권: {player['general_tickets']}장 · 누적 환생: {player['tier2_ascensions']}회\n"
-                f"· {remain_txt}"
+                f"· {cost_txt} — 2티어 {weapon} +{new_lv}강 달성!! (검 유지)\n"
+                f"👑 2티어 {weapon} +{MAX_ENHANCE_LEVEL}강 그대로 유지됩니다 — 검이 초기화되지 않습니다.\n"
+                f"· 원하실 때만 직접 '환생'을 입력하시면 장군 소환권 +{TIER2_ASCEND_TICKET}장 + 1티어 +0강으로 환생합니다.\n"
+                f"· 그대로 계속 쓰시거나 '검판매'로 5억 골드를 받으실 수도 있습니다.\n"
+                f"· {remain_txt}{score_note}"
+            )
+            desc = (
+                f"신병기 {weapon}이(가) +{MAX_ENHANCE_LEVEL}강 경지에 올랐습니다. 검이 초기화되지 않고 2티어 {weapon} +{MAX_ENHANCE_LEVEL}강 그대로 유지됩니다. "
+                f"원하실 때만 직접 '환생' → 장군 소환권 +{TIER2_ASCEND_TICKET}장 · 1티어 +0강. 그대로 쓰거나 '검판매'도 가능합니다."
+                f"{score_note}"
             )
             return kakao_card(
-                title=f"👑 2티어 +20강 달성! 소환권 +{TIER2_ASCEND_TICKET}장",
-                description=(
-                    f"장군 소환권을 {player['general_tickets']}장 보유 중입니다. '장군 소환'으로 천하의 명장을 부르십시오.\n"
-                    f"새 검이 지급되었습니다: {new_weapon} +0강 (1티어)"
-                ),
-                image_url=scene_image_url("general_summon") or get_sword_image_url(1, new_weapon, 0),
+                title=f"👑 2티어 +20강 달성! (환생은 직접 '환생')",
+                description=desc,
+                image_url=get_sword_image_url(tier, weapon, new_lv),
                 intro_text=intro,
-                buttons=[btn("장군 소환", "장군 소환"), btn("내정보", "내정보")],
+                buttons=[btn("환생", "환생"), btn("내정보", "내정보")],
                 quick_replies=enhance_quick_replies(player),
             )
         asc_note = ""
         if tier >= 2 and new_lv >= 18:
-            asc_note = f"\n👑 2티어 +20강 달성 시 장군 소환권 +{TIER2_ASCEND_TICKET}장 + 1티어 +0강 환생!"
+            asc_note = f"\n👑 2티어 +20강 달성 후 원할 때 '환생' → 장군 소환권 +{TIER2_ASCEND_TICKET}장 + 1티어 +0강!"
         intro = (
             f"{manual_note}{action_tag} {rates_txt}\n"
             f"{whet_txt}"
@@ -6244,7 +6329,7 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
 
     if result == "keep":
         lore = _weapon_lore(player, lv) if lv >= 1 else LORE_ZERO
-        keep_asc_note = f"\n👑 2티어 +20강 달성 시 장군 소환권 +{TIER2_ASCEND_TICKET}장 + 1티어 +0강 환생!" if (tier >= 2 and lv >= 18) else ""
+        keep_asc_note = f"\n👑 2티어 +20강 달성 후 원할 때 '환생' → 장군 소환권 +{TIER2_ASCEND_TICKET}장 + 1티어 +0강!" if (tier >= 2 and lv >= 18) else ""
         intro = (
             f"{manual_note}{action_tag} {rates_txt}\n"
             f"{whet_txt}"
@@ -6437,7 +6522,7 @@ def _cmd_promote(db, player, now):
         f"🐉 1티어 +20강 {weapon}의 정수가 응축되어 상위 신병기로 승급하였습니다.\n"
         f"· {weapon} +20강 → {new_weapon} +0강 (2티어)\n"
         f"· 2티어 신병기는 파괴에도 1티어로 강등되지 않고 2티어 +0강을 유지합니다.\n"
-        f"· 👑 2티어 +20강을 달성하면 장군 소환권 +{TIER2_ASCEND_TICKET}장을 얻고 1티어 +0강으로 환생합니다!\n"
+        f"· 👑 2티어 +20강 달성 후 원하실 때 '환생'을 명하시면 장군 소환권 +{TIER2_ASCEND_TICKET}장 + 1티어 +0강으로 환생합니다!\n"
         f"· 진급 수수료: {fmt_gold_full(PROMOTE_COST)} (기본값)"
     )
     desc = f"{lore}\n2티어 판매가: 20강 5억 골드 (기본값) · 강화는 다시 +1강부터"
@@ -6451,13 +6536,52 @@ def _cmd_promote(db, player, now):
     )
 
 
+def player_power_rank(db: dict, player: dict) -> int:
+    """[v2.7.0] 천하 랭킹('랭킹') 기준 1-indexed 순위 — _cmd_ranking과 똑같은 정렬 키
+    (-calc_power, -gold, name). db에 없거나 못 찾으면 0."""
+    try:
+        rows = player_items(db)
+    except Exception:
+        return 0
+    rows.sort(key=lambda r: (-calc_power(r[1]), -int(r[1].get("gold", 0) or 0), str(r[1].get("name", ""))))
+    idx = 0
+    for i, (uid, p) in enumerate(rows, 1):
+        if p is player:
+            idx = i
+            break
+        if not idx and str(p.get("name", "")) == str((player or {}).get("name", "")) and p.get("name"):
+            idx = i
+    return idx
+
+
+def draft_daily_limit(db: dict, player: dict) -> int:
+    """[v2.7.0] 오늘의 모병 한도 — 천하 랭킹 1~4위 5회 · 5위 이하 10회(추격 보너스).
+    순위를 못 찾으면 안전하게 1~4위 기준 5회. 모병·순위 변동 때마다 실시간 재계산한다."""
+    rank = player_power_rank(db, player)
+    if rank and rank > DAILY_DRAFT_TOP_RANK:
+        return DAILY_DRAFT_LIMIT_CATCHUP
+    return DAILY_DRAFT_LIMIT_TOP
+
+
+def _draft_rank_hint(rank: int, limit: int) -> str:
+    """[v2.7.0] 모병 안내용 짧은 순위·한도 문구."""
+    rank_txt = f"천하 랭킹 {rank}위" if rank else "천하 랭킹 순위 미집계"
+    if limit >= DAILY_DRAFT_LIMIT_CATCHUP:
+        return f"{rank_txt} — {DAILY_DRAFT_TOP_RANK + 1}위 이하 추격 보너스 {DAILY_DRAFT_LIMIT_CATCHUP}회"
+    return f"{rank_txt} — 상위 {DAILY_DRAFT_TOP_RANK}위 이내 {DAILY_DRAFT_LIMIT_TOP}회"
+
+
 def _cmd_draft(db, player, now, arg: str):
-    """[v2.6.0] 모병 — 10명 1묶음 = 하루 5회 제한(KST 자정 리셋) · 1묶음 500만 G.
+    """[v2.6.0 → v2.7.0] 모병 — 10명 1묶음 · 1묶음 500만 G · KST 자정 리셋.
+    · 한도: 천하 랭킹 1~4위 하루 5회 · 5위 이하 하루 10회 (draft_daily_limit 실시간 계산 — 순위 변동 즉시 반영).
     · '군량 병력'은 이 한도와 별도.
     · 🐎 야조옥사자: 비용 -15% (+3%p×돌파, 상한 30%) · 🐎 오추마: 묶음당 병력 +2명=12명 (+1명×돌파, 상한 +7명).
     """
     arg = (arg or "").strip()
     reply = scene_reply("war")
+    rank = player_power_rank(db, player)
+    limit = draft_daily_limit(db, player)
+    rank_hint = _draft_rank_hint(rank, limit)
     if not arg:
         count = TROOP_BATCH
     else:
@@ -6468,25 +6592,25 @@ def _cmd_draft(db, player, now, arg: str):
     if count <= 0 or count % TROOP_BATCH != 0:
         return reply(
             f"주군, 모병은 {TROOP_BATCH}명 단위로 명하십시오. (예: '모병' = {TROOP_BATCH}명, '모병 30' = 30명)\n"
-            f"· 비용: {TROOP_BATCH}명당 {fmt_gold_full(TROOP_BATCH_COST)} · 하루 {DAILY_DRAFT_LIMIT}회 (1묶음 = 1회)",
+            f"· 비용: {TROOP_BATCH}명당 {fmt_gold_full(TROOP_BATCH_COST)} · 오늘 {limit}회 ({rank_hint} · 1묶음 = 1회 · 랭킹 1~4위 하루 {DAILY_DRAFT_LIMIT_TOP}회 / 5위 이하 하루 {DAILY_DRAFT_LIMIT_CATCHUP}회)",
             default_quick_replies(),
         )
     batches = count // TROOP_BATCH
     today = today_kst(now)
     used = _safe_int(player.get("draft_count", 0), 0) if player.get("draft_date") == today else 0
-    remaining = max(0, DAILY_DRAFT_LIMIT - used)
+    remaining = max(0, limit - used)
     if batches > remaining:
         if remaining <= 0:
             return reply(
-                f"⏳ 주군, 오늘의 모병 {DAILY_DRAFT_LIMIT}회를 모두 마치셨습니다. ({used}/{DAILY_DRAFT_LIMIT}회)\n"
-                f"• 오늘 남은 모병: 0/{DAILY_DRAFT_LIMIT}회 · 자정(KST)에 다시 모병하실 수 있습니다.\n"
+                f"⏳ 주군, 오늘의 모병 {limit}회를 모두 마치셨습니다. (오늘 {used}회 사용)\n"
+                f"• 오늘 남은 모병: 0/{limit}회 · {rank_hint} · 자정(KST)에 다시 모병하실 수 있습니다.\n"
                 f"• 지금은 '군량 병력'(군량 {FOOD_TROOP_COST}석 → +{FOOD_TROOP_GAIN}명)을 쓰실 수 있습니다 — 모병 횟수와 별도!",
                 default_quick_replies(),
             )
         return reply(
-            f"⏳ 주군, 오늘 남은 모병은 {remaining}/{DAILY_DRAFT_LIMIT}회뿐입니다. ({batches}회 요청)\n"
-            f"• 모병은 {TROOP_BATCH}명 1묶음이 1회 — 하루 {DAILY_DRAFT_LIMIT}회 (KST 자정 초기화)\n"
-            f"• 오늘 남은 모병: {remaining}/{DAILY_DRAFT_LIMIT}회 · 자금은 차감되지 않았습니다.",
+            f"⏳ 주군, 오늘 남은 모병은 {remaining}/{limit}회뿐입니다. ({batches}회 요청)\n"
+            f"• 모병은 {TROOP_BATCH}명 1묶음이 1회 — 하루 {limit}회 ({rank_hint}) (KST 자정 초기화)\n"
+            f"• 오늘 남은 모병: {remaining}/{limit}회 · 자금은 차감되지 않았습니다.",
             default_quick_replies(),
         )
     base_cost = batches * TROOP_BATCH_COST
@@ -6507,7 +6631,7 @@ def _cmd_draft(db, player, now, arg: str):
     # [v2.5.0] 새로 모은 병사는 기존 저장 칸(troops_reserve)에 합산 — 화면에는 단일 병력만 보인다
     player["troops_reserve"] = max(0, _safe_int(player.get("troops_reserve", 0), 0)) + gained
     sync_troops_total(player)
-    left_after = max(0, DAILY_DRAFT_LIMIT - player["draft_count"])
+    left_after = max(0, limit - player["draft_count"])
     lines = [
         f"🛡️ 모병 완료! 군사 {gained:,}명을 모았습니다.",
         f"• 소모 자금: {fmt_gold_full(cost)} — {TROOP_BATCH}명당 {fmt_gold(TROOP_BATCH_COST)} · 모병 {batches}회",
@@ -6519,7 +6643,7 @@ def _cmd_draft(db, player, now, arg: str):
     lines.extend([
         f"• 보유 병력: {player['troops']:,}명",
         f"• 남은 자금: {fmt_gold_full(player['gold'])}",
-        f"• 오늘 남은 모병: {left_after}/{DAILY_DRAFT_LIMIT}회 (KST 자정 초기화)",
+        f"• 오늘 남은 모병: {left_after}/{limit}회 (KST 자정 초기화 · {rank_hint})",
     ])
     return reply(
         "\n".join(lines),
@@ -6545,12 +6669,15 @@ def _parse_troop_assign(utterance: str):
 
 
 def _cmd_troops_simple(db, player, now):
-    """[v2.5.0] '병력' — 단일 병력 정수 현황 (병종 분배 없음 · 읽기 전용)."""
+    """[v2.5.0 → v2.7.0] '병력' — 단일 병력 정수 현황 (병종 분배 없음 · 읽기 전용)."""
     troops = max(0, _safe_int(player.get("troops", 0), 0))
+    rank = player_power_rank(db, player)
+    limit = draft_daily_limit(db, player)
+    rank_txt = f" (현재 {rank}위 → 오늘 {limit}회)" if rank else ""
     lines = [
         "⚔️ [보유 병력]",
         f"⚔️ 보유 병력: {troops:,}명",
-        f"• 모집: '모병'({TROOP_BATCH}명 {fmt_gold(TROOP_BATCH_COST)} · 하루 {DAILY_DRAFT_LIMIT}회) · '군량 병력'({FOOD_TROOP_COST}석 → +{FOOD_TROOP_GAIN}명)",
+        f"• 모집: '모병'({TROOP_BATCH}명 {fmt_gold(TROOP_BATCH_COST)} · 랭킹 1~4위 하루 {DAILY_DRAFT_LIMIT_TOP}회 · 5위 이하 하루 {DAILY_DRAFT_LIMIT_CATCHUP}회{rank_txt}) · '군량 병력'({FOOD_TROOP_COST}석 → +{FOOD_TROOP_GAIN}명)",
         "• 병력은 영지점령·영지쟁탈의 최소 병력 기준이 되며, 전투에서 소모되지 않습니다.",
     ]
     return kakao_text("\n".join(lines), [qr("모병"), qr("군량 병력"), qr("군량"), qr("내정보")])
@@ -7194,6 +7321,7 @@ def _cmd_ranking(db, player, now):
     lines.append("")
     lines.append(f"(총 {len(rows)}명의 주군 · 전투력은 병력·무기·영지 강화·대표 장군으로 정해지며 늘 일정합니다)")
     lines.append("⚔️ 천하비무 시즌 랭킹은 '천하비무 랭킹'으로 확인하십시오 — 파괴방지권+골드+군량을 더 크게 드립니다.")
+    lines.append(f"📈 모병 한도: 랭킹 1~{DAILY_DRAFT_TOP_RANK}위 하루 {DAILY_DRAFT_LIMIT_TOP}회 · {DAILY_DRAFT_TOP_RANK + 1}위 이하 하루 {DAILY_DRAFT_LIMIT_CATCHUP}회")
     return reply("\n".join(lines), [qr("내정보"), qr("미션"), qr("천하비무 랭킹"), qr("/지도")])
 
 
@@ -7409,6 +7537,7 @@ def _cmd_food_menu(db, player, now):
         f"2) 장군 훈련 — {GENERAL_TRAIN_FOOD_COST}석 → 대표 장군 XP +{GENERAL_TRAIN_XP}",
         f"3) 파방제작 — {TICKET_FOOD_COST}석 → 파괴방지권 1장",
         f"4) 명마 소환 — {HORSE_SUMMON_FOOD_COST}석 → 명마 1필 (하루 {HORSE_SUMMON_DAILY_LIMIT}회)",
+        f"• 모병 한도: 랭킹 1~4위 하루 {DAILY_DRAFT_LIMIT_TOP}회 · 5위 이하 하루 {DAILY_DRAFT_LIMIT_CATCHUP}회 (오늘 {draft_daily_limit(db, player)}회)",
         "",
         "명령: '둔전' · '군량 병력' · '장군 훈련' · '파방제작' · '명마 소환'",
     ]
@@ -7442,7 +7571,7 @@ def _cmd_food_troops(db, player, now):
         f"• 군량 {FOOD_TROOP_COST}석을 풀어 병력 +{FOOD_TROOP_GAIN}명을 모았습니다. (0 G)\n"
         f"• 보유 병력: {player['troops']:,}명\n"
         f"• 남은 군량: {player['food']:,}석 · 보유 자금: {fmt_gold_full(player['gold'])}\n"
-        f"• 모병 일일 한도({DAILY_DRAFT_LIMIT}회)와 별도 — 횟수 제한 없이 쓸 수 있습니다.",
+        f"• 모병 일일 한도(랭킹 1~4위 하루 {DAILY_DRAFT_LIMIT_TOP}회 · 5위 이하 하루 {DAILY_DRAFT_LIMIT_CATCHUP}회)와 별도 — 횟수 제한 없이 쓸 수 있습니다.",
         [qr("병력"), qr("모병"), qr("군량"), qr("내정보")],
     )
 
@@ -9853,7 +9982,7 @@ def _cmd_generals(db, player, now):
     wsk = player_weapon_skill(player)
     lines = [
         "👑 [명장 22인 — 주군의 장수들]",
-        f"• 보유 장군 소환권: {tickets}장 (2티어 +20강 달성 시 +{TIER2_ASCEND_TICKET}장 자동 획득)",
+        f"• 보유 장군 소환권: {tickets}장 (2티어 +20강 달성 후 '환생' 시 +{TIER2_ASCEND_TICKET}장 획득)",
         f"• 대표 장군: {_general_label(player, active)}",
         f"• 무기 스킬: {wsk['skill_name']} — {wsk['desc']} ({_weapon_name(player)} +{int(player.get('enhance_level', 0))}강 · {int(player.get('tier', 1))}티어)",
     ]
@@ -9866,6 +9995,15 @@ def _cmd_generals(db, player, now):
         lines.append(f"   · 전용 스킬: {g['skill']} — {g['skill_desc']}")
         lines.append(f"   · 전속 병기: {g['favored']} ({'공명 ⭐ +15%' if weapon_resonates(player, active) else '미공명'})")
         lines.append(f"   · 체감 효과: 전투력 +{bonus:,} (병력 +{equiv}명 체감!)")
+        rcount = general_reserve_count(player)
+        if rcount >= 1:
+            # [v2.7.0] 대표 외 보유 장군 각 20% 자동 합산 — 전투력·천하비무 스탯에 함께 반영
+            rp = general_reserve_power_bonus(player)
+            rq = general_reserve_troop_equiv(player)
+            lines.append(
+                f"   • 보유 중첩: +{rcount}명 (각 {int(round(GENERAL_RESERVE_STACK_RATE * 100))}% 자동 합산 · "
+                f"전투력 +{rp:,} / 병력 +{rq}명 체감 · 천하비무 스탯 반영)"
+            )
         lines.append(f"   · 훈련: Lv.{glv}/{GENERAL_LEVEL_MAX} · XP {gxp}/{need if need else 'MAX'}")
     lines.append("")
     if gens:
@@ -9917,7 +10055,7 @@ def _cmd_general_summon(db, player, now):
         return kakao_card(
             title="🎫 장군 소환권이 없습니다",
             description=(
-                "2티어 신병기를 +20강까지 달성하면 장군 소환권 1장을 자동으로 받고 1티어 +0강으로 환생합니다. "
+                "2티어 신병기를 +20강까지 달성한 뒤 '환생'을 명하시면 장군 소환권 1장을 받고 1티어 +0강으로 환생합니다. "
                 "'진급'으로 2티어를 열고 '검강화'로 +20강에 도전하십시오."
             ),
             image_url=scene_image_url("general_summon") or get_sword_image_url(int(player.get("tier", 1)), _weapon_name(player), int(player.get("enhance_level", 0))),
@@ -9946,6 +10084,10 @@ def _cmd_general_summon(db, player, now):
                 f"· 남은 소환권: {player['general_tickets']}장"
             )
         active = active_general_name(player)
+        if active:
+            # [v2.7.0] 이미 대표 장군이 있는 상태에서 중복 돌파 → 보유 중첩 20% 자동 합산 안내
+            desc = desc + " 보유 중첩 20% 자동 합산!"
+            intro = intro + f"\n· 보유 중첩 20% 자동 합산! (대표 외 보유 {general_reserve_count(player)}명 · 각 20%)"
         return kakao_card(
             title=title,
             description=desc[:230],
@@ -9955,17 +10097,22 @@ def _cmd_general_summon(db, player, now):
             quick_replies=[qr("장군 소환"), qr("장군 훈련"), qr("장군"), qr("내정보")],
         )
     gens[gname] = {"stars": 0, "level": 1, "xp": 0}
-    if not active_general_name(player):
+    had_active = bool(active_general_name(player))
+    if not had_active:
         player["active_general"] = gname
     is_active = player.get("active_general") == gname
     res = weapon_resonates(player, gname)
     bonus = general_power_bonus(player) if is_active else 0
     equiv = general_troop_equiv(player) if is_active else 0
+    stack_note = ""
+    if not is_active and had_active:
+        # [v2.7.0] 이미 대표 장군이 있는 상태에서 새 장군 소환 → 보유 중첩 20% 자동 합산
+        stack_note = " · 보유 중첩 20% 자동 합산!"
     title = f"👑 [{g['grade']}] {gname} 소환!"
     desc = (
         f"{g['title']} {gname}이(가) 주군의 부름에 응답했습니다! "
         f"전용 스킬 「{g['skill']}」 — {g['skill_desc']}"
-        + (f" · {gname}을(를) 자동 장착했습니다." if is_active else "")
+        + (f" · {gname}을(를) 자동 장착했습니다." if is_active else stack_note)
         + (f" · 전속 병기 공명 ⭐!" if res else "")
     )
     intro = (
@@ -9973,6 +10120,7 @@ def _cmd_general_summon(db, player, now):
         f"· 전용 스킬: {g['skill']} — {g['skill_desc']}\n"
         f"· 전속 병기: {g['favored']} ({'공명 ⭐' if res else '장착 시 공명'})\n"
         + (f"· 체감 효과: 전투력 +{bonus:,} (병력 +{equiv}명 체감!)\n" if is_active else f"· '장군 장착 {gname}'으로 대표 장군으로 세우십시오.\n")
+        + (f"· 보유 중첩 20% 자동 합산! (보유 중첩 +{general_reserve_count(player)}명 · 전투력 +{general_reserve_power_bonus(player):,})\n" if stack_note else "")
         + f"· 남은 소환권: {player['general_tickets']}장"
     )
     return kakao_card(
@@ -10077,7 +10225,8 @@ def _cmd_general_train(db, player, now, use_gold: bool = False):
 
 
 def _grant_tier2_ascension(player: dict) -> str:
-    """[v1.8.0] 2티어 +20강 달성 보상 — 장군 소환권 +1장 지급 + 1티어 +0강(새 일품검) 초기화. 반환: 새 검 이름."""
+    """[v1.8.0 → v2.7.0] 수동 '환생' 보상 — 장군 소환권 +1장 지급 + 1티어 +0강(새 일품검) 초기화. 반환: 새 검 이름.
+    2티어 +20강을 달성해도 더 이상 자동 호출되지 않는다(원할 때 '환생' 명령으로만)."""
     player["general_tickets"] = max(0, _safe_int(player.get("general_tickets", 0), 0)) + TIER2_ASCEND_TICKET
     player["tier2_ascensions"] = max(0, _safe_int(player.get("tier2_ascensions", 0), 0)) + 1
     new_weapon = random.choice(WEAPONS_T1)
@@ -10088,14 +10237,14 @@ def _grant_tier2_ascension(player: dict) -> str:
 
 
 def _cmd_rebirth(db, player, now):
-    """'환생' / '각성' / '소환권 교환' — 2티어 +20강이면 소환권 +1장 지급 후 1티어 +0강 환생 (기존 플레이어 안전망)."""
+    """[v2.7.0] '환생' / '각성' / '소환권 교환' — 2티어 +20강이면 직접 입력 시 소환권 +1장 지급 후 1티어 +0강 환생(자동 초기화 없음)."""
     tier = int(player.get("tier", 1) or 1)
     lv = int(player.get("enhance_level", 0) or 0)
     if tier < 2:
         return kakao_text(
             "👑 환생은 2티어 신병기 +20강에 이르러야 가능합니다.\n"
             f"• 현재: {_weapon_name(player)} +{lv}강 ({tier}티어)\n"
-            f"• 2티어 +20강을 달성하면 장군 소환권 +{TIER2_ASCEND_TICKET}장을 얻고 1티어 +0강으로 환생합니다.",
+            f"• 2티어 +20강을 달성한 뒤 '환생'을 명하시면 장군 소환권 +{TIER2_ASCEND_TICKET}장을 얻고 1티어 +0강으로 환생합니다.",
             [qr("진급"), qr("검강화"), qr("장군"), qr("내정보")], scene="general_summon",
         )
     if lv < MAX_ENHANCE_LEVEL:
@@ -10257,7 +10406,8 @@ def duel_sword_contribution(player: dict) -> dict:
 
 
 def duel_player_stats(player: dict) -> dict:
-    """플레이어의 천하비무 전투 능력치 — 검 강화(+티어)×무기 스킬 + 대표 장군(등급·레벨·돌파·공명·전용 스킬)."""
+    """플레이어의 천하비무 전투 능력치 — 검 강화(+티어)×무기 스킬 + 대표 장군(등급·레벨·돌파·공명·전용 스킬)
+    [v2.7.0] + 보유 중첩 장군 각 20%(hp/atk/def·power·troop_equiv) — 대표 장군 1명만 있으면 기존과 100% 동일."""
     lv = max(0, min(MAX_ENHANCE_LEVEL, _safe_int(player.get("enhance_level", 0), 0)))
     tier = 2 if _safe_int(player.get("tier", 1), 1) >= 2 else 1
     weapon = _weapon_name(player)
@@ -10273,13 +10423,17 @@ def duel_player_stats(player: dict) -> dict:
         if res:
             mult *= GENERAL_RESONANCE_MULT
         fx = general_effects(gname)
-        hp = int(round(info["hp"] * mult)) + sword["hp"]
+        # 대표 장군 100% (atk_pct/def_pct 버프는 대표 장군 계산분에만) → 그 뒤에 보유 중첩 20%를 더한다
         atk = info["atk"] * mult + sword["atk"]
         df = info["def"] * mult + sword["def"]
         if fx.get("def_pct"):
             df *= 1.0 + float(fx["def_pct"]) / 100.0
         if fx.get("atk_pct"):
             atk *= 1.0 + float(fx["atk_pct"]) / 100.0
+        reserve = general_reserve_duel_bonus(player)
+        hp = int(round(info["hp"] * mult + reserve["hp"])) + sword["hp"]
+        atk = atk + reserve["atk"]
+        df = df + reserve["def"]
         crit = DUEL_BASE_CRIT + float(fx.get("crit_pct", 0) or 0) + sword["crit"] + (GENERAL_RESONANCE_CRIT if res else 0.0)
         crit_dmg = 0.6 + float(fx.get("crit_dmg_pct", 0) or 0) / 100.0 + float(wsk.get("t2_crit_dmg_pct", 0) or 0) / 100.0
         return {
@@ -13763,7 +13917,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.6.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.7.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -18450,7 +18604,7 @@ def arena_summon():
     def _fn(db, uid, player, now, body):
         tickets = max(0, _safe_int(player.get("general_tickets", 0), 0))
         if tickets <= 0:
-            return 200, {"ok": False, "error": "장군 소환권이 없습니다 — 2티어 +20강 달성 시 1장 획득합니다.", "state": _arena_public_state(db, uid, player, now)}
+            return 200, {"ok": False, "error": "장군 소환권이 없습니다 — 2티어 +20강 달성 후 '환생' 시 1장 획득합니다.", "state": _arena_public_state(db, uid, player, now)}
         player["general_tickets"] = tickets - 1
         gname = _roll_general_name()
         g = GENERALS[gname]
@@ -18463,11 +18617,16 @@ def arena_summon():
             else:
                 gens[gname]["stars"] = cur_stars + 1
                 msg = f"💥 [{g['grade']}] {gname} 돌파! +{cur_stars + 1}돌 달성 (능력치 +12%)"
+            if active_general_name(player):
+                msg += " · 보유 중첩 20% 자동 합산!"
         else:
             gens[gname] = {"stars": 0, "level": 1, "xp": 0}
-            if not active_general_name(player):
+            had_active = bool(active_general_name(player))
+            if not had_active:
                 player["active_general"] = gname
             msg = f"👑 [{g['grade']}] {gname} 소환! 전용 스킬 「{g['skill']}」 — {g['skill_desc']}"
+            if had_active:
+                msg += " · 보유 중첩 20% 자동 합산!"
         return 200, _arena_state_payload(db, uid, player, now, message=msg)
     return _arena_handle(_fn)
 
@@ -18485,11 +18644,7 @@ def img_duel_frame(token):
 
 
 
-FALLBACK_TEXT = (
-    "주군, 아직 정해지지 않은 군령입니다. '튜토리얼'을 명하시면 핵심만 짧게 아뢰겠습니다.\n"
-    "주요 군령: 튜토리얼 · 내정보 · 기록 · 검강화 · 파방강화 · 검판매 · 진급 · 모병 · 병력 · 명마 · 명마 소환 · 영지목록 · 영지점령 · 영지강화 · 영지쟁탈 · 출석 · 둔전 · 군량 · 파방제작 · 명장 공방 · 미션 · 확률표 · 랭킹 · 거래소 · 군령 · /지도\n"
-    "천하비무: 천하비무 · 천하비무 랭킹 · /전장 · 장군 · 장군 소환 · 장군 훈련 · 환생"
-)
+FALLBACK_TEXT = "주군, 정해지지 않은 군령입니다."  # [v2.7.0] 이상한/알 수 없는 명령은 이 한 줄만
 
 REMOVED_FEATURE_TEXT = "해당 기능은 간소화 업데이트로 정리되었습니다. '도움말' 또는 '튜토리얼'을 확인해 주십시오."
 
@@ -18572,6 +18727,100 @@ def _cmd_record(db: dict, player: dict, now: int):
     return kakao_text(text, [qr("내정보"), qr("천하비무 랭킹"), qr("천하비무"), qr("/전장")])
 
 
+def daily_tasks_status(db: dict, player: dict, now: int) -> dict:
+    """[v2.7.0] 📋 국가업무 — 오늘(v2.7.0 기준 살아 있는 일임 7종)의 남은 횟수 상태 (읽기 전용 · 상태 변경 0).
+    KST 오늘 날짜(today)와 각 날짜 필드가 다르면 미사용(0회)으로 자동 계산한다."""
+    today = today_kst(now)
+    # 1) 출석
+    att_done = player.get("attendance_last_date") == today
+    att_streak = max(0, _safe_int(player.get("attendance_streak", 0), 0))
+    # 2) 둔전 (서량 준마 자동 반영)
+    farm_limit = farm_daily_limit(player)
+    farm_left = farm_remaining_today(player, now)
+    # 3) 모병 (천하 랭킹 1~4위 5회 · 5위 이하 10회)
+    draft_limit = draft_daily_limit(db, player)
+    draft_used = _safe_int(player.get("draft_count", 0), 0) if player.get("draft_date") == today else 0
+    draft_left = max(0, draft_limit - draft_used)
+    rank = player_power_rank(db, player)
+    # 4) 명마 소환
+    horse_limit = HORSE_SUMMON_DAILY_LIMIT
+    horse_used = _safe_int(player.get("horse_count", 0), 0) if player.get("horse_date") == today else 0
+    horse_left = max(0, horse_limit - horse_used)
+    # 5) 영지쟁탈 (적토마 자동 반영)
+    contest_limit = contest_daily_limit(player)
+    contest_used = _safe_int(player.get("contest_count", 0), 0) if player.get("contest_date") == today else 0
+    contest_left = max(0, contest_limit - contest_used)
+    # 6) 천하비무 유저 대결 · 7) 연습 수련 (+ 여포 파방 남은 장수)
+    pvp_left = duel_remaining(player, now)
+    ai_left = duel_ai_remaining(player, now)
+    boss_tickets = _duel_boss_tickets_today(player, today) if player.get("duel_boss_ticket_date") == today else 0
+    boss_left = max(0, DUEL_AI_DAILY_TICKET_CAP - boss_tickets)
+    items = [
+        {"key": "attendance", "done": bool(att_done), "left": 0 if att_done else 1, "limit": 1, "cmd": "출석"},
+        {"key": "farm", "done": farm_left <= 0, "left": farm_left, "limit": farm_limit, "cmd": "둔전"},
+        {"key": "draft", "done": draft_left <= 0, "left": draft_left, "limit": draft_limit, "cmd": "모병"},
+        {"key": "horse", "done": horse_left <= 0, "left": horse_left, "limit": horse_limit, "cmd": "명마 소환"},
+        {"key": "contest", "done": contest_left <= 0, "left": contest_left, "limit": contest_limit, "cmd": "영지쟁탈"},
+        {"key": "pvp", "done": pvp_left <= 0, "left": pvp_left, "limit": DAILY_DUEL_LIMIT, "cmd": "천하비무"},
+        {"key": "ai", "done": ai_left <= 0, "left": ai_left, "limit": DUEL_AI_DAILY_LIMIT, "cmd": "천하비무 초급"},
+    ]
+    return {
+        "today": today, "attendance_done": bool(att_done), "attendance_streak": att_streak,
+        "rank": rank, "draft_limit": draft_limit, "draft_left": draft_left,
+        "boss_tickets": boss_tickets, "boss_left": boss_left,
+        "items": items, "done_count": sum(1 for it in items if it["done"]),
+    }
+
+
+def _cmd_daily_tasks(db: dict, player: dict, now: int):
+    """[v2.7.0] '국가업무' · '업무' · '할일' · '오늘할일' · '일일업무' · '숙제' — 오늘 할 일 체크리스트 (읽기 전용).
+    살아 있는 일임 7종(출석·둔전·모병·명마 소환·영지쟁탈·천하비무 유저 대결·연습 수련)만 표시한다."""
+    st = daily_tasks_status(db, player, now)
+    today = st["today"]
+    mmdd = f"{today[5:7]}/{today[8:10]}" if len(today) >= 10 else today
+    rank = st["rank"]
+    rank_txt = f"{rank}위" if rank else "미집계"
+    lines = [
+        f"📋 [국가업무 — 오늘 할 일 ({mmdd})]",
+        f"💰 골드 {fmt_gold_full(_safe_int(player.get('gold', 0), 0))} · 🌾 군량 {_safe_int(player.get('food', 0), 0):,}석 · "
+        f"⚔️ 병력 {_safe_int(player.get('troops', 0), 0):,}명 · 🏆 천하 랭킹 {rank_txt}",
+        f"📊 완료 {st['done_count']}/7 · 남은 항목 {7 - st['done_count']}개 · KST 자정 초기화",
+        "",
+    ]
+    items = st["items"]
+    att = items[0]
+    if att["done"]:
+        lines.append(f"✅ 출석 — 완료 · 연속 {st['attendance_streak']}일차")
+    else:
+        streak_txt = f" (연속 {st['attendance_streak']}일차)" if st["attendance_streak"] else ""
+        lines.append(f"⬜ 출석 — 미완료 · 0/1회{streak_txt} · '출석'")
+    mark = lambda it: "✅" if it["done"] else "⬜"
+    lines.append(f"{mark(items[1])} 둔전 — {items[1]['left']}/{items[1]['limit']}회 · '둔전'")
+    if rank and rank > DAILY_DRAFT_TOP_RANK:
+        draft_rule = f"5위 이하 {DAILY_DRAFT_LIMIT_CATCHUP}회"
+    else:
+        draft_rule = f"1~{DAILY_DRAFT_TOP_RANK}위 {DAILY_DRAFT_LIMIT_TOP}회"
+    lines.append(f"{mark(items[2])} 모병 — {items[2]['left']}/{items[2]['limit']}회 (천하 랭킹 {rank_txt} · {draft_rule}) · '모병'")
+    lines.append(f"{mark(items[3])} 명마 소환 — {items[3]['left']}/{items[3]['limit']}회 (군량 {HORSE_SUMMON_FOOD_COST}석) · '명마 소환'")
+    lines.append(f"{mark(items[4])} 영지쟁탈 — {items[4]['left']}/{items[4]['limit']}회 · '영지쟁탈'")
+    lines.append(f"{mark(items[5])} 천하비무 (유저 대결) — {items[5]['left']}/{items[5]['limit']}회 · '천하비무'")
+    lines.append(
+        f"{mark(items[6])} 연습 수련 — {items[6]['left']}/{items[6]['limit']}회 "
+        f"(여포 파방 {st['boss_left']}/{DUEL_AI_DAILY_TICKET_CAP}장) · '천하비무 초급'"
+    )
+    # 퀵리플라이 — 미완료 업무 명령어 우선(최대 7개) + 마지막 '내정보' (총 8개 이하)
+    qrs = []
+    seen = set()
+    for it in items:
+        cmd = it["cmd"]
+        if it["done"] or cmd in seen:
+            continue
+        seen.add(cmd)
+        qrs.append(qr(cmd))
+    qrs = qrs[:7] + [qr("내정보")]
+    return kakao_text("\n".join(lines), qrs)
+
+
 def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int):
     """발화 → 카카오 v2.0 응답. 모든 상태 변화는 이 함수 안에서 끝난다."""
     raw = (utterance or "").strip()
@@ -18612,6 +18861,9 @@ def handle_utterance(db: dict, player: dict, uid: str, utterance: str, now: int)
         return _cmd_duel_ranking(db, player, now)
     if compact_top in ("기록", "속보", "전장기록", "이력", "활동기록"):
         return _cmd_record(db, player, now)
+    # ── [v2.7.0] 📋 국가업무 — 오늘 할 일 (읽기 전용) ──
+    if compact_top in ("국가업무", "업무", "할일", "오늘할일", "일일업무", "숙제"):
+        return _cmd_daily_tasks(db, player, now)
     # 👑 명장 22인 — 소환·장착·훈련·환생
     if compact_top in ("장군", "장군목록", "명장", "장군정보"):
         return _cmd_generals(db, player, now)
