@@ -447,6 +447,22 @@ Render 무료 플랜은 재배포·재시작마다 `game_save.json`이 지워집
 
 ---
 
+## ⛰️ v2.10.0 영지 등급별 버프 3종 · 주간 개인 순위/3국 결산 · 천하비무 보상 OFF (2027-01-02)
+
+| 항목 | 내용 |
+| --- | --- |
+| ⛰️ 산 영지 | `TERRITORY_SAN_TICKET_DISCOUNT = 10` · 최대 3곳(-30석 → 최저 70석) — `파방제작` 군량 할인(실제 차감·부족 안내·완료 문구 `산 영지 할인 -N석`) · `군량` 메뉴 동적 표시 · 헬퍼 `territory_rank_counts` · `effective_ticket_food_cost` |
+| 🏘️ 일반영지 | `TERRITORY_NORMAL_STIPEND_BONUS = 500_000` · 최대 3곳(+150만 G/h) — `녹봉` 시간당 +200/250/350만 G · 12시간 최대 4,200만 G · 응답에 `(일반영지 +N만 G/h 포함)` · 잔여 분·초 보존 유지 · `effective_stipend_per_hour` |
+| 🏰 궁 영지 | `TERRITORY_PALACE_ENHANCE_BONUS = 3.0` · 최대 2곳(+6%p) — `검강화`·`파방강화` 성공률 유지 확률에서 차감(부족하면 파괴, +0~+9강 파괴 0% 불변 · 합계 100.0%) · 결과 문구 `(궁 +3%p)`/`(궁 +6%p)` · `territory_palace_enhance_bonus` · `effective_enhance_rates` |
+| 🏆 주간 개인 순위 | 기존 영지별 지급 제거 → 영지 1곳+ 주군을 [영지 수 → 병력 → 검 강화(티어→강화) → 이름] 정렬 · `TERRITORY_WEEKLY_RANK_REWARDS` (1위 5억+파방10+군량250 / 2위 3억+7+150 / 3위 2억+5+100 / 4~5위 1억+3+50 / 6위+ 3,000만+1) · `territory_weekly_settled_week` 멱등 |
+| 🏴 주간 3국 세력 | `_settle_faction_weekly_if_needed` · `duel_ranking_state.faction_weekly_settled_week` 멱등 · 초기화 직전 [점수 합 → 총 영지 → 총 전투력 → 위·촉·오] · `FACTION_WEEKLY_RANK_REWARDS` (1위 2억+5+100 / 2위 1억+2+50 / 3위 3,000만+1) · `week_score>0` 소속 주군 전원 · 개인 순위 보상과 중복 수령 가능 · 점수 합 0 주차는 지급 0 |
+| 🚫 천하비무 보상 OFF | `DUEL_REWARDS_ENABLED = False` · `DUEL_NO_REWARD_TEXT = "보상 없음 (업데이트 준비 중)"` — 3주 시즌 순위 보상·관직 승급 즉시 보상·연습 수련(여포 파방 포함) 골드/군량/파방 0 · 대결·Elo·관직·배지·승급 연출 유지 · 카톡/`/전장`에 `보상 없음 (업데이트 준비 중)` 표시 |
+| 보존 | `APP_VERSION = "2.10.0"` · `/전장` 푸터 v2.10.0 · `튜토리얼`(692/554자) · `내정보` · `출석` · `녹봉` · `천자 하사` · `영지쟁탈` 5회/+2,000만 G · 옥새 비밀 주간 결산(파방 10장+3억 G) · 마커 2종 · 금지어 0건 |
+
+추가 테스트: `test_app.py` — `TestV2100TerritoryBuffsAndSettlement` (8건) · 전체 375건 통과.
+
+---
+
 ## ⚠️ 꼭 알아 둘 점
 
 1. **Procfile은 `--workers 1 --threads 4` 고정** — `game_save.json`을 스레드 락 + 원자적 저장으로 지키기 위해서입니다. workers를 2 이상으로 늘리면 동시 저장 시 데이터가 유실될 수 있습니다.

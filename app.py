@@ -144,6 +144,15 @@
    - 사용자 노출 문구 갱신: 확률표 푸터 '※ 영지쟁탈 하루 5회 …' · 영지쟁탈 목록 '승리: … + 상금 2,000만 골드 + 3국 점수 +20' · 승리 카드 '승리 상금 +2,000만 골드 (순익 +1,000만 골드)'.
    - /health contest_daily_limit·contest_win_gold 상수만 추가(개인정보 0) · 기존 기능·DB·마커 2종·튜토리얼(692/554자)·국가업무 7종·녹봉·천자 하사·주간 정산 100% 보존 · /전장 푸터 v2.9.1.
 
+28. [v2.10.0 ⛰️ 영지 등급별 고유 버프 3종 · 🏆 주간 개인 순위 결산 · 🏴 주간 3국 세력 승리 보상 · 🚫 천하비무 보상 3종 OFF — 2027-01-02] 은우님 확정 3안.
+   - ⛰️ 산 — '파방제작' 군량 -10석 (최대 3곳 -30석 → 최저 70석, TERRITORY_SAN_TICKET_DISCOUNT=10 · territory_rank_counts · effective_ticket_food_cost) · '군량' 메뉴·부족 안내·완료 문구에 산 영지 할인 1줄.
+   - 🏘️ 일반영지 — '녹봉' 시간당 +50만 G (최대 3곳 +150만 G → 시간당 최대 350만 G, 12시간 최대 4,200만 G · TERRITORY_NORMAL_STIPEND_BONUS=500_000 · effective_stipend_per_hour) · 응답에 '(일반영지 +N만/h 포함)' 동적 표기.
+   - 🏰 궁 — '검강화'·'파방강화' 성공률 +3%p (최대 2곳 +6%p · TERRITORY_PALACE_ENHANCE_BONUS=3.0 · territory_palace_enhance_bonus · effective_enhance_rates) · 유지 확률에서 먼저 차감(부족하면 파괴에서, +0~+9강 파괴 0% 불변 · 합계 100.0%) · 결과 문구에 '(궁 +3%p)' 표시.
+   - 🏆 주간 개인 순위 결산 — 기존 영지별 지급 제거, 영지 1곳+ 주군을 [영지 수 → 병력 → 검 강화(티어→강화) → 이름] 순으로 정렬해 TERRITORY_WEEKLY_RANK_REWARDS(1위 5억+파방10+군량250 / 2위 3억+7+150 / 3위 2억+5+100 / 4~5위 1억+3+50 / 6위+ 3,000만+1) 지급 · territory_weekly_settled_week 멱등 유지.
+   - 🏴 주간 3국 세력 결산 신설(_settle_faction_weekly_if_needed · duel_ranking_state.faction_weekly_settled_week 멱등 · 초기화 직전) — 세력 주간 점수 합 → 총 영지 → 총 전투력 → 고정 순서(위·촉·오) · 1위 2억+파방5+군량100 / 2위 1억+2+50 / 3위 3,000만+1 · week_score>0 소속 주군 전원에게 지급(개인 순위 보상과 중복 가능) · 점수 합 0인 주차는 지급 0.
+   - 🚫 천하비무 보상 3종 OFF(DUEL_REWARDS_ENABLED=False) — 시즌 순위 보상(1~5위·참가상)·관직 승급 즉시 보상·연습 수련(AI·여포 파방 포함) 골드/군량/파방 전부 0 · 대결·Elo·관직·배지·승급 연출은 그대로 · UI에 '보상 없음 (업데이트 준비 중)' 표시 · '여포 파방' 문구 정리.
+   - 기존 DB·마커 2종·튜토리얼(692/554자)·내정보·출석·녹봉·천자 하사·영지쟁탈 5회/+2,000만 G·옥새 비밀 주간 결산 100% 보존 · 금지어 0건 · /전장 푸터 v2.10.0.
+
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
 
@@ -182,7 +191,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.9.1"
+APP_VERSION = "2.10.0"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -387,11 +396,28 @@ TERRITORY_UPGRADE_COST = 10_000_000
 TERRITORY_SUPPLY_BASE = {"산": 1_000_000, "일반영지": 2_000_000, "궁": 4_000_000}
 TERRITORY_SUPPLY_STEP = {"산": 300_000, "일반영지": 500_000, "궁": 1_000_000}
 
-# [v2.8.0] 🏆 월요일 주간 영지 정산 — 영지 초기화 직전 1회 지급 (등급 기본 + 강화 1강당 증가분 · 영지 2곳당 파방 1장, 최대 5장)
-TERRITORY_WEEKLY_BASE_GOLD = {"산": 10_000_000, "일반영지": 20_000_000, "궁": 50_000_000}
-TERRITORY_WEEKLY_STEP_GOLD = {"산": 2_000_000, "일반영지": 3_000_000, "궁": 5_000_000}
-TERRITORY_WEEKLY_TICKETS_PER = 2      # 영지 2곳당 파괴방지권 1장
-TERRITORY_WEEKLY_TICKETS_CAP = 5      # 최대 5장
+# [v2.10.0] 🏆 주간 개인 순위 결산 — 영지 초기화 직전 1회 지급 (영지 1곳 이상 보유 주군 순위별 · 기존 영지별 지급 대체)
+TERRITORY_WEEKLY_RANK_REWARDS = (
+    {"rank": 1, "gold": 500_000_000, "tickets": 10, "food": 250},
+    {"rank": 2, "gold": 300_000_000, "tickets": 7, "food": 150},
+    {"rank": 3, "gold": 200_000_000, "tickets": 5, "food": 100},
+    {"rank": 4, "gold": 100_000_000, "tickets": 3, "food": 50},   # 4~5위
+    {"rank": 6, "gold": 30_000_000, "tickets": 1, "food": 0},     # 6위 이하(영지 1곳+)
+)
+# [v2.10.0] 🏴 주간 3국 세력 승리 보상 — week_score > 0 소속 주군 전원에게 지급 (개인 순위 보상과 중복 가능)
+FACTION_WEEKLY_RANK_REWARDS = (
+    {"rank": 1, "gold": 200_000_000, "tickets": 5, "food": 100},
+    {"rank": 2, "gold": 100_000_000, "tickets": 2, "food": 50},
+    {"rank": 3, "gold": 30_000_000, "tickets": 1, "food": 0},
+)
+# [v2.10.0] ⛰️ 영지 등급별 고유 버프 3종 (기존 영지 혜택·경제 버프는 그대로 유지)
+TERRITORY_SAN_TICKET_DISCOUNT = 10            # 산 1곳당 '파방제작' 군량 -10석 (최대 3곳 -30석 → 최저 70석)
+TERRITORY_SAN_TICKET_MAX_COUNT = 3
+TERRITORY_SAN_TICKET_FLOOR = 70               # 파방제작 군량 최저치
+TERRITORY_NORMAL_STIPEND_BONUS = 500_000      # 일반영지 1곳당 '녹봉' 시간당 +50만 G (최대 3곳 +150만 G/h)
+TERRITORY_NORMAL_STIPEND_MAX_COUNT = 3
+TERRITORY_PALACE_ENHANCE_BONUS = 3.0          # 궁 1곳당 '검강화' 성공률 +3%p (최대 2곳 +6%p)
+TERRITORY_PALACE_MAX_COUNT = 2
 # [v2.8.0] ⚒️ 영지 경제 버프 — 영지 1곳당 검 강화비 -2% · 판매가 +2% (최대 20% = 영지 10곳에서 캡)
 TERRITORY_ENHANCE_DISCOUNT_STEP = 0.02
 TERRITORY_SELL_BONUS_STEP = 0.02
@@ -1027,12 +1053,15 @@ ARENA_RESET_PLAYER_FIELDS = (
 )
 # 이 스키마 흔적이 전혀 없는 아주 오래된(천하비무 이전) DB는 초기화할 전장 기록 자체가 없으므로 건드리지 않는다.
 ARENA_RESET_FOOTPRINT_KEYS = ARENA_RESET_PLAYER_FIELDS + ("duel_season_key",)
+# [v2.10.0] 🚫 천하비무 보상 3종 전부 OFF — 대결·Elo·관직·배지·연습 전투 자체는 그대로 유지
+DUEL_REWARDS_ENABLED = False
+DUEL_NO_REWARD_TEXT = "보상 없음 (업데이트 준비 중)"
 DUEL_RANK_REWARD_TABLE = (
-    {"rank": 1, "title": "천하제일 무장", "tickets": 25, "gold": 1_500_000_000, "food": 600},
-    {"rank": 2, "title": "천하아성", "tickets": 18, "gold": 1_000_000_000, "food": 450},
-    {"rank": 3, "title": "만인지적", "tickets": 12, "gold": 700_000_000, "food": 300},
-    {"rank": 4, "title": "용맹 맹장", "tickets": 7, "gold": 350_000_000, "food": 200},   # 4~5위
-    {"rank": 6, "title": "참가상", "tickets": 3, "gold": 100_000_000, "food": 100},      # 6위 이하(출전 3회 이상)
+    {"rank": 1, "title": "천하제일 무장", "tickets": 0, "gold": 0, "food": 0},
+    {"rank": 2, "title": "천하아성", "tickets": 0, "gold": 0, "food": 0},
+    {"rank": 3, "title": "만인지적", "tickets": 0, "gold": 0, "food": 0},
+    {"rank": 4, "title": "용맹 맹장", "tickets": 0, "gold": 0, "food": 0},   # 4~5위
+    {"rank": 6, "title": "참가상", "tickets": 0, "gold": 0, "food": 0},      # 6위 이하(출전 3회 이상)
 )
 # ── [v2.3.0] 🏆 장수 관직·Elo 순위제 대개편 ─────────────────────────────────────────
 #   · 유저 간 대결(PvP · 스냅샷 도전 + 실시간 pvp_rooms)만 반영. 연습 수련은 절대 건드리지 않는다.
@@ -1059,15 +1088,15 @@ DUEL_NO_GENERAL_KEY = "무명 도객"
 # 7단계 관직 사다리 — 높은 등급부터 검사한다. min_rating 이상이면 해당 관직.
 DUEL_RANK_TIERS = (
     {"key": "cheonha", "title": "천하무쌍", "icon": "👑", "color": "#fbbf24", "min_rating": 1800,
-     "tickets": 5, "gold": 200_000_000, "food": 120},
+     "tickets": 0, "gold": 0, "food": 0},
     {"key": "daejanggun", "title": "대장군", "icon": "🔥", "color": "#f97316", "min_rating": 1600,
-     "tickets": 3, "gold": 100_000_000, "food": 80},
+     "tickets": 0, "gold": 0, "food": 0},
     {"key": "sabang", "title": "사방장군", "icon": "🟣", "color": "#a855f7", "min_rating": 1450,
-     "tickets": 2, "gold": 60_000_000, "food": 50},
+     "tickets": 0, "gold": 0, "food": 0},
     {"key": "jinbuk", "title": "진북장군", "icon": "💠", "color": "#38bdf8", "min_rating": 1300,
-     "tickets": 1, "gold": 30_000_000, "food": 0},
+     "tickets": 0, "gold": 0, "food": 0},
     {"key": "jungnang", "title": "중랑장", "icon": "⚔️", "color": "#22c55e", "min_rating": 1150,
-     "tickets": 0, "gold": 15_000_000, "food": 30},
+     "tickets": 0, "gold": 0, "food": 0},
     {"key": "gyowi", "title": "교위", "icon": "🛡", "color": "#94a3b8", "min_rating": 1000,
      "tickets": 0, "gold": 0, "food": 0},
     {"key": "hyangyong", "title": "향용", "icon": "🪵", "color": "#64748b", "min_rating": 0,
@@ -1834,17 +1863,19 @@ def _duel_apply_ranked_result(player: dict, opp_ctx: dict, won: bool, now: int,
         crossed = [t for t in DUEL_RANK_TIERS if t["min_rating"] <= new_rating and t["key"] not in claimed]
         for t in reversed(crossed):  # 낮은 관직부터 차례로
             claimed.append(t["key"])
-            rtext = duel_tier_reward_text(t)
-            if not rtext:
-                continue
-            player["protect_tickets"] = max(0, _safe_int(player.get("protect_tickets", 0), 0)) + int(t.get("tickets", 0) or 0)
-            player["gold"] = _safe_int(player.get("gold", 0), 0) + int(t.get("gold", 0) or 0)
-            player["food"] = max(0, _safe_int(player.get("food", 0), 0)) + int(t.get("food", 0) or 0)
+            rtext = duel_tier_reward_text(t) if DUEL_REWARDS_ENABLED else ""
+            if rtext:
+                player["protect_tickets"] = max(0, _safe_int(player.get("protect_tickets", 0), 0)) + int(t.get("tickets", 0) or 0)
+                player["gold"] = _safe_int(player.get("gold", 0), 0) + int(t.get("gold", 0) or 0)
+                player["food"] = max(0, _safe_int(player.get("food", 0), 0)) + int(t.get("food", 0) or 0)
+            # [v2.10.0] 보상 OFF여도 관직 승급 자체(기록·배지·연출)는 그대로 유지한다
             promotions.append({
                 "key": t["key"], "title": t["title"], "icon": t["icon"], "color": t["color"],
-                "min_rating": t["min_rating"], "tickets": int(t.get("tickets", 0) or 0),
-                "gold": int(t.get("gold", 0) or 0), "food": int(t.get("food", 0) or 0),
-                "reward_text": rtext,
+                "min_rating": t["min_rating"],
+                "tickets": int(t.get("tickets", 0) or 0) if rtext else 0,
+                "gold": int(t.get("gold", 0) or 0) if rtext else 0,
+                "food": int(t.get("food", 0) or 0) if rtext else 0,
+                "reward_text": rtext or DUEL_NO_REWARD_TEXT,
             })
     player["duel_claimed_ranks"] = claimed
     if won:
@@ -1917,7 +1948,11 @@ def _duel_apply_ranked_result(player: dict, opp_ctx: dict, won: bool, now: int,
             "prev_champ_uid": prev_champ_uid, "new_champ_uid": new_champ_uid,
             "streak_after": int(player.get("duel_streak", 0) or 0), "forfeit": bool(forfeit),
         }, now)
-    notice_lines = [f"🎖 관직 승급! {pr['icon']} {pr['title']} — {pr['reward_text']} 하사!" for pr in promotions]
+    notice_lines = [
+        f"🎖 관직 승급! {pr['icon']} {pr['title']} — {pr['reward_text']} 하사!" if DUEL_REWARDS_ENABLED
+        else f"🎖 관직 승급! {pr['icon']} {pr['title']} — {DUEL_NO_REWARD_TEXT}"
+        for pr in promotions
+    ]
     if notify and notice_lines:
         dn = player.get("duel_reward_notices")
         if not isinstance(dn, list):
@@ -3058,7 +3093,10 @@ def _settle_duel_season(db: dict, now: int) -> bool:
         p = row["player"]
         rw = duel_rank_reward(rank)
         eligible = (rank <= 5) or (row["plays"] >= DUEL_PARTICIPATION_MIN_PLAYS)
-        if eligible:
+        if not DUEL_REWARDS_ENABLED:
+            # [v2.10.0] 🚫 천하비무 보상 OFF — 보상 지급·보상 알림 없이 시즌 롤오버만 수행
+            reward_text = DUEL_NO_REWARD_TEXT
+        elif eligible:
             p["protect_tickets"] = max(0, _safe_int(p.get("protect_tickets", 0), 0)) + rw["tickets"]
             p["gold"] = _safe_int(p.get("gold", 0), 0) + rw["gold"]
             p["food"] = max(0, _safe_int(p.get("food", 0), 0)) + rw["food"]
@@ -3142,7 +3180,10 @@ def refresh_weeks(db: dict, now: int) -> bool:
         _grant_seal_weekly_reward(db, seal, wk)
         changed = True
     territory_reset_on = wk >= TERRITORY_RESET_START_WEEK
-    # ── ①-b [v2.8.0] 🏆 주간 영지 정산 대박 — 주간 영지 초기화(territories.clear()) '직전'에
+    # ── ①-b [v2.10.0] 🏴 주간 3국 세력 결산 — week_score=0·영지 초기화 '직전' 점수·영지·전투력 기준 (정확히 1회 · 멱등) ──
+    if territory_reset_on and _settle_faction_weekly_if_needed(db, wk, now):
+        changed = True
+    # ── ①-c [v2.10.0] 🏆 주간 개인 순위 결산 — 주간 영지 초기화(territories.clear()) '직전'에
     #     초기화 전 보유 영지 기준으로 1회 정산 (새 주차 첫 진입 때 정확히 1회 · 멱등) ──
     if territory_reset_on and _settle_territory_weekly_if_needed(db, wk, now):
         changed = True
@@ -3522,35 +3563,58 @@ def supply_bonus(player: dict) -> int:
     return sum(territory_supply_value(n, lv) for n, lv in player.get("territories", {}).items())
 
 
-# ── [v2.8.0] 🏆 주간 영지 정산 · ⚒️ 영지 경제 버프 헬퍼 ──
-def territory_weekly_value(name: str, level) -> int:
-    """[v2.8.0] 🏆 주간 영지 정산 1곳 골드 — 등급 기본(산 1,000만 / 일반영지 2,000만 / 궁 5,000만 G)
-    + 강화 1강당(+"200만 / 300만 / 500만 G). 모르는 영지 이름은 0."""
-    ter = TERRITORY_MAP.get(name)
-    if not ter:
-        return 0
-    rank = ter["rank"]
+# ── [v2.10.0] 🏆 주간 개인 순위 결산 · ⛰️🏘️🏰 영지 등급별 고유 버프 헬퍼 ──
+def territory_weekly_rank_reward(rank: int) -> dict:
+    """[v2.10.0] 주간 영지 개인 순위 보상 — 1/2/3/4~5/6위 이하."""
     try:
-        lv = max(1, int(level))
+        r = int(rank)
     except Exception:
-        lv = 1
-    return TERRITORY_WEEKLY_BASE_GOLD.get(rank, 0) + TERRITORY_WEEKLY_STEP_GOLD.get(rank, 0) * (lv - 1)
+        r = 6
+    if r <= 3:
+        return TERRITORY_WEEKLY_RANK_REWARDS[r - 1]
+    if r <= 5:
+        return TERRITORY_WEEKLY_RANK_REWARDS[3]
+    return TERRITORY_WEEKLY_RANK_REWARDS[4]
 
 
-def territory_weekly_gold(territories) -> int:
-    """[v2.8.0] 보유 영지 전체의 주간 정산 골드 합계."""
-    if not isinstance(territories, dict):
-        return 0
-    return sum(territory_weekly_value(n, lv) for n, lv in territories.items())
-
-
-def territory_weekly_tickets(count) -> int:
-    """[v2.8.0] 주간 정산 파괴방지권 — 영지 2곳당 1장, 최대 5장 (1곳=0 · 2~3곳=1 · 4~5곳=2 · 6~7곳=3 · 8~9곳=4 · 10곳+=5)."""
+def faction_weekly_rank_reward(rank: int) -> dict:
+    """[v2.10.0] 주간 3국 세력 순위 보상 — 1/2/3위."""
     try:
-        n = max(0, int(count))
+        r = int(rank)
     except Exception:
-        n = 0
-    return min(TERRITORY_WEEKLY_TICKETS_CAP, n // TERRITORY_WEEKLY_TICKETS_PER)
+        r = 3
+    r = max(1, min(len(FACTION_WEEKLY_RANK_REWARDS), r))
+    return FACTION_WEEKLY_RANK_REWARDS[r - 1]
+
+
+def territory_rank_counts(player) -> dict:
+    """[v2.10.0] 보유 영지의 등급별 개수 — {"산": n, "일반영지": n, "궁": n} 알 수 없는 이름은 무시."""
+    out = {"산": 0, "일반영지": 0, "궁": 0}
+    ters = player.get("territories") if isinstance(player, dict) else None
+    if isinstance(ters, dict):
+        for name in ters:
+            rank = (TERRITORY_MAP.get(name) or {}).get("rank")
+            if rank in out:
+                out[rank] += 1
+    return out
+
+
+def effective_ticket_food_cost(player) -> int:
+    """[v2.10.0] ⛰️ 산 영지 할인이 적용된 '파방제작' 군량 — 산 1곳당 -10석 (최대 3곳 -30석 → 최저 70석)."""
+    san = min(TERRITORY_SAN_TICKET_MAX_COUNT, territory_rank_counts(player)["산"])
+    return max(TICKET_FOOD_COST - san * TERRITORY_SAN_TICKET_DISCOUNT, TERRITORY_SAN_TICKET_FLOOR)
+
+
+def effective_stipend_per_hour(player) -> int:
+    """[v2.10.0] 🏘️ 일반영지 할증이 적용된 '녹봉' 시간당 골드 — 일반영지 1곳당 +50만 G (최대 3곳 +150만 G/h)."""
+    normal = min(TERRITORY_NORMAL_STIPEND_MAX_COUNT, territory_rank_counts(player)["일반영지"])
+    return STIPEND_GOLD_PER_HOUR + normal * TERRITORY_NORMAL_STIPEND_BONUS
+
+
+def territory_palace_enhance_bonus(player) -> float:
+    """[v2.10.0] 🏰 궁 영지 '검강화' 성공률 보너스 %p — 궁 1곳당 +3.0%p (최대 2곳 +6.0%p)."""
+    palace = min(TERRITORY_PALACE_MAX_COUNT, territory_rank_counts(player)["궁"])
+    return float(palace) * TERRITORY_PALACE_ENHANCE_BONUS
 
 
 def territory_econ_rate(player) -> float:
@@ -3699,6 +3763,43 @@ def whetstone_rates(level: int, active: bool = True):
     rem = WHETSTONE_BONUS - add
     d2 = d - min(rem, d) if rem > 0 else d
     return s2, max(0.0, k2), max(0.0, d2), True
+
+
+def _add_success_bonus(s: float, k: float, d: float, bonus: float):
+    """[v2.10.0] 성공률 +bonus%p — 유지에서 먼저 차감, 부족하면 파괴에서 차감(원래 파괴 0%면 0% 유지).
+    합계 100.0 유지 · 0 <= s,k,d <= 100 · 남는 몫은 적용하지 않는다. 반환: (s, k, d, 실제 적용 %p)."""
+    s, k, d = float(s), float(k), float(d)
+    if bonus <= 0:
+        return s, k, d, 0.0
+    cut_k = min(float(bonus), k)
+    add = cut_k
+    k -= cut_k
+    rem = float(bonus) - cut_k
+    if rem > 0 and d > 0:
+        cut_d = min(rem, d)
+        add += cut_d
+        d -= cut_d
+    s = min(100.0, s + add)
+    if abs(s + k + d - 100.0) > 1e-9:
+        # 부동소수 잔차 보정 — 원래 합계 100.0에서 뺀 만큼만 더했으므로 차이는 반올림 오차뿐
+        pass
+    return round(s, 4), round(k, 4), round(d, 4), round(add, 4)
+
+
+def effective_enhance_rates(player, level: int):
+    """[v2.10.0] 🏰 궁 영지 버프 + 숫돌 연마를 모두 반영한 검강화 확률 — (성공, 유지, 파괴, 숫돌적용, 궁보너스적용 %p).
+    · 숫돌(+3.0%p) → 궁(+3.0%p per 궁, 최대 +6.0%p) 순으로 유지에서 먼저 차감, 부족하면 파괴에서 차감.
+    · +0~+9강은 원래 파괴 0% 그대로 유지(단, +0강은 유지 0%라 보너스 미적용) · 합계 정확히 100.0%."""
+    s, k, d = enhance_rates(level)
+    ws_on = float(player.get("whetstone_bonus", 0.0) or 0.0) > 0 if isinstance(player, dict) else False
+    s2, k2, d2, ws_applied = whetstone_rates(level, ws_on)
+    palace_bonus = territory_palace_enhance_bonus(player) if isinstance(player, dict) else 0.0
+    palace_applied = 0.0
+    if palace_bonus > 0 and 0 < int(level) < MAX_ENHANCE_LEVEL:
+        s3, k3, d3, palace_applied = _add_success_bonus(s2, k2, d2, palace_bonus)
+    else:
+        s3, k3, d3 = s2, k2, d2
+    return s3, k3, d3, bool(ws_applied), float(palace_applied)
 
 
 def resolve_enhance_rates(success: float, keep: float, roll: float | None = None):
@@ -6400,8 +6501,10 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
         )
 
     base_success, base_keep, base_destroy = enhance_rates(lv)
-    ws_on = float(player.get("whetstone_bonus", 0.0) or 0.0) > 0
-    success, keep, destroy, ws_applied = whetstone_rates(lv, ws_on)
+    success, keep, destroy, ws_applied, palace_applied = effective_enhance_rates(player, lv)
+    ws_s, ws_k, ws_d = success, keep, destroy
+    if ws_applied:
+        ws_s, ws_k, ws_d, _ = whetstone_rates(lv, True)
     if free_with_iron:
         player["iron"] = int(player.get("iron", 0) or 0) - IRON_ENHANCE_COST
     else:
@@ -6409,10 +6512,11 @@ def _cmd_enhance(db, player, now, use_protection: bool = False, free_with_iron: 
     result = resolve_enhance_rates(success, keep)
     if ws_applied:
         player["whetstone_bonus"] = 0.0  # 1회 판정 후 소모 (성공·유지·파괴 무관)
-    rates_txt = f"확률: 성공 {success:g}% / 유지 {keep:g}% / 파괴 {destroy:g}%"
+    palace_note = f" (궁 +{palace_applied:g}%p)" if palace_applied > 0 else ""
+    rates_txt = f"확률: 성공 {success:g}% / 유지 {keep:g}% / 파괴 {destroy:g}%{palace_note}"
     whet_txt = (
         f"🪨 숫돌 연마 효과(+{WHETSTONE_BONUS:.1f}%p) 발동! "
-        f"(성공 {base_success:g}%→{success:g}% / 유지 {base_keep:g}%→{keep:g}% / 파괴 {destroy:g}%)\n"
+        f"(성공 {base_success:g}%→{ws_s:g}% / 유지 {base_keep:g}%→{ws_k:g}% / 파괴 {ws_d:g}%)\n"
         if ws_applied else ""
     )
     cost_txt = (
@@ -7526,7 +7630,7 @@ def _cmd_ranking(db, player, now):
         )
     lines.append("")
     lines.append(f"(총 {len(rows)}명의 주군 · 전투력은 병력·무기·영지 강화·대표 장군으로 정해지며 늘 일정합니다)")
-    lines.append("⚔️ 천하비무 시즌 랭킹은 '천하비무 랭킹'으로 확인하십시오 — 파괴방지권+골드+군량을 더 크게 드립니다.")
+    lines.append("⚔️ 천하비무 시즌 랭킹은 '천하비무 랭킹'으로 확인하십시오.")
     lines.append(f"📈 모병 한도: 랭킹 1~{DAILY_DRAFT_TOP_RANK}위 하루 {DAILY_DRAFT_LIMIT_TOP}회 · {DAILY_DRAFT_TOP_RANK + 1}위 이하 하루 {DAILY_DRAFT_LIMIT_CATCHUP}회")
     return reply("\n".join(lines), [qr("내정보"), qr("미션"), qr("천하비무 랭킹"), qr("/지도")])
 
@@ -7676,34 +7780,39 @@ def _stipend_g_short(amount) -> str:
 
 
 def stipend_status(player: dict, now: int) -> dict:
-    """[v2.9.0] ⏳ 녹봉 적립 현황 (읽기 전용 · 상태 변경 0).
-    player['stipend_at'] = 마지막 정산 기준 시각(유닉스 초). 없거나 <= 0 이면 미초기화(기존 유저)."""
+    """[v2.9.0 → v2.10.0] ⏳ 녹봉 적립 현황 (읽기 전용 · 상태 변경 0).
+    player['stipend_at'] = 마지막 정산 기준 시각(유닉스 초). 없거나 <= 0 이면 미초기화(기존 유저).
+    [v2.10.0] 🏘️ 일반영지 보너스(시간당 +50만 G × 최대 3곳) 반영."""
     last = _safe_int((player or {}).get("stipend_at", 0), 0)
+    per_hour = effective_stipend_per_hour(player)
     if last <= 0:
         return {"uninitialized": True, "hours": 0, "gold": 0, "is_full": False,
-                "elapsed": 0, "next_sec": STIPEND_INTERVAL_SEC}
+                "elapsed": 0, "next_sec": STIPEND_INTERVAL_SEC, "per_hour": per_hour}
     elapsed = max(0, int(now) - last)
     hours = min(STIPEND_MAX_HOURS, elapsed // STIPEND_INTERVAL_SEC)
-    gold = hours * STIPEND_GOLD_PER_HOUR
+    gold = hours * per_hour
     is_full = hours >= STIPEND_MAX_HOURS
     next_sec = 0 if is_full else STIPEND_INTERVAL_SEC - (elapsed % STIPEND_INTERVAL_SEC)
     return {"uninitialized": False, "hours": hours, "gold": gold, "is_full": is_full,
-            "elapsed": elapsed, "next_sec": next_sec}
+            "elapsed": elapsed, "next_sec": next_sec, "per_hour": per_hour}
 
 
 def _cmd_stipend(db, player, now):
-    """[v2.9.0] ⏳ '녹봉' — 시간 적립형 골드 수령 (읽기/수령 통합 · 1단어).
-    시간당 +200만 G · 최대 12시간(2,400만 G) · 1시간 단위 정산, 1시간 미만의 나머지 분·초는 보존한다."""
+    """[v2.9.0 → v2.10.0] ⏳ '녹봉' — 시간 적립형 골드 수령 (읽기/수령 통합 · 1단어).
+    시간당 +200만 G(🏘️ 일반영지 보너스 +50만 G × 최대 3곳) · 최대 12시간 · 1시간 단위 정산, 1시간 미만의 나머지 분·초는 보존한다."""
     qrs = [qr("출석"), qr("검강화"), qr("내정보"), qr("국가업무")]
-    per_hour = _stipend_g_short(STIPEND_GOLD_PER_HOUR)
-    max_gold = _stipend_g_short(STIPEND_MAX_GOLD)
+    per_hour_int = effective_stipend_per_hour(player)
+    bonus_int = per_hour_int - STIPEND_GOLD_PER_HOUR
+    per_hour = _stipend_g_short(per_hour_int)
+    max_gold = _stipend_g_short(per_hour_int * STIPEND_MAX_HOURS)
+    bonus_note = f" (일반영지 +{_stipend_g_short(bonus_int)}/h 포함)" if bonus_int > 0 else ""
     st = stipend_status(player, now)
     if st["uninitialized"]:
         # [v2.9.0] 기존 유저 호환 — 처음 '녹봉'을 친 순간부터 적립 시작 (소급 지급 없음)
         player["stipend_at"] = int(now)
         lines = [
             "⏳ [녹봉 적립 시작]",
-            f"• 시간당 +{per_hour} 자동 적립 (최대 {STIPEND_MAX_HOURS}시간 · {max_gold})",
+            f"• 시간당 +{per_hour}{bonus_note} 자동 적립 (최대 {STIPEND_MAX_HOURS}시간 · {max_gold})",
             f"• 첫 수령까지 {STIPEND_INTERVAL_SEC // 60}분 남음 · 생각날 때 '녹봉' 입력!",
         ]
         return kakao_text("\n".join(lines), qrs)
@@ -7712,7 +7821,7 @@ def _cmd_stipend(db, player, now):
         lines = [
             "⏳ [녹봉 — 적립 중]",
             "• 아직 1시간이 채워지지 않았습니다.",
-            f"• 다음 +{per_hour}까지 {next_min}분 (시간당 +{per_hour} · 최대 {STIPEND_MAX_HOURS}시간)",
+            f"• 다음 +{per_hour}까지 {next_min}분 (시간당 +{per_hour}{bonus_note} · 최대 {STIPEND_MAX_HOURS}시간)",
         ]
         return kakao_text("\n".join(lines), qrs)
     hours = st["hours"]
@@ -7731,7 +7840,7 @@ def _cmd_stipend(db, player, now):
     lines = [
         "⏳ [녹봉 수령 완료!]",
         f"• +{_stipend_g_short(gold)} ({hours}시간분{full_note}) · 보유 {_stipend_g_short(player['gold'])}",
-        f"• 시간당 +{per_hour} · 최대 {STIPEND_MAX_HOURS}시간 ({max_gold})",
+        f"• 시간당 +{per_hour}{bonus_note} · 최대 {STIPEND_MAX_HOURS}시간 ({max_gold})",
         f"• {next_line}",
     ]
     return kakao_text("\n".join(lines), qrs)
@@ -7745,6 +7854,9 @@ def _cmd_protect(db, player, now, arg: str = ""):
     tickets = int(player.get("protect_tickets", 0) or 0)
     shield_on = bool(player.get("first_destroy_shield", True))
     shield_txt = "보유 (생애 1회 — '파방강화' 또는 자동 보호 시 사용)" if shield_on else "사용 완료"
+    ticket_cost = effective_ticket_food_cost(player)
+    sv_discount = TICKET_FOOD_COST - ticket_cost
+    sv_note = f" · ⛰️ 산 영지 할인 -{sv_discount}석" if sv_discount > 0 else ""
     if not arg_raw:
         th = protect_threshold(player)
         if th is None:
@@ -7761,7 +7873,7 @@ def _cmd_protect(db, player, now, arg: str = ""):
             "• 사용: '파방강화'라고 명하시면 '파괴' 판정 시 최초 파괴 방어 → 파괴방지권 1장 순서로 1회 소모해 단계를 지켜냅니다. (성공·유지 시 미소모)",
             "• 기본은 파방: 수동 (파방강화) — 일반 '검강화'만으로는 최초 파괴 방어·파괴방지권이 절대 자동 소모되지 않습니다.",
             "• 자동 보호를 원하시면: '파방 켬' · '파방 18' · '방지권 10/15/18/19' · '파방 끔'",
-            f"• 획득: '파방제작' (군량 {TICKET_FOOD_COST}석) · '천하비무 여포' 첫 승리 + 35% 추가 (하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장)",
+            f"• 획득: '파방제작' (군량 {ticket_cost}석{sv_note}) · 주간 영지 순위 결산 보상",
         ]
         return reply(
             "\n".join(lines),
@@ -7866,11 +7978,15 @@ def _cmd_farm(db, player, now):
 
 
 def _cmd_food_menu(db, player, now):
-    """[v2.6.0] 군량 메뉴 — 읽기 전용. 사용처는 '군량 병력' · '장군 훈련' · '파방제작' · '명마 소환'."""
+    """[v2.6.0 → v2.10.0] 군량 메뉴 — 읽기 전용. 사용처는 '군량 병력' · '장군 훈련' · '파방제작' · '명마 소환'.
+    [v2.10.0] ⛰️ 산 영지 보유 시 '파방제작' 군량 할인(-10석 per 산, 최대 3곳)을 동적으로 표시."""
     reply = scene_reply("farm")
     food = int(player.get("food", 0) or 0)
     limit = farm_daily_limit(player)
     left = farm_remaining_today(player, now)
+    ticket_cost = effective_ticket_food_cost(player)
+    sv_discount = TICKET_FOOD_COST - ticket_cost
+    sv_note = f" (⛰️ 산 영지 할인 -{sv_discount}석)" if sv_discount > 0 else ""
     lines = [
         "🌾 [군량 — 둔전 · 사용처]",
         f"• 보유 군량: {food:,}석",
@@ -7879,7 +7995,7 @@ def _cmd_food_menu(db, player, now):
         "",
         f"1) 군량 병력 — {FOOD_TROOP_COST}석 → 병력 +{FOOD_TROOP_GAIN}명",
         f"2) 장군 훈련 — {GENERAL_TRAIN_FOOD_COST}석 → 대표 장군 XP +{GENERAL_TRAIN_XP}",
-        f"3) 파방제작 — {TICKET_FOOD_COST}석 → 파괴방지권 1장",
+        f"3) 파방제작 — {ticket_cost}석 → 파괴방지권 1장{sv_note}",
         f"4) 명마 소환 — {HORSE_SUMMON_FOOD_COST}석 → 명마 1필 (하루 {HORSE_SUMMON_DAILY_LIMIT}회)",
         f"• 모병 한도: 랭킹 1~4위 하루 {DAILY_DRAFT_LIMIT_TOP}회 · 5위 이하 하루 {DAILY_DRAFT_LIMIT_CATCHUP}회 (오늘 {draft_daily_limit(db, player)}회)",
         "",
@@ -7982,7 +8098,7 @@ def _cmd_smith_menu(db, player, now):
         "    └ 용도가 적히지 않은 빛바랜 비단지도. 펼치면 무언가 보일지도 모른다.",
         "",
         "명령: '채굴' · '파방제작' · '지도 제작' · '지도 펼치기'",
-        "• 파괴방지권은 '천하비무 여포' 첫 승리·'장군 소환'으로도 얻습니다.",
+        "• 파괴방지권은 '파방제작'·주간 영지 순위 결산 보상으로 얻습니다.",
     ]
     return reply(
         "\n".join(lines),
@@ -7991,21 +8107,28 @@ def _cmd_smith_menu(db, player, now):
 
 
 def _cmd_craft_ticket(db, player, now):
-    """[v2.5.0] 파방제작 — 군량 100석 → 파괴방지권 1장 (0 G · 하루 제한 없음)."""
+    """[v2.5.0 → v2.10.0] 파방제작 — 군량 100석(-⛰️ 산 영지 할인 최대 -30석 → 최저 70석) → 파괴방지권 1장 (0 G · 하루 제한 없음)."""
     reply = scene_reply("forge")
     food = int(player.get("food", 0) or 0)
-    if food < TICKET_FOOD_COST:
+    ticket_cost = effective_ticket_food_cost(player)
+    sv_discount = TICKET_FOOD_COST - ticket_cost
+    if food < ticket_cost:
         return reply(
-            f"🌾 파방제작에 군량이 부족합니다 — {TICKET_FOOD_COST}석이 필요합니다. (보유 {food:,}석)\n"
-            f"• 부족 {TICKET_FOOD_COST - food}석\n"
+            f"🌾 파방제작에 군량이 부족합니다 — {ticket_cost}석이 필요합니다. (보유 {food:,}석)\n"
+            f"• 부족 {ticket_cost - food}석\n"
             f"• '둔전'으로 군량을 수확하십시오. (하루 {farm_daily_limit(player)}회 · 0 G · KST 자정 초기화)",
             [qr("둔전"), qr("군량"), qr("내정보")],
         )
-    player["food"] = food - TICKET_FOOD_COST
+    player["food"] = food - ticket_cost
     player["protect_tickets"] = int(player.get("protect_tickets", 0) or 0) + 1
+    discount_line = (
+        f"• ⛰️ 산 영지 할인 -{sv_discount}석 (원가 {TICKET_FOOD_COST}석 → {ticket_cost}석)\n"
+        if sv_discount > 0 else ""
+    )
     return reply(
         "🛡️ [파방제작 — 파괴방지권 1장 완성!]\n"
-        f"• 군량 {TICKET_FOOD_COST}석을 풀어 파괴방지권 1장을 만들었습니다. (0 G)\n"
+        f"• 군량 {ticket_cost}석을 풀어 파괴방지권 1장을 만들었습니다. (0 G)\n"
+        f"{discount_line}"
         f"• 보유 파괴방지권: {player['protect_tickets']}장 · 남은 군량: {player['food']:,}석\n"
         f"• 🛡️ {protection_summary(player)}",
         [qr("둔전"), qr("군량"), qr("파방제작"), qr("내정보")],
@@ -8538,10 +8661,32 @@ def _settle_royal_grant_if_needed(db: dict, now: int) -> bool:
 # ──────────────────────────────────────────────────────────────────────────────
 # [v2.8.0] 🏆 월요일 초기화 정산 대박 — 주간 영지 초기화 '직전' 1회 정산 (멱등)
 # ──────────────────────────────────────────────────────────────────────────────
+def _territory_weekly_ranked_players(db: dict) -> list:
+    """[v2.10.0] 🏆 주간 개인 순위 후보 — 영지 1곳 이상 보유 주군.
+    정렬: ① 영지 수 ↓ ② 병력 ↓ ③ 검 강화(티어 ↓ → 강화 ↓) ④ 이름 ↑ (결정론적)."""
+    cands = []
+    for uid, p in player_items(db):
+        if not isinstance(p, dict):
+            continue
+        ters = p.get("territories")
+        if not isinstance(ters, dict) or not ters:
+            continue
+        cands.append((uid, p))
+    cands.sort(key=lambda up: (
+        -len(up[1].get("territories") or {}),
+        -max(0, _safe_int(up[1].get("troops", 0), 0)),
+        -int(_safe_int(up[1].get("tier", 1), 1)),
+        -max(0, _safe_int(up[1].get("enhance_level", 0), 0)),
+        str(up[1].get("name") or ""),
+    ))
+    return cands
+
+
 def _settle_territory_weekly_if_needed(db: dict, wk: str, now: int) -> bool:
-    """[v2.8.0] 🏆 주간 영지 정산 — 새 주차 첫 진입(refresh_weeks) 때 영지 초기화 전에 정확히 1회.
-    · 등급별 기본(산 1,000만 / 일반영지 2,000만 / 궁 5,000만 G) + 강화 1강당(+200만/300만/500만)
-    · 파괴방지권 영지 2곳당 1장(최대 5장)
+    """[v2.10.0] 🏆 주간 개인 순위 결산 — 새 주차 첫 진입(refresh_weeks) 때 영지 초기화 전에 정확히 1회.
+    · 대상: 영지 1곳 이상 보유 주군만 (0곳 미지급)
+    · 순위: 영지 수 → 병력 → 검 강화(티어→강화) → 이름
+    · 보상: TERRITORY_WEEKLY_RANK_REWARDS (1위 5억+파방10+군량250 ~ 6위+ 3,000만+파방1)
     · duel_ranking_state.territory_weekly_settled_week == wk 이면 재지급 0 (멱등 · 새 최상위 키 없음)
     · 개인 알림 큐(territory_weekly_notices) + 천하 속보 1줄
     반환: 이번 호출에서 멱등 기록을 새로 남겼으면 True(저장 필요)."""
@@ -8550,38 +8695,100 @@ def _settle_territory_weekly_if_needed(db: dict, wk: str, now: int) -> bool:
     st = _duel_ranking_state(db, now)
     if st.get("territory_weekly_settled_week") == wk:
         return False
-    totals = []
-    total_gold = 0
-    recipients = 0
     prev_week = kst_week_key(now - 7 * 86400)  # 직전 주차 (새 주차 첫 진입 시점의 지난주)
-    for uid, p in player_items(db):
-        ters = p.get("territories")
-        if not isinstance(ters, dict) or not ters:
-            continue
-        gold = territory_weekly_gold(ters)
-        count = len(ters)
-        tickets = territory_weekly_tickets(count)
-        if gold <= 0 and tickets <= 0:
-            continue
-        p["gold"] = _safe_int(p.get("gold", 0), 0) + gold
-        if tickets > 0:
-            p["protect_tickets"] = max(0, _safe_int(p.get("protect_tickets", 0), 0)) + tickets
-        _queue_player_notice(
-            p, "territory_weekly_notices",
-            f"🏆 [주간 영지 정산 ({prev_week})] 영지 {count}곳 → +{fmt_gold_full(gold)} · 파방 +{tickets}장!",
+    ranked = _territory_weekly_ranked_players(db)
+    recipients = 0
+    top = None
+    for rank, (_uid, p) in enumerate(ranked, 1):
+        rw = territory_weekly_rank_reward(rank)
+        g = int(rw["gold"])
+        t = int(rw["tickets"])
+        f = int(rw["food"])
+        n = len(p.get("territories") or {})
+        troops = max(0, _safe_int(p.get("troops", 0), 0))
+        tier = int(_safe_int(p.get("tier", 1), 1))
+        lv = max(0, _safe_int(p.get("enhance_level", 0), 0))
+        p["gold"] = _safe_int(p.get("gold", 0), 0) + g
+        if t > 0:
+            p["protect_tickets"] = max(0, _safe_int(p.get("protect_tickets", 0), 0)) + t
+        if f > 0:
+            p["food"] = max(0, _safe_int(p.get("food", 0), 0)) + f
+        notice = (
+            f"🏆 [주간 영지 순위 결산 ({prev_week})] {rank}위 (영지 {n}곳·병력 {troops}·{tier}티어 +{lv}강) → +{fmt_gold_full(g)} · 파방 +{t}장"
+            + (f" · 군량 +{f}석" if f else "")
         )
+        _queue_player_notice(p, "territory_weekly_notices", notice)
         recipients += 1
-        total_gold += gold
-        totals.append((gold, str(p.get("name") or "무명"), count, tickets))
-    if recipients > 0:
-        totals.sort(key=lambda t: (-t[0], t[1]))
-        top_gold, top_name, top_n, top_t = totals[0]
+        if rank == 1:
+            top = (str(p.get("name") or "무명"), n, troops, g, t)
+    if recipients > 0 and top is not None:
+        top_name, top_n, top_troops, top_gold, top_t = top
         _arena_feed_push(
             db, "news",
-            f"🏆 {prev_week} 주간 영지 정산 1위 {top_name} — 영지 {top_n}곳 · {_royal_grant_g_short(top_gold)} · 파방 {top_t}장 (총 {recipients}명)",
+            f"🏆 {prev_week} 주간 영지 순위 결산 1위 {top_name} — 영지 {top_n}곳 · 병력 {top_troops} · {_royal_grant_g_short(top_gold)} · 파방 {top_t}장 (총 {recipients}명)",
             now,
         )
     st["territory_weekly_settled_week"] = wk
+    return True
+
+
+def _settle_faction_weekly_if_needed(db: dict, wk: str, now: int) -> bool:
+    """[v2.10.0] 🏴 주간 3국 세력 승리 보상 — 새 주차 첫 진입(refresh_weeks)에서 week_score=0 초기화·영지 초기화 직전에 정확히 1회.
+    · 세력 정렬: 주간 점수 합 ↓ → 총 영지 수 ↓ → 총 전투력(calc_power) ↓ → 고정 순서(위·촉·오)
+    · 지급: 각 세력 소속 week_score > 0 인 주군 전원에게 FACTION_WEEKLY_RANK_REWARDS (1위 2억+파방5+군량100 / 2위 1억+2+50 / 3위 3,000만+1)
+    · 개인 순위 보상과 중복 수령 가능 · 점수 합 0인 주차는 지급 0(마커만 기록)
+    · duel_ranking_state.faction_weekly_settled_week == wk 이면 재지급 0 (멱등 · 새 최상위 키 없음)
+    반환: 이번 호출에서 멱등 기록을 새로 남겼으면 True(저장 필요)."""
+    if wk < TERRITORY_RESET_START_WEEK:
+        return False
+    st = _duel_ranking_state(db, now)
+    if st.get("faction_weekly_settled_week") == wk:
+        return False
+    prev_week = kst_week_key(now - 7 * 86400)
+    stats = {f: {"score": 0, "territories": 0, "power": 0} for f in FACTIONS}
+    members = {f: [] for f in FACTIONS}
+    for _uid, p in player_items(db):
+        if not isinstance(p, dict):
+            continue
+        f = p.get("faction")
+        if f not in stats:
+            continue
+        stats[f]["score"] += max(0, _safe_int(p.get("week_score", 0), 0))
+        stats[f]["territories"] += len(p.get("territories") or {})
+        stats[f]["power"] += calc_power(p)
+        members[f].append(p)
+    total_score = sum(stats[f]["score"] for f in FACTIONS)
+    ranked = sorted(FACTIONS, key=lambda f: (
+        -stats[f]["score"], -stats[f]["territories"], -stats[f]["power"], FACTIONS.index(f)
+    ))
+    recipients = 0
+    if total_score > 0:
+        for frank, f in enumerate(ranked, 1):
+            rw = faction_weekly_rank_reward(frank)
+            g = int(rw["gold"])
+            t = int(rw["tickets"])
+            fd = int(rw["food"])
+            for p in members[f]:
+                if max(0, _safe_int(p.get("week_score", 0), 0)) <= 0:
+                    continue
+                p["gold"] = _safe_int(p.get("gold", 0), 0) + g
+                if t > 0:
+                    p["protect_tickets"] = max(0, _safe_int(p.get("protect_tickets", 0), 0)) + t
+                if fd > 0:
+                    p["food"] = max(0, _safe_int(p.get("food", 0), 0)) + fd
+                notice = (
+                    f"🏴 [주간 3국 결산 ({prev_week})] {f} {frank}위! → +{fmt_gold_full(g)} · 파방 +{t}장"
+                    + (f" · 군량 +{fd}석" if fd else "")
+                )
+                _queue_player_notice(p, "territory_weekly_notices", notice)
+                recipients += 1
+        top_f = ranked[0]
+        _arena_feed_push(
+            db, "news",
+            f"🏴 {prev_week} 주간 3국 결산 — {top_f} 1위 ({stats[top_f]['score']}점 · 수령 {recipients}명)",
+            now,
+        )
+    st["faction_weekly_settled_week"] = wk
     return True
 
 
@@ -11843,38 +12050,40 @@ def _duel_finish(player: dict, s: dict, won: bool, now: int, opp_ctx: dict | Non
         tier_key = s.get("tier_key", "초급")
         cfg = DUEL_AI_TIERS.get(tier_key, DUEL_AI_TIERS["초급"])
         if won:
-            gold = cfg["win_gold"]
             xp = cfg["win_xp"]
-            if cfg.get("win_iron"):
-                # [v2.5.1] 현철 폐지 — 연습 수련 승리 보상 현철 N개를 공식 환산(1개=군량 2석) 그대로 군량으로 지급
-                reward["food"] = int(cfg["win_iron"]) * LEGACY_IRON_TO_FOOD
-                player["food"] = max(0, _safe_int(player.get("food", 0), 0)) + reward["food"]
-            if tier_key == "여포":
-                # [v1.9.1] 하루 최대 3장 상한 — 첫 승 1장 확정 + 이후 35% 추가, 3장에 도달하면 더 이상 지급하지 않는다
-                tickets_today = _duel_boss_tickets_today(player, today)
-                rate = float(cfg.get("boss_ticket_rate", 35.0))
-                if tickets_today >= DUEL_AI_DAILY_TICKET_CAP:
-                    reward["tickets"] = 0
-                    reward["ticket_note"] = f"오늘 연습 수련 파방 획득 한도({DUEL_AI_DAILY_TICKET_CAP}/{DUEL_AI_DAILY_TICKET_CAP}장) 달성"
-                elif tickets_today == 0:
-                    reward["tickets"] = 1
-                    player["duel_boss_ticket_date"] = today
-                    player["duel_boss_tickets_today"] = 1
-                    reward["ticket_note"] = f"오늘 첫 여포 격파 보상! (오늘 1/{DUEL_AI_DAILY_TICKET_CAP}장)"
-                elif _rng() * 100.0 < rate:
-                    new_cnt = min(DUEL_AI_DAILY_TICKET_CAP, tickets_today + 1)
-                    reward["tickets"] = 1
-                    player["duel_boss_ticket_date"] = today
-                    player["duel_boss_tickets_today"] = new_cnt
-                    reward["ticket_note"] = f"35% 확률 추가 획득! (오늘 {new_cnt}/{DUEL_AI_DAILY_TICKET_CAP}장)"
-                else:
-                    reward["tickets"] = 0
-                    reward["ticket_note"] = f"오늘 {tickets_today}/{DUEL_AI_DAILY_TICKET_CAP}장"
-                if reward["tickets"] > 0:
-                    player["protect_tickets"] = max(0, _safe_int(player.get("protect_tickets", 0), 0)) + reward["tickets"]
+            gold = cfg["win_gold"] if DUEL_REWARDS_ENABLED else 0
+            if DUEL_REWARDS_ENABLED:
+                if cfg.get("win_iron"):
+                    # [v2.5.1] 현철 폐지 — 연습 수련 승리 보상 현철 N개를 공식 환산(1개=군량 2석) 그대로 군량으로 지급
+                    reward["food"] = int(cfg["win_iron"]) * LEGACY_IRON_TO_FOOD
+                    player["food"] = max(0, _safe_int(player.get("food", 0), 0)) + reward["food"]
+                if tier_key == "여포":
+                    # [v1.9.1] 하루 최대 3장 상한 — 첫 승 1장 확정 + 이후 35% 추가, 3장에 도달하면 더 이상 지급하지 않는다
+                    tickets_today = _duel_boss_tickets_today(player, today)
+                    rate = float(cfg.get("boss_ticket_rate", 35.0))
+                    if tickets_today >= DUEL_AI_DAILY_TICKET_CAP:
+                        reward["tickets"] = 0
+                        reward["ticket_note"] = f"오늘 연습 수련 파방 획득 한도({DUEL_AI_DAILY_TICKET_CAP}/{DUEL_AI_DAILY_TICKET_CAP}장) 달성"
+                    elif tickets_today == 0:
+                        reward["tickets"] = 1
+                        player["duel_boss_ticket_date"] = today
+                        player["duel_boss_tickets_today"] = 1
+                        reward["ticket_note"] = f"오늘 첫 여포 격파 보상! (오늘 1/{DUEL_AI_DAILY_TICKET_CAP}장)"
+                    elif _rng() * 100.0 < rate:
+                        new_cnt = min(DUEL_AI_DAILY_TICKET_CAP, tickets_today + 1)
+                        reward["tickets"] = 1
+                        player["duel_boss_ticket_date"] = today
+                        player["duel_boss_tickets_today"] = new_cnt
+                        reward["ticket_note"] = f"35% 확률 추가 획득! (오늘 {new_cnt}/{DUEL_AI_DAILY_TICKET_CAP}장)"
+                    else:
+                        reward["tickets"] = 0
+                        reward["ticket_note"] = f"오늘 {tickets_today}/{DUEL_AI_DAILY_TICKET_CAP}장"
+                    if reward["tickets"] > 0:
+                        player["protect_tickets"] = max(0, _safe_int(player.get("protect_tickets", 0), 0)) + reward["tickets"]
+            # [v2.10.0] 🚫 천하비무 보상 OFF — 연습 수련(여포 포함) 골드·군량·파방 0 · duel_boss_tickets_today 증가 없음
         else:
-            gold = cfg["lose_gold"]
             xp = cfg["lose_xp"]
+            gold = cfg["lose_gold"] if DUEL_REWARDS_ENABLED else 0
         mode_txt = f"연습 수련 {tier_key} — {cfg['name']} (시즌 랭킹 제외)"
     if won:
         player["duel_wins"] = _safe_int(player.get("duel_wins", 0), 0) + 1
@@ -11957,11 +12166,16 @@ def _duel_hub_text(db: dict, player: dict, uid: str, now: int) -> str:
     ]
     for key in DUEL_AI_ORDER:
         cfg = DUEL_AI_TIERS[key]
-        lines.append(
-            f"• 천하비무 {key} — {cfg['name']} · [연습 수련·랭킹 제외] 승 {fmt_gold(cfg['win_gold'])} + XP {cfg['win_xp']}"
-            + (f" + 파방(첫 승)+{cfg.get('boss_ticket_rate', 35.0):g}%·하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장" if cfg.get("win_ticket") else "")
-            + f" · 패 {fmt_gold(cfg['lose_gold'])}"
-        )
+        if DUEL_REWARDS_ENABLED:
+            lines.append(
+                f"• 천하비무 {key} — {cfg['name']} · [연습 수련·랭킹 제외] 승 {fmt_gold(cfg['win_gold'])} + XP {cfg['win_xp']}"
+                + (f" + 파방(첫 승)+{cfg.get('boss_ticket_rate', 35.0):g}%·하루 최대 {DUEL_AI_DAILY_TICKET_CAP}장" if cfg.get("win_ticket") else "")
+                + f" · 패 {fmt_gold(cfg['lose_gold'])}"
+            )
+        else:
+            lines.append(
+                f"• 천하비무 {key} — {cfg['name']} · [연습 수련·랭킹 제외] {DUEL_NO_REWARD_TEXT} + XP {cfg['win_xp']}"
+            )
     others = [p.get("name", "") for ouid, p in player_items(db) if ouid != uid and p.get("name")]
     if others:
         lines.append("── 유저 대결 (이름으로 도전 · 관직 Elo 반영) ──")
@@ -12067,7 +12281,10 @@ def _duel_rating_lines(reward: dict) -> list:
         wr = int(round(gs.get("wins", 0) * 100.0 / tot)) if tot else 0
         out.append(f"· 장수 「{gs.get('name', '')}」 {int(gs.get('wins', 0))}승 {int(gs.get('losses', 0))}패 (승률 {wr}%) · 장수 Elo {int(gs.get('rating_before', 0)):,} → {int(gs.get('rating', 0)):,} ({int(gs.get('delta', 0)):+d})")
     for pr in (r.get("promotions") or []):
-        out.append(f"🎖 관직 승급! {pr.get('icon', '')} {pr.get('title', '')} — {pr.get('reward_text', '')} 하사!")
+        if DUEL_REWARDS_ENABLED:
+            out.append(f"🎖 관직 승급! {pr.get('icon', '')} {pr.get('title', '')} — {pr.get('reward_text', '')} 하사!")
+        else:
+            out.append(f"🎖 관직 승급! {pr.get('icon', '')} {pr.get('title', '')} — {DUEL_NO_REWARD_TEXT}")
     return out
 
 
@@ -12118,12 +12335,16 @@ def _duel_status_reply(player: dict, session: dict, event: dict, now: int):
     reward = session.get("reward") or {}
     lines = []
     if result == "win":
-        gain = f"🏆 승리 보상: +{fmt_gold_full(reward.get('gold', 0))}"
-        if reward.get("tickets"):
-            gain += f" · 파괴방지권 +{reward['tickets']}장 ({reward.get('ticket_note', '')})"
-        elif reward.get("ticket_note"):
-            gain += f" · 파괴방지권 미획득 ({reward.get('ticket_note', '')})"
-        lines.append(gain)
+        if reward.get("ranked") or DUEL_REWARDS_ENABLED:
+            gain = f"🏆 승리 보상: +{fmt_gold_full(reward.get('gold', 0))}"
+            if reward.get("tickets"):
+                gain += f" · 파괴방지권 +{reward['tickets']}장 ({reward.get('ticket_note', '')})"
+            elif reward.get("ticket_note"):
+                gain += f" · 파괴방지권 미획득 ({reward.get('ticket_note', '')})"
+            lines.append(gain)
+        else:
+            # [v2.10.0] 🚫 천하비무 보상 OFF — 연습 수련은 보상 없음 표시
+            lines.append(f"🏆 승리 — {DUEL_NO_REWARD_TEXT}")
         if reward.get("xp"):
             lines.append(
                 f"· 장군 XP +{reward.get('xp')} ({reward.get('general', '대표 장군')}"
@@ -12157,7 +12378,7 @@ def _duel_status_reply(player: dict, session: dict, event: dict, now: int):
             lines.append(f"· 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
         else:
             lines.append(
-                f"💀 패배 위로금: +{fmt_gold_full(reward.get('gold', 0))} · 장군 XP +{reward.get('xp', 0)}"
+                f"💀 패배 — {DUEL_NO_REWARD_TEXT} · 장군 XP +{reward.get('xp', 0)}"
             )
             lines.append("· 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)")
         lines.append("· 검·영지·병력 손실은 없습니다. '천하비무'로 다시 도전하십시오.")
@@ -12248,7 +12469,7 @@ def _cmd_duel_ranking(db: dict, player: dict, now: int):
             lines1.append("• 최고 관직 천하무쌍 — 더 오를 곳이 없습니다")
     else:
         lines1.append("• 내 관직: 미배치 — 첫 유저 대결에서 1,000점(🛡 교위) 배치")
-        lines1.append("• 다음 관직: ⚔️ 중랑장 1150점 — 유저 대결로 승급 보상")
+        lines1.append("• 다음 관직: ⚔️ 중랑장 1150점 — 유저 대결로 승급")
     lines1.append(f"• 오늘 남은 유저 대결: {duel_remaining(player, now)}/{DAILY_DUEL_LIMIT}회 · 연습 수련: {duel_ai_remaining(player, now)}/{DUEL_AI_DAILY_LIMIT}회")
     lines1.append("※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)")
     lines1.append("• 최근 전적·천하 속보는 '기록' 명령으로 확인하실 수 있습니다.")
@@ -12260,7 +12481,9 @@ def _cmd_duel_ranking(db: dict, player: dict, now: int):
             rw = duel_rank_reward(i)
             gtxt = r["general_name"] or DUEL_NO_GENERAL_KEY
             extra = f"·하극상{r['upsets']}" if r["upsets"] else ""
-            if i <= 5 or r["plays"] >= DUEL_PARTICIPATION_MIN_PLAYS:
+            if not DUEL_REWARDS_ENABLED:
+                reward_txt = DUEL_NO_REWARD_TEXT
+            elif i <= 5 or r["plays"] >= DUEL_PARTICIPATION_MIN_PLAYS:
                 reward_txt = f"파방{rw['tickets']}장+{_duel_gold_short(rw['gold'])}+군량{rw['food']}석"
             else:
                 reward_txt = f"출전 {r['plays']}/{DUEL_PARTICIPATION_MIN_PLAYS}회 — 참가상 미달"
@@ -12279,7 +12502,8 @@ def _cmd_duel_ranking(db: dict, player: dict, now: int):
         for r in last_results[:3]:
             if not isinstance(r, dict):
                 continue
-            last_lines.append(f"• {r.get('rank')}위 {r.get('tier_icon', '')} {r.get('tier_title', '')} {r.get('name')}[{r.get('faction', '')}] {r.get('rating', r.get('score', 0))}점 — {r.get('reward_text', '')}")
+            last_rw = r.get("reward_text", "") if DUEL_REWARDS_ENABLED else DUEL_NO_REWARD_TEXT
+            last_lines.append(f"• {r.get('rank')}위 {r.get('tier_icon', '')} {r.get('tier_title', '')} {r.get('name')}[{r.get('faction', '')}] {r.get('rating', r.get('score', 0))}점 — {last_rw}")
 
     def _build_bubbles(champ_n: int = 6, with_last: bool = True):
         lines2 = ["── 명장별 최강자 (장수별 1위) ──"]
@@ -12291,16 +12515,20 @@ def _cmd_duel_ranking(db: dict, player: dict, now: int):
         else:
             lines2.append("아직 장수별 최강자가 없습니다 — 첫 유저 대결 승자가 각 장수의 초대 최강자!")
         lines2.append("")
-        lines2.append("── 7단계 관직 사다리 (승급 시 시즌 1회 보상) ──")
+        lines2.append("── 7단계 관직 사다리 (승급 보상 없음 — 업데이트 준비 중) ──" if not DUEL_REWARDS_ENABLED
+                     else "── 7단계 관직 사다리 (승급 시 시즌 1회 보상) ──")
         for t in DUEL_RANK_TIERS:
-            lines2.append(f"{t['icon']} {t['title']} {_duel_tier_threshold_label(t)} — {duel_tier_reward_text(t) or '보상 없음'}")
+            lines2.append(f"{t['icon']} {t['title']} {_duel_tier_threshold_label(t)} — {duel_tier_reward_text(t) or DUEL_NO_REWARD_TEXT}")
         lines2.append("")
         lines2.append("── Elo 규칙 ──")
         lines2.append("• 승리 +6~34 (동점 +18) · 패배 -4~-24 (동점 -18) · 하한 600")
         lines2.append("• 연승 스파크: 2연승 +3 · 3연승 +6 · 4연승+ +9")
         lines2.append("• 하극상: 상대 장수 등급이 높으면 격차×3 (최대 +12) · 레이팅 100+ 아래 승리도 하극상")
         lines2.append("• 랭킹 PvP 포기는 패배 처리(최소 -8점) · 무승부는 Elo 변동 없음")
-        lines2.append(f"• 시즌 보상: 1~5위는 순위대로 · 6위 이하 참가상은 유저 대결 출전 {DUEL_PARTICIPATION_MIN_PLAYS}회 이상")
+        if DUEL_REWARDS_ENABLED:
+            lines2.append(f"• 시즌 보상: 1~5위는 순위대로 · 6위 이하 참가상은 유저 대결 출전 {DUEL_PARTICIPATION_MIN_PLAYS}회 이상")
+        else:
+            lines2.append(f"• 시즌 보상: {DUEL_NO_REWARD_TEXT}")
         lines2.append("• 시즌 21일마다 월요일 00:00 KST 결산 — 관직 Elo는 1,000점으로 초기화")
         if with_last and last_lines:
             lines2.extend(last_lines)
@@ -12470,11 +12698,14 @@ def render_duel_frame(session: dict, event: dict | None = None) -> bytes:
             y += 20
         if event and event.get("reward") and session.get("finished"):
             rw = event["reward"]
-            gain = f"보상: +{int(rw.get('gold', 0)):,} G"
-            if rw.get("tickets"):
-                gain += f" · 파괴방지권 +{rw['tickets']}"
-            _ssf = int(rw.get("season_score", 0) or 0)
-            _gain_line = gain + ((f" · 시즌 +{_ssf}점") if (rw.get("ranked") or _ssf > 0) else " · 연습 수련(랭킹 제외)")
+            if not rw.get("ranked") and not DUEL_REWARDS_ENABLED:
+                _gain_line = f"{DUEL_NO_REWARD_TEXT} · 연습 수련(랭킹 제외)"
+            else:
+                gain = f"보상: +{int(rw.get('gold', 0)):,} G"
+                if rw.get("tickets"):
+                    gain += f" · 파괴방지권 +{rw['tickets']}"
+                _ssf = int(rw.get("season_score", 0) or 0)
+                _gain_line = gain + ((f" · 시즌 +{_ssf}점") if (rw.get("ranked") or _ssf > 0) else " · 연습 수련(랭킹 제외)")
             _txt((18, 372), _clip(_gain_line, 72), f_small, (253, 224, 71))
 
         buf = io.BytesIO()
@@ -12640,8 +12871,10 @@ def _arena_leaderboard(db: dict, player: dict, now: int, uid: str) -> dict:
                 "tier_title": t["title"], "tier_icon": t["icon"], "tier_color": t["color"], "tier_key": t["key"],
                 "wins": r["wins"], "losses": r["losses"], "win_rate": r["win_rate"], "plays": r["plays"],
                 "streak": r["streak"], "upsets": r["upsets"], "tier": t,
-                "reward_text": (f"파괴방지권 {rw['tickets']}장 + {fmt_gold(rw['gold'])} + 군량 {rw['food']}석" if eligible
-                                else f"출전 {r['plays']}/{DUEL_PARTICIPATION_MIN_PLAYS}회 — 참가상 조건 미달"),
+                "reward_text": (
+                    DUEL_NO_REWARD_TEXT if not DUEL_REWARDS_ENABLED else
+                    (f"파괴방지권 {rw['tickets']}장 + {fmt_gold(rw['gold'])} + 군량 {rw['food']}석" if eligible
+                     else f"출전 {r['plays']}/{DUEL_PARTICIPATION_MIN_PLAYS}회 — 참가상 조건 미달")),
                 "reward_title": rw["title"], "eligible": bool(eligible),
             })
     plays = max(0, _safe_int(player.get("duel_season_plays", 0), 0))
@@ -12660,7 +12893,9 @@ def _arena_leaderboard(db: dict, player: dict, now: int, uid: str) -> dict:
     ]
     if my_rank:
         rw_me = duel_rank_reward(my_rank)
-        if my_rank <= 5 or plays >= DUEL_PARTICIPATION_MIN_PLAYS:
+        if not DUEL_REWARDS_ENABLED:
+            my_reward_text = DUEL_NO_REWARD_TEXT
+        elif my_rank <= 5 or plays >= DUEL_PARTICIPATION_MIN_PLAYS:
             my_reward_text = f"파괴방지권 {rw_me['tickets']}장 + {fmt_gold(rw_me['gold'])} + 군량 {rw_me['food']}석"
         else:
             my_reward_text = f"출전 {plays}/{DUEL_PARTICIPATION_MIN_PLAYS}회 — 6위 이하 참가상 조건 미달"
@@ -12671,7 +12906,7 @@ def _arena_leaderboard(db: dict, player: dict, now: int, uid: str) -> dict:
     tiers_public = [
         {"key": t["key"], "title": t["title"], "icon": t["icon"], "color": t["color"],
          "min_rating": t["min_rating"], "threshold_label": _duel_tier_threshold_label(t),
-         "reward_text": duel_tier_reward_text(t) or "보상 없음"}
+         "reward_text": duel_tier_reward_text(t) or DUEL_NO_REWARD_TEXT}
         for t in DUEL_RANK_TIERS
     ]
     champions = _duel_general_champions(db)
@@ -12684,7 +12919,7 @@ def _arena_leaderboard(db: dict, player: dict, now: int, uid: str) -> dict:
          "tier_color": r.get("tier_color", "#94a3b8"), "general": r.get("general", ""),
          "general_grade": r.get("general_grade", ""), "general_sprite": r.get("general_sprite", ""),
          "upsets": r.get("upsets", 0), "wins": r.get("wins", 0), "losses": r.get("losses", 0),
-         "reward_text": r.get("reward_text", "")}
+         "reward_text": (r.get("reward_text", "") if DUEL_REWARDS_ENABLED else DUEL_NO_REWARD_TEXT)}
         for r in last_results[:10] if isinstance(r, dict)
     ]
     rewards = [
@@ -12724,6 +12959,8 @@ def _arena_leaderboard(db: dict, player: dict, now: int, uid: str) -> dict:
         "champions": champions,
         "participation_min_plays": DUEL_PARTICIPATION_MIN_PLAYS,
         "rewards": rewards,
+        "rewards_enabled": bool(DUEL_REWARDS_ENABLED),
+        "no_reward_text": DUEL_NO_REWARD_TEXT,
         "last_results": last_public,
     }
 
@@ -12834,6 +13071,8 @@ def _arena_public_state(db: dict, uid: str, player: dict, now: int) -> dict:
         "tiers": tiers,
         "players": players[:40],
         "leaderboard": _arena_leaderboard(db, player, now, uid),
+        "duel_rewards_enabled": bool(DUEL_REWARDS_ENABLED),
+        "duel_no_reward_text": DUEL_NO_REWARD_TEXT,
         # [v1.8.4] ⚡ 실시간 유저 대결 방 — 초기 로드에도 열린 대기방이 바로 보인다
         "pvp_rooms": _pvp_open_rooms(db, uid, now),
         "pvp_my_room": _pvp_my_room(db, uid),
@@ -14494,11 +14733,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       </div>
     </div>
     <div class="panel" id="rankLadderPanel">
-      <div style="font-weight:900;font-size:14px;color:#f4b242;margin-bottom:6px">🪜 7단계 관직 사다리 · 시즌 1회 승급 보상</div>
+      <div style="font-weight:900;font-size:14px;color:#f4b242;margin-bottom:6px">🪜 7단계 관직 사다리 · 승급 보상 없음 (업데이트 준비 중)</div>
       <div id="rankTiers"></div>
     </div>
     <div class="panel">
-      <div style="font-weight:900;font-size:14px;color:#f4b242;margin-bottom:6px">시즌 보상 (영지·국가 랭킹과 별개!)</div>
+      <div style="font-weight:900;font-size:14px;color:#f4b242;margin-bottom:6px">시즌 보상 — 보상 없음 (업데이트 준비 중)</div>
       <div id="rankRewards"></div>
     </div>
     <div class="panel">
@@ -14507,7 +14746,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.9.1 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.10.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
@@ -17490,6 +17729,13 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (!active) {
       var th = '';
       (S.state.tiers || []).forEach(function (t) {
+        if (S.state.duel_rewards_enabled === false) {
+          th += '<div class="tierCard"><div><b>천하비무 ' + esc(t.key) + '</b> — ' + esc(t.name) +
+            '<small>' + esc(t.desc) + ' · ' + esc(S.state.duel_no_reward_text || '보상 없음 (업데이트 준비 중)') + ' · XP ' + t.win_xp +
+            ' · 연습 수련(시즌 점수 제외)</small></div>' +
+            '<button data-tier="' + esc(t.key) + '">도전</button></div>';
+          return;
+        }
         th += '<div class="tierCard"><div><b>천하비무 ' + esc(t.key) + '</b> — ' + esc(t.name) +
           '<small>' + esc(t.desc) + ' · 승리 ' + esc(fmtWon(t.win_gold)) + ' + XP ' + t.win_xp + (t.win_ticket ? ' + 파방 1장(첫 승) + ' + (t.boss_ticket_rate || 35) + '% 추가 (하루 최대 ' + (t.boss_ticket_cap || 3) + '장)' : '') +
           ' · 패배 ' + esc(fmtWon(t.lose_gold)) + ' · 연습 수련(시즌 점수 제외)</small></div>' +
@@ -17550,10 +17796,13 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     if (hasSession && d.finished) {
       var rw = d.reward || {};
       var html = '<div class="endBox"><b>' + (d.result === 'win' ? '🏆 승리!' : (d.result === 'forfeit' ? '🏳️ 포기' : '💀 패배…')) + '</b>';
-      if (rw.gold) { html += ' · +' + esc(fmtWon(rw.gold)); }
-      
-      if (rw.tickets) { html += ' · 파괴방지권 +' + rw.tickets + '장 (' + esc(rw.ticket_note || '') + ')'; }
-      else if (rw.ticket_note) { html += ' · 파괴방지권 미획득 (' + esc(rw.ticket_note) + ')'; }
+      if (rw.ranked === false && S.state.duel_rewards_enabled === false) {
+        html += ' · ' + esc(S.state.duel_no_reward_text || '보상 없음 (업데이트 준비 중)');
+      } else {
+        if (rw.gold) { html += ' · +' + esc(fmtWon(rw.gold)); }
+        if (rw.tickets) { html += ' · 파괴방지권 +' + rw.tickets + '장 (' + esc(rw.ticket_note || '') + ')'; }
+        else if (rw.ticket_note) { html += ' · 파괴방지권 미획득 (' + esc(rw.ticket_note) + ')'; }
+      }
       if (rw.xp) { html += '<br>장군 XP +' + rw.xp + (rw.level_ups ? ' · 레벨업 +' + rw.level_ups : ''); }
       if (rw.week_score) { html += ' · 주간 3국 점수 +' + rw.week_score; }
       if (rw.ranked === false) { html += '<br>※ 연습 수련 — 시즌 랭킹 점수·보상(참가상 포함) 미반영 (유저 대결만 반영)'; }
@@ -17588,7 +17837,8 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     h += '</div>';
     var promo = '';
     (r.promotions || []).forEach(function (pr) {
-      promo += '<div class="promoBanner">🎖 관직 승급! ' + esc(pr.icon || '') + ' ' + esc(pr.title) + ' — ' + esc(pr.reward_text) + ' 하사!</div>';
+      var hasRw = pr.reward_text && pr.reward_text.indexOf('보상 없음') !== 0;
+      promo += '<div class="promoBanner">🎖 관직 승급! ' + esc(pr.icon || '') + ' ' + esc(pr.title) + ' — ' + (hasRw ? esc(pr.reward_text) + ' 하사!' : esc(pr.reward_text || '보상 없음 (업데이트 준비 중)')) + '</div>';
     });
     return h + promo;
   }
@@ -17625,7 +17875,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     } else if (my.placed) {
       mh += '<div class="mini" style="margin-top:6px">👑 최고 관직 천하무쌍 — 더 오를 곳이 없습니다</div>';
     } else {
-      mh += '<div class="mini" style="margin-top:6px">첫 유저 대결에서 1,000점(🛡 교위)으로 배치됩니다 · 승급 보상은 관직을 넘을 때 시즌 1회 지급</div>';
+      mh += '<div class="mini" style="margin-top:6px">첫 유저 대결에서 1,000점(🛡 교위)으로 배치됩니다 · 관직 승급 보상: 보상 없음 (업데이트 준비 중)</div>';
     }
     mh += '<div class="rankStatGrid">' +
       '<div class="rankStat"><b>' + (my.wins || 0) + '승 ' + (my.losses || 0) + '패</b><small>전적</small></div>' +
@@ -17633,10 +17883,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
       '<div class="rankStat"><b>' + (my.upsets || 0) + '</b><small>하극상</small></div>' +
       '<div class="rankStat"><b>' + (my.streak || 0) + '</b><small>연승</small></div></div>';
     mh += '<div class="mini" style="margin-top:7px">예상 시즌 보상: <b style="color:#ffd98a">' + esc(my.expected_reward_text || '-') + '</b></div>';
-    mh += '<div class="mini" style="margin-top:7px;font-size:10.5px">관직 승급 보상 (승급 시 시즌 1회 · 획득 ✓)</div>';
+    mh += '<div class="mini" style="margin-top:7px;font-size:10.5px">' + (lb.rewards_enabled === false ? '관직 승급 보상 — 보상 없음 (업데이트 준비 중)' : '관직 승급 보상 (승급 시 시즌 1회 · 획득 ✓)') + '</div>';
     mh += '<div class="pillRow">';
     tiers.forEach(function (tt) {
-      if (!tt.reward_text || tt.reward_text === '보상 없음') { return; }
+      if (lb.rewards_enabled === false) { return; }
+      if (!tt.reward_text || tt.reward_text.indexOf('보상 없음') === 0) { return; }
       var isClaimed = (my.claimed_keys || []).indexOf(tt.key) >= 0;
       mh += '<span class="rewardPill' + (isClaimed ? '' : ' dim') + '" title="' + esc(tt.reward_text) + '">' + esc(tt.icon) + ' ' + esc(tt.title) + (isClaimed ? ' ✓' : '') + '</span>';
     });
@@ -17688,9 +17939,11 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     $('rankTiers').innerHTML = th;
     var rh = '';
     lb.rewards.forEach(function (w) {
-      rh += '<div class="reward"><span><b>' + esc(w.label) + ' · ' + esc(w.title) + '</b></span><span>파방 ' + w.tickets + '장 + ' + esc(fmtWon(w.gold)) + ' + 군량 ' + w.food + '석</span></div>';
+      var wtxt = (lb.rewards_enabled === false) ? esc(lb.no_reward_text || '보상 없음 (업데이트 준비 중)')
+        : ('파방 ' + w.tickets + '장 + ' + esc(fmtWon(w.gold)) + ' + 군량 ' + w.food + '석');
+      rh += '<div class="reward"><span><b>' + esc(w.label) + ' · ' + esc(w.title) + '</b></span><span>' + wtxt + '</span></div>';
     });
-    $('rankRewards').innerHTML = rh + '<div class="mini" style="margin-top:6px">※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)<br>관직 Elo(유저 대결): 승리 +6~34 (동점 +18) · 패배 -4~-24 (동점 -18) · 하한 600 · 연승 스파크 +3/+6/+9 · 하극상(상대 등급 격차×3, 최대 +12)<br>참가상(6위 이하)은 유저 대결 출전 ' + (lb.participation_min_plays || 3) + '회 이상 · 시즌 21일마다 월요일 00:00 KST 결산 · 하루 한도: 유저 대결 10회 · 연습 수련 20회 (별도 집계)</div>';
+    $('rankRewards').innerHTML = rh + '<div class="mini" style="margin-top:6px">※ 시즌 랭킹 점수·보상(참가상 포함)은 유저 간 대결만 반영됩니다. (연습 수련 제외)<br>관직 Elo(유저 대결): 승리 +6~34 (동점 +18) · 패배 -4~-24 (동점 -18) · 하한 600 · 연승 스파크 +3/+6/+9 · 하극상(상대 등급 격차×3, 최대 +12)<br>' + (lb.rewards_enabled === false ? '※ 시즌 순위·참가상·승급 보상: 보상 없음 (업데이트 준비 중)<br>' : ('참가상(6위 이하)은 유저 대결 출전 ' + (lb.participation_min_plays || 3) + '회 이상 · ')) + '시즌 21일마다 월요일 00:00 KST 결산 · 하루 한도: 유저 대결 10회 · 연습 수련 20회 (별도 집계)</div>';
     if (lb.last_results && lb.last_results.length) {
       var lh = '';
       lb.last_results.slice(0, 5).forEach(function (r) {
@@ -19395,8 +19648,7 @@ def _cmd_daily_tasks(db: dict, player: dict, now: int):
     lines.append(f"{mark(items[4])} 영지쟁탈 — {items[4]['left']}/{items[4]['limit']}회 · '영지쟁탈'")
     lines.append(f"{mark(items[5])} 천하비무 (유저 대결) — {items[5]['left']}/{items[5]['limit']}회 · '천하비무'")
     lines.append(
-        f"{mark(items[6])} 연습 수련 — {items[6]['left']}/{items[6]['limit']}회 "
-        f"(여포 파방 {st['boss_left']}/{DUEL_AI_DAILY_TICKET_CAP}장) · '천하비무 초급'"
+        f"{mark(items[6])} 연습 수련 — {items[6]['left']}/{items[6]['limit']}회 · '천하비무 초급'"
     )
     # 퀵리플라이 — 미완료 업무 명령어 우선(최대 7개) + 마지막 '내정보' (총 8개 이하)
     qrs = []
