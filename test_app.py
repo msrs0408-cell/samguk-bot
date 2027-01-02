@@ -7,7 +7,7 @@
 
 검증 항목 (플랜 2·4단계 전체):
   영지 15개·위계 / 무기 5종·설명 100개 중복 없음 / 확률 합계 100·19→20 5/75/20·하락 없음
-  보급 500만·하루 3회(KST 자정) / 약탈 3회+보급로 / 강화 비용 최대 400만 / 판매가 20강 2억
+  보급 500만·하루 3회(KST 자정) / 약탈 3회+보급로 / 강화 비용 최대 400만 / 판매가 20강 4억(v2.10.1 2배)
   영지 강화 1,000만 고정·최대 10강 / 모병 10명 500만 / 2티어 강등 없음
   전쟁 2일 3회·승리 영지+1억·패배 영지 상실+검 파괴·전투력 무관·가짜 유저 없음·연습전 분리
   3국 미션 점수 / 랜덤 이름 중복 없음·조합 수 / 모든 basicCard 썸네일 https(2461 방지)
@@ -292,12 +292,12 @@ class TestSpecData(SamgukTestCase):
 
     def test_05_sell_prices(self):
         prices = [samguk.sell_price(1, lv) for lv in range(21)]
-        self.assertEqual(samguk.sell_price(1, 20), 200_000_000, "20강 판매가 2억 골드")
+        self.assertEqual(samguk.sell_price(1, 20), 400_000_000, "20강 판매가 4억 골드 (v2.10.1 2배)")
         self.assertEqual(samguk.sell_price(1, 0), 0)
         for lv in range(1, 20):
             self.assertGreater(prices[lv], prices[lv - 1], "완만히 증가")
         self.assertGreater(prices[20], prices[19] * 3, "20강에서 확 뛰어야 함")
-        self.assertEqual(samguk.sell_price(2, 20), 500_000_000, "2티어 20강 판매가 기본값 5억")
+        self.assertEqual(samguk.sell_price(2, 20), 1_000_000_000, "2티어 20강 판매가 기본값 10억 (v2.10.1 2배)")
         self.assertEqual(samguk.sell_price(2, 19), int(samguk.sell_price(1, 19) * samguk.TIER2_SELL_MULT))
 
     def test_06_supply_routes_network(self):
@@ -578,7 +578,7 @@ class TestSwordSystem(SamgukTestCase):
         self.assertIn("+20강", t20)
         self.assertIn("환생", t20)
 
-    def test_22_sell_20_for_200m_and_promote(self):
+    def test_22_sell_20_for_400m_and_promote(self):
         self._seed_sword_user()
         # +0강은 판매 불가
         self.assertIn("팔 수 없는", self.all_text(self.post("검판매", "u-sword")))
@@ -590,14 +590,14 @@ class TestSwordSystem(SamgukTestCase):
         self.assertEqual(p["enhance_level"], 0)
         self.assertIn(p["weapon"], samguk.WEAPONS_T1)
 
-        # 20강 판매 = 2억 골드
+        # 20강 판매 = 4억 골드 [v2.10.1 2배]
         self.set_player("u-sword", enhance_level=20, gold=1000, tier=1, weapon="장팔사모")
         r = self.post("검판매", "u-sword")
         p = self.get_player("u-sword")
-        self.assertEqual(p["gold"], 1000 + 200_000_000, "20강 판매가 2억 골드")
+        self.assertEqual(p["gold"], 1000 + 400_000_000, "20강 판매가 4억 골드")
         self.assertEqual(p["enhance_level"], 0)
         self.assertEqual(p["tier"], 1)
-        self.assertIn("2억", self.all_text(r))
+        self.assertIn("4억", self.all_text(r))
 
         # 진급: +19강에서는 거절
         self.set_player("u-sword", enhance_level=19, tier=1, weapon="장팔사모", gold=0)
@@ -618,8 +618,8 @@ class TestSwordSystem(SamgukTestCase):
         # 승급 별칭도 동작 & 이미 2티어면 안내
         t2 = self.all_text(self.post("승급", "u-sword"))
         self.assertIn("이미 2티어", t2)
-        # 1티어 판매가와 2티어 판매가
-        self.assertEqual(samguk.sell_price(2, 20), 500_000_000)
+        # 1티어 판매가와 2티어 판매가 [v2.10.1 2배 → 10억]
+        self.assertEqual(samguk.sell_price(2, 20), 1_000_000_000)
 
     def test_23_enhance_insufficient_gold(self):
         self._seed_sword_user(gold=100_000)
@@ -828,7 +828,7 @@ class TestCommandsCardsAndImages(SamgukTestCase):
         self.assertIn("최대 400만", t)
         self.assertIn("1,000만 골드 고정", t)
         self.assertIn("최대 +10강", t)
-        self.assertIn("20강 2억", t)
+        self.assertIn("20강 4억", t)
         self.assertIn("2티어 자격 유지", t)
         self.assertNotIn("하락 시", t)
         # 20개 구간 모두 표기
@@ -2088,14 +2088,14 @@ class TestProtectManualV111(SamgukTestCase):
 
     def test_99_version_111_and_rules_unchanged(self):
         # [v1.6.0] 버전 식별자만 갱신 — 확률표·보급·판매가·파방 기본값·영지 비용 등 규칙은 그대로
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 기본 500만 불변")
-        self.assertEqual(samguk.SELL_PRICES[20], 200_000_000, "20강 판매가 2억 불변")
+        self.assertEqual(samguk.SELL_PRICES[20], 400_000_000, "20강 판매가 4억 (v2.10.1 2배)")
         tut = self.all_text(self.post("튜토리얼", "pm-doc"))
         for text in ("파방강화", "파괴방지권 제작", "천하비무"):
             self.assertIn(text, tut)
@@ -2661,15 +2661,15 @@ class TestV12FoodAndIron(SamgukTestCase):
         self.assertEqual(self.get_player(uid)["whetstone_bonus"], 3.0)
 
     def test_117_version_120_rules_unchanged_ux_and_text_limits(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["scenes"], 18)
         self.assertEqual(samguk.ENHANCE_TABLE[19], (5.0, 75.0, 20.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[18], (10.0, 72.0, 18.0), "확률표 불변")
         self.assertEqual(samguk.ENHANCE_TABLE[0], (100.0, 0.0, 0.0))
         self.assertEqual(samguk.SUPPLY_BASE_GOLD, 5_000_000, "보급 기본 500만 불변")
-        self.assertEqual(samguk.SELL_PRICES[20], 200_000_000, "20강 판매가 2억 불변")
+        self.assertEqual(samguk.SELL_PRICES[20], 400_000_000, "20강 판매가 4억 (v2.10.1 2배)")
         self.assertEqual(samguk.DAILY_PATROL_LIMIT, 3)
         self.assertEqual(samguk.DAILY_RAID_LIMIT, 1)
         self.assertEqual(samguk.PROTECT_DEFAULT_MODE, "off")
@@ -3785,7 +3785,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — 옥새 관련 필드·단어·보유자·은닉처 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         for bad in ("옥새", "전국", "imperial", "holder", "seal", "discoveries", "fatigue"):
             self.assertNotIn(bad, h_raw)
         self.assertEqual(samguk.player_count(self.load_save()), h["players"])
@@ -4427,7 +4427,7 @@ class TestV140ImperialSeal(SamgukTestCase):
         # /health — players 10 유지 · upstash 정상 · 옥새 누설 0
         h_raw = self.client.get("/health").get_data(as_text=True)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["players"], 10)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -5804,7 +5804,7 @@ class TestV150TradePost(SamgukTestCase):
         map_html = anon.get("/지도", headers=BASE_HEADERS).get_data(as_text=True)
         health_json = anon.get("/health").get_data(as_text=True)
         h = json.loads(health_json)
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         for text in (map_html, health_json):
             for tok in sensitive:
                 self.assertNotIn(tok, text, "/지도·/health 에 비밀 값 누설")
@@ -5934,7 +5934,7 @@ class TestV150TradePost(SamgukTestCase):
         # /health trade_pending — 대기 제안 수(3)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["trade_pending"], 3)
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
 
 
 
@@ -6292,7 +6292,7 @@ class TestV160Workshop(SamgukTestCase):
             self.assertTrue(r.data.startswith(b"\xff\xd8\xff"), key)
         self.assertEqual(self.client.get("/img/scene/workshop_unknown.jpg").status_code, 404)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["scenes"], 18)
 
     # ── 2. 입구·별칭·https 폴백·기본 퀵리플라이 불변 ────────────────────────
@@ -7096,7 +7096,7 @@ class TestV160Workshop(SamgukTestCase):
         # /health · /지도 · /거래소 공개 라우트
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["scenes"], 18)
         self.assertGreaterEqual(h["players"], 1)
         for bad in secrets:
@@ -7515,7 +7515,7 @@ class TestV170TroopClasses(SamgukTestCase):
 
         rawh = self.client.get("/health").get_data(as_text=True)
         h = json.loads(rawh)
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["storage_ok"], True)
         _scan_public(rawh, "/health")
         for path in ("/지도", "/거래소"):
@@ -7582,9 +7582,9 @@ class TestV181ArenaRig(SamgukTestCase):
 
     # ── 01: 버전 · 파이터 리그 메타(내 편 + 상대) · cue_kind · 0 비밀 누설 ──────
     def test_v181_01_fighter_rig_metadata_and_cue_kind(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         name, pw = self._seed_gunryeong()
         self.post("내정보", "u1")
         self._give_general("u1", "여포", stars=2, level=10)
@@ -7746,9 +7746,9 @@ class TestV182SpriteArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.2 · 스프라이트 11종 파일(투명 WebP, 높이 560px, 폴더 < 1.5MB) ──────
     def test_v182_01_version_and_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 29)  # [v2.2.0] 기존 11 + 고유 원화 18
         self.assertTrue({"lubu", "guanyu", "zhangfei", "zhaoyun", "caocao", "sunquan",
                          "zhouyu", "wei_elite", "shu_elite", "wu_elite", "wanderer"}.issubset(set(samguk.SPRITE_IDLE_KEYS)))
@@ -8224,9 +8224,9 @@ class TestV183AttackPoseArena(SamgukTestCase):
 
     # ── 01: 버전 1.8.3 · 공격 포즈 11종 파일(투명 WebP, 높이 560px) · idle 유지 · 폴더 < 2MB ──
     def test_v183_01_version_and_attack_sprite_files(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(len(samguk.SPRITE_IDLE_KEYS), 29)
         self.assertEqual(len(samguk.SPRITE_ATK_KEYS), 29)
         self.assertEqual(set(samguk.SPRITE_ATK_KEYS), {k + "_atk" for k in samguk.SPRITE_IDLE_KEYS})
@@ -8406,9 +8406,9 @@ class TestV220ArtExpansion(SamgukTestCase):
 
     # ── 01: 버전 2.2.0 · /health ──────────────────────────────────────────────
     def test_v220_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -8595,7 +8595,7 @@ class TestV220ArtExpansion(SamgukTestCase):
     # ── 08: /전장 프런트엔드 — 무대 로더·배지·초상화·스마트 지연 프리로드·VFX 8종·poseBlend ──
     def test_v220_08_arena_page_frontend_features(self):
         _c, page, _csrf = self._client_and_page()
-        self.assertIn("삼국의 서막 v2.10.0", page)
+        self.assertIn("삼국의 서막 v2.10.1", page)
         for must in ("v2.4.0", 'id="stageLabel"', 'id="lPortrait"', 'id="rPortrait"',
                      "STAGE_SCENE_SRC", "duel_bg_key", "duel_bg_label", "stageLabel",
                      "function applyStageFromState(st)", "function ensureStageBg(key)", "function ensureFighterSprites(key)",
@@ -8750,7 +8750,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
 
     # ── 01: 버전 · 씬 18종 · 명장 22인 4등급 카탈로그 ─────────────────────────
     def test_v180_01_version_scenes_and_general_catalog(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         self.assertEqual(len(samguk.SCENE_ASSETS), 18)
         for key in ("fire_attack", "general_summon", "duel"):
             self.assertIn(key, samguk.SCENE_ASSETS)
@@ -8761,7 +8761,7 @@ class TestV180ArenaAndGenerals(SamgukTestCase):
             im = Image.open(path)
             self.assertEqual(im.size, (800, 400), key)
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["scenes"], 18)
         # 등급 4단계 + 확률 합 100%
         self.assertEqual(samguk.GENERAL_GRADES, ["천하무쌍", "일품 명장", "절세 맹장", "선봉 무장"])
@@ -10270,9 +10270,9 @@ class TestV184LivePvPRooms(SamgukTestCase):
 
     # ── 01: 버전 · NON_PLAYER_DB_KEYS · 기본값 · players 불변 ─────────────────
     def test_v184_01_version_non_player_key_and_players_unchanged(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertIn("pvp_rooms", samguk.NON_PLAYER_DB_KEYS)
         self.assertEqual(samguk.PVP_ROOMS_KEY, "pvp_rooms")
         self.assertNotIn("pvp_rooms", [k for k, _ in samguk.player_items({"pvp_rooms": {"ABCD": {}}, "u1": {"name": "가"}})])
@@ -10972,9 +10972,9 @@ class TestV185SwingPolish(SamgukTestCase):
 
     # ── 01: 버전 1.8.5 · /health ────────────────────────────────────────────────
     def test_v185_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
 
@@ -11080,9 +11080,9 @@ class TestV190SmoothAnim(SamgukTestCase):
 
     # ── 01: 버전 1.9.0 · /health ────────────────────────────────────────────────
     def test_v190_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -11424,9 +11424,9 @@ class TestV191BossTicketCap(SamgukTestCase):
 
     # ── 01: 버전 · 상수 · 기존 여포 스탯 보존 ─────────────────────────────────
     def test_v191_01_version_constant_and_boss_stats_untouched(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertEqual(samguk.DUEL_AI_DAILY_TICKET_CAP, 3)
@@ -11537,7 +11537,7 @@ class TestV191BossTicketCap(SamgukTestCase):
         page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
         self.assertIn("duel_rewards_enabled === false", page)
         self.assertIn("duel_no_reward_text", page)
-        self.assertIn("삼국의 서막 v2.10.0", page)
+        self.assertIn("삼국의 서막 v2.10.1", page)
         # /전장/state — 보상 OFF 플래그 노출 · 카운터 필드 호환 유지
         st = c.get(self.ARENA + "/state", headers=BASE_HEADERS).get_json()
         self.assertTrue(st.get("ok"))
@@ -11612,9 +11612,9 @@ class TestV200SkillVfx(SamgukTestCase):
 
     # ── 01: 버전 2.0.0 · /health ────────────────────────────────────────────────
     def test_v200_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -11884,9 +11884,9 @@ class TestV210PaintedVfx(SamgukTestCase):
 
     # ── 01: 버전 2.1.0 · /health ────────────────────────────────────────────
     def test_v210_01_version_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertTrue(h.get("storage_ok"))
         self.assertIsNone(h.get("storage_error"))
         self.assertIn("players", h)
@@ -11913,7 +11913,7 @@ class TestV210PaintedVfx(SamgukTestCase):
     # ── 03: /전장 페이지 — 8종 참조 · screen 합성 · BACK/FRONT 레이어 순서 ───
     def test_v210_03_arena_screen_compositing_and_layer_order(self):
         _c, page = self._client_and_page()
-        self.assertIn("삼국의 서막 v2.10.0", page)
+        self.assertIn("삼국의 서막 v2.10.1", page)
         self.assertIn("v2.4.0", page)
         # 8종 프리로드 참조 + SIG_SPRITE 매핑
         for k in self.VFX_KEYS:
@@ -12102,7 +12102,7 @@ class TestV221OneTimeArenaReset(SamgukTestCase):
         fixture = self._fixture()
         mock.data["samguk:db:v1"] = json.dumps(fixture, ensure_ascii=False)
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["players"], 3)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -12888,7 +12888,7 @@ class TestV230GeneralRankingOverhaul(SamgukTestCase):
         self.assertEqual(samguk._duel_rating_of(db["keep-a"]), 1121)
         # /health 집계 — arena_score_total 은 레이팅 미러 합
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertTrue(h["arena_reset_marker_ok"])
         self.assertEqual(h["arena_score_total"], 1121 + 1100)
 
@@ -13363,7 +13363,7 @@ class TestV240Masterpiece(SamgukTestCase):
                      "secRank", "rankSubOverall", "rankSubChamp", "rankSubTab.on { color:#1a1208 !important;",
                      "word-break: keep-all", "overflow-wrap: break-word", "white-space:nowrap",
                      ".portrait.s28", ".portrait.s46", "portraitHtml(r.general_sprite, 's28')", "portraitHtml(_cskey, 's46')",
-                     "SPRITE_PORTRAIT_POS", "addEmberAura", "삼국의 서막 v2.10.0"):
+                     "SPRITE_PORTRAIT_POS", "addEmberAura", "삼국의 서막 v2.10.1"):
             self.assertIn(must, page, must)
         self.assertEqual(page.count('data-tab='), 2, "탭은 정확히 2개")
         for gone in ("tabFire", "secFire", "fireCanvas", "bFireStart", "적벽 화계", "적벽 화공",
@@ -13618,7 +13618,7 @@ class TestV240Masterpiece(SamgukTestCase):
         self.assertEqual(samguk.player_count(db), 2, "플레이어 수 불변")
         self.assertEqual(set(db.keys()), before_keys, "새 최상위 DB 키 없음(속보는 duel_ranking_state.feed 안에)")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["players"], 2)
         self.assertTrue(h["arena_reset_marker_ok"])
         self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
@@ -13926,7 +13926,7 @@ class TestV250FourCurrencyAndUnifiedContest(SamgukTestCase):
         self.assertEqual((offers[0]["give_type"], offers[0]["want_type"]), ("dragon_stone", "gold"))
 
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["status"], "ok")
         self.assertEqual(h["storage_ok"], True)
         self.assertTrue(h["arena_reset_marker_ok"])
@@ -13943,7 +13943,7 @@ class TestV250FourCurrencyAndUnifiedContest(SamgukTestCase):
         r_login = c.post("/%EC%A0%84%EC%9E%A5/login", data={"name": name, "password": "pw-2500"}, headers=BASE_HEADERS)
         self.assertEqual(r_login.status_code, 302)
         page = c.get("/%EC%A0%84%EC%9E%A5", headers=BASE_HEADERS).get_data(as_text=True)
-        self.assertIn("삼국의 서막 v2.10.0", page)
+        self.assertIn("삼국의 서막 v2.10.1", page)
         self.assertNotIn("삼국의 서막 v2.4.0", page)
 
 
@@ -14270,7 +14270,7 @@ class TestV251MarketAndWorkshopCleanup(SamgukTestCase):
         # /health — 집계 수치만 (이름·UID 없음)
         raw = self.client.get("/health").get_data(as_text=True)
         h = json.loads(raw)
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["legacy_comp_version"], "2027-01-02-v1")
         self.assertTrue(h["legacy_comp_marker_ok"])
         self.assertFalse(h["legacy_comp_applied_on_boot"], "재시작 후에는 재실행 없음")
@@ -14378,7 +14378,7 @@ class TestV251MarketAndWorkshopCleanup(SamgukTestCase):
         resp = self.client.get("/health")
         h = resp.get_json()
         raw = resp.get_data(as_text=True)
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["players"], 2)
         self.assertEqual(h["storage_backend"], "upstash")
         self.assertTrue(h["storage_ok"])
@@ -14483,7 +14483,7 @@ class TestV260HorsesAndDraftLimit(SamgukTestCase):
 
     # ── 01: 상수 · 확률 · 카드 화이트리스트 ────────────────────────────────────
     def test_v260_01_constants_rates_and_art_whitelist(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         self.assertEqual(samguk.DAILY_DRAFT_LIMIT, 5)
         self.assertEqual(samguk.HORSE_SUMMON_FOOD_COST, 30)
         self.assertEqual(samguk.HORSE_SUMMON_DAILY_LIMIT, 10)
@@ -14986,17 +14986,17 @@ class TestV260HorsesAndDraftLimit(SamgukTestCase):
         t = self.all_text(self.post("검판매", s))
         self.assertIn("강동 적마", t)
         self.assertIn("+8%", t)
-        self.assertEqual(self.get_player(s)["gold"], 216_000_000, "2억 +8% = 2억 1,600만")
+        self.assertEqual(self.get_player(s)["gold"], 432_000_000, "4억 +8% = 4억 3,200만")
         self.set_player(s, gold=0, tier=1, enhance_level=20)
         self._equip(s, "강동 적마", 5)
         t2 = self.all_text(self.post("검판매", s))
         self.assertIn("+18%", t2)
-        self.assertEqual(self.get_player(s)["gold"], 236_000_000, "2억 +18% = 2억 3,600만")
+        self.assertEqual(self.get_player(s)["gold"], 472_000_000, "4억 +18% = 4억 7,200만")
         # 다른 명마 장착 중(강동 적마 미장착) → 기존 판매가 그대로
         self.set_player(s, gold=0, tier=1, enhance_level=20,
                         horses={"강동 적마": {"lv": 5}, "적토마": {"lv": 0}}, active_horse="적토마")
         self.post("검판매", s)
-        self.assertEqual(self.get_player(s)["gold"], 200_000_000)
+        self.assertEqual(self.get_player(s)["gold"], 400_000_000)
         # 만 원 단위 반올림 헬퍼
         self.assertEqual(samguk._round_man_won(123_456), 120_000)
         self.assertEqual(samguk._round_man_won(125_000), 130_000)
@@ -15132,7 +15132,7 @@ class TestV260HorsesAndDraftLimit(SamgukTestCase):
         # /health
         h = self.client.get("/health").get_json()
         self.assertEqual(h["status"], "ok")
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertTrue(h["storage_ok"])
         self.assertTrue(h["arena_reset_marker_ok"])
         self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
@@ -15150,7 +15150,7 @@ class TestV260HorsesAndDraftLimit(SamgukTestCase):
                          headers=BASE_HEADERS)
         self.assertEqual(r_login.status_code, 302)
         page = c.get("/%EC%A0%84%EC%9E%A5", headers=BASE_HEADERS).get_data(as_text=True)
-        self.assertIn("삼국의 서막 v2.10.0", page)
+        self.assertIn("삼국의 서막 v2.10.1", page)
         self.assertNotIn("삼국의 서막 v2.5.1", page)
         # 공개 화면 200
         for path in ("/지도", "/거래소"):
@@ -15275,7 +15275,7 @@ class TestV270ReserveStackAndNoAutoAscend(SamgukTestCase):
 
     # ── 01: 상수 · 장군 0명/1명일 때 기존 계산 100% 동일 ─────────────────────
     def test_v270_01_constants_and_zero_or_one_general_identical(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         self.assertEqual(samguk.GENERAL_RESERVE_STACK_RATE, 0.20)
         self.assertEqual(samguk.DAILY_DRAFT_TOP_RANK, 4)
         self.assertEqual(samguk.DAILY_DRAFT_LIMIT_TOP, 5)
@@ -15555,7 +15555,7 @@ class TestV270ReserveStackAndNoAutoAscend(SamgukTestCase):
         samguk.reset_storage_state()
         h = self.client.get("/health").get_json()
         self.assertEqual(h["status"], "ok")
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["players"], 13)
         self.assertTrue(h["storage_ok"])
         self.assertIsNone(h["storage_error"])
@@ -15593,7 +15593,7 @@ class TestV270ReserveStackAndNoAutoAscend(SamgukTestCase):
         samguk.reset_storage_state()
         h2 = self.client.get("/health").get_json()
         self.assertEqual(h2["players"], 13)
-        self.assertEqual(h2["version"], "2.10.0")
+        self.assertEqual(h2["version"], "2.10.1")
         self.assertFalse(h2["legacy_comp_applied_on_boot"])
         self.assertTrue(h2["legacy_comp_marker_ok"])
         self.assertTrue(h2["arena_reset_marker_ok"])
@@ -15605,7 +15605,7 @@ class TestV270ReserveStackAndNoAutoAscend(SamgukTestCase):
                      data={"name": p1name, "password": "pw-2700"}, headers=BASE_HEADERS)
         self.assertEqual(rl.status_code, 302)
         page = cc.get("/" + urllib.parse.quote("전장"), headers=BASE_HEADERS).get_data(as_text=True)
-        self.assertIn("삼국의 서막 v2.10.0", page)
+        self.assertIn("삼국의 서막 v2.10.1", page)
         self.assertNotIn("삼국의 서막 v2.6.0", page)
         # app.py 내 옛 자동 환생/자동 획득 문구 잔존 없음
         with open(os.path.join(HERE, "app.py"), "r", encoding="utf-8") as f:
@@ -15872,7 +15872,7 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
 
     # ── 01: 상수 · 명칭(현대 도박 용어 0) ────────────────────────────────────
     def test_v280_01_constants_naming_and_no_modern_gambling_words(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         self.assertEqual(samguk.ROYAL_GRANT_STATE_KEY, "royal_grant_state")
         self.assertIn(samguk.ROYAL_GRANT_STATE_KEY, samguk.NON_PLAYER_DB_KEYS)
         self.assertEqual(samguk.ROYAL_GRANT_FIRST_PRIZE, 100_000_000)
@@ -16321,44 +16321,44 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
         p1 = {"territories": {"형주": 1}}
         p10 = {"territories": {n: 1 for n in samguk.TERRITORY_NAMES[:10]}}
         p15 = {"territories": {n: 1 for n in samguk.TERRITORY_NAMES}}
-        self.assertEqual(samguk.effective_sell_price(p0, 200_000_000), 200_000_000)
-        self.assertEqual(samguk.effective_sell_price(p1, 200_000_000), 204_000_000)
-        self.assertEqual(samguk.effective_sell_price(p10, 200_000_000), 240_000_000)
-        self.assertEqual(samguk.effective_sell_price(p15, 200_000_000), 240_000_000, "캡 +20%")
-        # 실제 검판매 — 영지 1곳(+2%), 20강 1티어 2억 → 2억 400만
+        self.assertEqual(samguk.effective_sell_price(p0, 400_000_000), 400_000_000)
+        self.assertEqual(samguk.effective_sell_price(p1, 400_000_000), 408_000_000)
+        self.assertEqual(samguk.effective_sell_price(p10, 400_000_000), 480_000_000)
+        self.assertEqual(samguk.effective_sell_price(p15, 400_000_000), 480_000_000, "캡 +20%")
+        # 실제 검판매 — 영지 1곳(+2%), 20강 1티어 4억 → 4억 800만 [v2.10.1 2배]
         u = "v280-sell1"
         self._new(u, gold=0, enhance_level=20, territories={"수춘": 1})
         t = self.all_text(self.post("검판매", u))
         p = self.get_player(u)
-        self.assertEqual(p["gold"], 204_000_000)
+        self.assertEqual(p["gold"], 408_000_000)
         self.assertEqual((p["enhance_level"], p["tier"]), (0, 1))
         self.assertIn("· 🚩 영지 판매가 +2% (영지 1곳)", t)
-        # 영지 10곳(+20%) → 2억 4,000만
+        # 영지 10곳(+20%) → 4억 8,000만
         u2 = "v280-sell10"
         self._new(u2, gold=0, enhance_level=20, territories={n: 1 for n in samguk.TERRITORY_NAMES[:10]})
         t2 = self.all_text(self.post("검판매", u2))
-        self.assertEqual(self.get_player(u2)["gold"], 240_000_000)
+        self.assertEqual(self.get_player(u2)["gold"], 480_000_000)
         self.assertIn("· 🚩 영지 판매가 +20% (영지 10곳)", t2)
-        # 강동 적마(+8%) 공존 — 합연산: 1곳(+2%) + 8% = +10% → 2억 2,000만
+        # 강동 적마(+8%) 공존 — 합연산: 1곳(+2%) + 8% = +10% → 4억 4,000만
         u3 = "v280-sell-horse"
         self._new(u3, gold=0, enhance_level=20, territories={"수춘": 1},
                   horses={"강동 적마": {"lv": 0}}, active_horse="강동 적마")
         t3 = self.all_text(self.post("검판매", u3))
-        self.assertEqual(self.get_player(u3)["gold"], 220_000_000, "2억 × (1 + 0.02 + 0.08) = 2억 2,000만")
+        self.assertEqual(self.get_player(u3)["gold"], 440_000_000, "4억 × (1 + 0.02 + 0.08) = 4억 4,000만")
         self.assertIn("· 🚩 영지 판매가 +2% (영지 1곳)", t3)
         self.assertIn("· 🐎 강동 적마: 검 판매 +8% → 합산 +10%", t3)
-        # 10곳(+20%) + 강동 적마 +5돌(+18%) = +38% → 2억 7,600만
+        # 10곳(+20%) + 강동 적마 +5돌(+18%) = +38% → 5억 5,200만
         u4 = "v280-sell-horse10"
         self._new(u4, gold=0, enhance_level=20, territories={n: 1 for n in samguk.TERRITORY_NAMES[:10]},
                   horses={"강동 적마": {"lv": 5}}, active_horse="강동 적마")
         t4 = self.all_text(self.post("검판매", u4))
-        self.assertEqual(self.get_player(u4)["gold"], 276_000_000, "2억 × 1.38 = 2억 7,600만")
+        self.assertEqual(self.get_player(u4)["gold"], 552_000_000, "4억 × 1.38 = 5억 5,200만")
         self.assertIn("합산 +38%", t4)
-        # 영지 0곳 + 강동 적마 lv0 — 기존 그대로 (+8% → 2억 1,600만)
+        # 영지 0곳 + 강동 적마 lv0 — 기존 그대로 (+8% → 4억 3,200만)
         u5 = "v280-sell-horse0"
         self._new(u5, gold=0, enhance_level=20, territories={}, horses={"강동 적마": {"lv": 0}}, active_horse="강동 적마")
         t5 = self.all_text(self.post("검판매", u5))
-        self.assertEqual(self.get_player(u5)["gold"], 216_000_000)
+        self.assertEqual(self.get_player(u5)["gold"], 432_000_000)
         self.assertNotIn("영지 판매가", t5)
 
     # ── 11: 📋 국가업무 7종 유지(출석 줄에 영지 세금·천자 하사 표기) · 📜 튜토리얼 ──
@@ -16398,7 +16398,7 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
 
     # ── 12: APP_VERSION 2.8.0 · 마커 2종·v2.7.0 보존 · /health royal_grant_* ───
     def test_v280_12_version_markers_v270_preserved_and_health(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         # v2.7.0 기능 보존 (보유 장군 20% 중첩 · 자동 환생 제거 · 모병 랭킹 한도 · 국가업무 · 튜토리얼)
         self.assertEqual(samguk.GENERAL_RESERVE_STACK_RATE, 0.20)
         self.assertEqual((samguk.DAILY_DRAFT_TOP_RANK, samguk.DAILY_DRAFT_LIMIT_TOP, samguk.DAILY_DRAFT_LIMIT_CATCHUP),
@@ -16417,7 +16417,7 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
         self._fixture(players)
         h = self.client.get("/health").get_json()
         self.assertEqual(h["status"], "ok")
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["players"], 13)
         self.assertTrue(h["storage_ok"])
         self.assertIsNone(h["storage_error"])
@@ -16464,7 +16464,7 @@ class TestV280RoyalGrantAndTerritoryBuffs(SamgukTestCase):
                      headers=BASE_HEADERS)
         self.assertEqual(rl.status_code, 302)
         page = cc.get("/" + urllib.parse.quote("전장"), headers=BASE_HEADERS).get_data(as_text=True)
-        self.assertIn("삼국의 서막 v2.10.0", page)
+        self.assertIn("삼국의 서막 v2.10.1", page)
         self.assertNotIn("삼국의 서막 v2.7.0", page)
         # 공개 화면 200
         for path in ("/지도", "/거래소"):
@@ -16574,10 +16574,10 @@ class TestV281TutorialReplacement(SamgukTestCase):
         self.assertEqual(self.all_text(self.post("알수없는명령xyz", "u281")), samguk.FALLBACK_TEXT)
 
     def test_v281_03_version_health_and_markers_preserved(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         self.post("내정보", "v281")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["status"], "ok")
         self.assertTrue(h["storage_ok"])
         self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
@@ -16838,10 +16838,10 @@ class TestV290Stipend(SamgukTestCase):
     # ── 06: 기존 기능·데이터·마커 2종·튜토리얼(692/554자)·금지어 0건 100% 보존 ──
     def test_v290_06_existing_features_data_and_markers_preserved(self):
         # 버전 · /health · 마커 2종
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         self.post("내정보", "s290-keep")
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["status"], "ok")
         self.assertTrue(h["storage_ok"])
         self.assertEqual(h["stipend_per_hour"], 2_000_000)
@@ -16968,7 +16968,7 @@ class TestV291ContestLimitAndWinGold(SamgukTestCase):
 
     # ── 01: 하루 5회 한도 · 6회차 차단 · 적토마 6회 · +3돌 7회 · 국가업무 0/5회 · 확률표 문구 ──
     def test_v291_contest_limit_5(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         self.assertEqual(samguk.DAILY_CONTEST_LIMIT, 5)
         uid = "v291-att"
         self._new(uid, gold=100_000_000, troops=100, contest_date="", contest_count=0)
@@ -17015,7 +17015,7 @@ class TestV291ContestLimitAndWinGold(SamgukTestCase):
         self.assertEqual(samguk.contest_daily_limit(self.get_player(uid)), 7, "최대 +2회")
         # /health 상수 2개만 추가 · 마커 2종 그대로
         h = self.client.get("/health").get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["contest_daily_limit"], 5)
         self.assertEqual(h["contest_win_gold"], 20_000_000)
         self.assertEqual(h["arena_reset_version"], "2027-01-01-v1")
@@ -17134,7 +17134,7 @@ class TestV2100TerritoryBuffsAndSettlement(SamgukTestCase):
 
     # ── 01: ⛰️ 산 0/1/3/5곳 → 파방제작 군량 100/90/70/70석 실제 차감 & 문구 ─────────────
     def test_v2100_01_san_territory_craft_ticket_discount(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         self.assertEqual(samguk.TERRITORY_SAN_TICKET_DISCOUNT, 10)
         self.assertEqual(samguk.TERRITORY_SAN_TICKET_MAX_COUNT, 3)
         self.assertEqual(samguk.territory_rank_counts({"territories": {}}), {"산": 0, "일반영지": 0, "궁": 0})
@@ -17598,11 +17598,11 @@ class TestV2100TerritoryBuffsAndSettlement(SamgukTestCase):
         page = c.get(self.ARENA, headers=BASE_HEADERS).get_data(as_text=True)
         self.assertIn("보상 없음 (업데이트 준비 중)", page)
         self.assertIn("duel_rewards_enabled === false", page)
-        self.assertIn("삼국의 서막 v2.10.0", page)
+        self.assertIn("삼국의 서막 v2.10.1", page)
 
     # ── 08: 보존 검증 — 튜토리얼 692/554 · 내정보 · 출석+천자 하사 · 영지쟁탈 5회/+2,000만 · FALLBACK · 마커 2종 · 금지어 0 ──
     def test_v2100_08_preservation_tutorial_info_attendance_contest_fallback_markers_and_words(self):
-        self.assertEqual(samguk.APP_VERSION, "2.10.0")
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
         self.assertEqual(samguk.FALLBACK_TEXT, "주군, 정해지지 않은 군령입니다.")
         bubbles = samguk.build_tutorial_bubbles()
         self.assertEqual([len(b) for b in bubbles], [692, 554], "튜토리얼 원문 692/554자")
@@ -17615,7 +17615,7 @@ class TestV2100TerritoryBuffsAndSettlement(SamgukTestCase):
         uid = "v2100-keep"
         self._new(uid, gold=123, food=45, troops=67, territories={"형주": 1})
         h = self.client.get("/health", headers=BASE_HEADERS).get_json()
-        self.assertEqual(h["version"], "2.10.0")
+        self.assertEqual(h["version"], "2.10.1")
         self.assertEqual(h["territory_reset_start_week"], "2027-W01")
         self.assertTrue(h["arena_reset_marker_ok"])
         self.assertTrue(h["legacy_comp_marker_ok"])
@@ -17653,3 +17653,106 @@ class TestV2100TerritoryBuffsAndSettlement(SamgukTestCase):
         joined = "\n".join(texts)
         for bad in ("복권", "천하복권", "제비", "추첨", "옥새"):
             self.assertNotIn(bad, joined, bad)
+
+
+class TestV2101SellPriceDouble(SamgukTestCase):
+    """[v2.10.1] 🔥 검판매가 전체 2배 — 1T +20강 4억 · 2T +20강 10억 · 영지+강동 적마 합연산 유지.
+
+    · SELL_PRICES 전체 ×2 (1강 60만 … 19강 9,000만 · 20강 4억) · TIER2_SELL_MULT ×2.5 유지 → 2티어 20강 10억
+    · 사용자 노출 문구: '검판매'로 4억 / 10억 · 확률표 푸터 '19강 9,000만 → 20강 4억'
+    · 풀버프(영지 10곳 +20% + 강동 적마 +5돌 +18% = +38%) → 1T +20강 5억 5,200만 · 2T +20강 13억 8,000만
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.now = self.ts(2027, 1, 2, 12, 0, 0)  # 2026-W53
+        samguk.now_ts = lambda: self.now
+
+    def _new(self, uid, **over):
+        self.post("내정보", uid)
+        if over:
+            self.set_player(uid, **over)
+        return self.get_player(uid)
+
+    # ── 01: SELL_PRICES 전체 ×2 · 1T/2T +20강 · _cmd_enhance +20강 카드 문구 '4억' ──
+    def test_v2101_01_sell_prices_doubled_and_enhance_card_text(self):
+        self.assertEqual(samguk.APP_VERSION, "2.10.1")
+        h = self.client.get("/health", headers=BASE_HEADERS).get_json()
+        self.assertEqual(h["version"], "2.10.1")
+        self.assertEqual(h["sell_price_t1_max"], 400_000_000, "/health sell_price_t1_max = 4억")
+        self.assertEqual(samguk.SELL_PRICES, {
+            0: 0,
+            1: 600_000, 2: 1_200_000, 3: 2_000_000, 4: 3_000_000, 5: 4_400_000,
+            6: 6_000_000, 7: 8_000_000, 8: 10_400_000, 9: 13_200_000, 10: 16_400_000,
+            11: 20_000_000, 12: 24_000_000, 13: 29_000_000, 14: 35_000_000, 15: 42_000_000,
+            16: 50_000_000, 17: 60_000_000, 18: 72_000_000, 19: 90_000_000, 20: 400_000_000,
+        }, "SELL_PRICES 전체 2배")
+        self.assertEqual(samguk.sell_price(1, 0), 0)
+        self.assertEqual(samguk.sell_price(1, 10), 16_400_000, "1T +10강 1,640만")
+        self.assertEqual(samguk.sell_price(1, 19), 90_000_000, "1T +19강 9,000만")
+        self.assertEqual(samguk.sell_price(1, 20), 400_000_000, "1T +20강 4억")
+        self.assertEqual(samguk.sell_price(2, 20), 1_000_000_000, "2T +20강 10억 (×2.5 유지)")
+        self.assertEqual(samguk.TIER2_SELL_MULT, 2.5)
+
+        # _cmd_enhance 1티어 +20강 안내 카드 — '검판매'로 4억 골드
+        uid = "v2101-enh1"
+        self._new(uid, tier=1, enhance_level=20, weapon="청룡언월도", gold=0)
+        t = self.all_text(self.post("검강화", uid))
+        self.assertIn("'검판매'로 4억 골드를 챙기시거나", t)
+        self.assertNotIn("2억", t)
+
+        # _cmd_enhance 2티어 +20강 달성 문구 — '검판매'로 10억 골드 (직접 +19→+20 성공)
+        uid2 = "v2101-enh2"
+        self._new(uid2, tier=2, enhance_level=19, weapon="청룡신월도", gold=100_000_000)
+        self.rng(0.049)
+        t2 = self.all_text(self.post("검강화", uid2))
+        self.assertEqual(self.get_player(uid2)["enhance_level"], 20)
+        self.assertIn("'검판매'로 10억 골드를 받으실 수도 있습니다", t2)
+        # 2티어 +20강 상태에서 검강화 → 환생 대기 카드
+        t2b = self.all_text(self.post("검강화", uid2))
+        self.assertIn("환생", t2b)
+
+        # _cmd_promote 거절 문구 — '검판매'(4억 골드)
+        uid3 = "v2101-prom"
+        self._new(uid3, tier=1, enhance_level=5, gold=0)
+        t3 = self.all_text(self.post("진급", uid3))
+        self.assertIn("'검판매'(4억 골드)", t3)
+
+        # 확률표 푸터 — 19강 9,000만 → 20강 4억
+        uid4 = "v2101-rates"
+        self._new(uid4)
+        t4 = self.all_text(self.post("확률표", uid4))
+        self.assertIn("19강 9,000만 → 20강 4억 골드", t4)
+        self.assertNotIn("19강 4,500만", t4)
+
+    # ── 02: 풀버프(+38%) 실제 '검판매' 수령 — 1T 5억 5,200만 · 2T 13억 8,000만 ──
+    def test_v2101_02_full_buff_sell_payout_tier1_and_tier2(self):
+        full_terr = {n: 1 for n in samguk.TERRITORY_NAMES[:10]}
+        # 1티어 +20강: 4억 × 1.38 = 5억 5,200만
+        u1 = "v2101-full-t1"
+        self._new(u1, gold=0, tier=1, weapon="청룡언월도", enhance_level=20,
+                  territories=full_terr, horses={"강동 적마": {"lv": 5}}, active_horse="강동 적마")
+        r1 = self.all_text(self.post("검판매", u1))
+        p1 = self.get_player(u1)
+        self.assertEqual(p1["gold"], 552_000_000, "1T +20강 풀버프 = 5억 5,200만 G")
+        self.assertEqual((p1["tier"], p1["enhance_level"]), (1, 0), "판매 후 1티어 +0강 새 검")
+        self.assertIn("5억 5,200만", r1)
+        self.assertIn("합산 +38%", r1)
+
+        # 2티어 +20강: 10억 × 1.38 = 13억 8,000만
+        u2 = "v2101-full-t2"
+        self._new(u2, gold=0, tier=2, weapon="청룡신월도", enhance_level=20,
+                  territories=full_terr, horses={"강동 적마": {"lv": 5}}, active_horse="강동 적마")
+        r2 = self.all_text(self.post("검판매", u2))
+        p2 = self.get_player(u2)
+        self.assertEqual(p2["gold"], 1_380_000_000, "2T +20강 풀버프 = 13억 8,000만 G")
+        self.assertEqual((p2["tier"], p2["enhance_level"]), (1, 0), "판매 후 1티어 +0강")
+        self.assertIn("13억 8,000만", r2)
+        self.assertIn("합산 +38%", r2)
+
+        # 버프 없는 기본 판매 — 1T +20강 4억 그대로
+        u3 = "v2101-plain-t1"
+        self._new(u3, gold=0, tier=1, weapon="청룡언월도", enhance_level=20, territories={})
+        r3 = self.all_text(self.post("검판매", u3))
+        self.assertEqual(self.get_player(u3)["gold"], 400_000_000, "1T +20강 기본 4억 G")
+        self.assertIn("4억", r3)
