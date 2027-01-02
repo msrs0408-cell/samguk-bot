@@ -138,6 +138,12 @@
    - player["stipend_at"] (신규 유저는 생성 시 now로 초기화 · 기존 유저는 처음 '녹봉'을 친 순간부터 적립 시작 — 소급 지급 없음 · normalize_player 변경 없음 · 새 DB 최상위 키 없음).
    - /health stipend_per_hour·stipend_max_hours 상수만 추가(개인정보 0) · 기존 명령어·DB·마커 2종·v2.8.x 100% 보존 · /전장 푸터 v2.9.0.
 
+27. [v2.9.1 ⚔️ 영지쟁탈 하루 5회 + 승리 상금 2,000만 G — 2027-01-02] 은우님 선택 카드 확정.
+   - DAILY_CONTEST_LIMIT 3 → 5 (contest_daily_limit: 기본 5회 · 적토마 +1회 = 6회 · 적토마 +3돌 이상 +2회 = 7회).
+   - CONTEST_WIN_GOLD = 20_000_000 — 영지쟁탈 승리 시 참전비 1,000만 G 차감 후 승리 상금 +2,000만 G 지급(순익 +1,000만 G · 수비자 골드 차감 없음 · 패배 시 상금 없음).
+   - 사용자 노출 문구 갱신: 확률표 푸터 '※ 영지쟁탈 하루 5회 …' · 영지쟁탈 목록 '승리: … + 상금 2,000만 골드 + 3국 점수 +20' · 승리 카드 '승리 상금 +2,000만 골드 (순익 +1,000만 골드)'.
+   - /health contest_daily_limit·contest_win_gold 상수만 추가(개인정보 0) · 기존 기능·DB·마커 2종·튜토리얼(692/554자)·국가업무 7종·녹봉·천자 하사·주간 정산 100% 보존 · /전장 푸터 v2.9.1.
+
 [명시 없는 세부 수치는 전부 "기본값(조정 가능)"입니다 — 코드에 DEFAULT 표시]
 """
 
@@ -176,7 +182,7 @@ except Exception:  # Pillow 미설치 시에도 서버는 뜨도록 (이미지�
 # ──────────────────────────────────────────────────────────────────────────────
 # 0. 앱 설정 · 환경 변수
 # ──────────────────────────────────────────────────────────────────────────────
-APP_VERSION = "2.9.0"
+APP_VERSION = "2.9.1"
 # [v1.3.1] 주간 영지 점령 초기화 시작 주차 — 2027-01-04(월) 00:00 KST(2027-W01)부터 매주 월요일 초기화
 TERRITORY_RESET_START_WEEK = "2027-W01"
 SAVE_FILE = os.environ.get("SAVE_FILE_PATH", "game_save.json").strip() or "game_save.json"
@@ -750,7 +756,7 @@ SEAL_CHANCE_MAX = 85.0
 SEAL_CHANCE_TOTAL_CAP = 95.0       # 피로도 보정 포함 최종 상한 95%
 
 # [v1.4.0] 영지쟁탈 — 점령된 타 주군 영지 공성 (v1.4.1부터 같은 세력 포함)
-DAILY_CONTEST_LIMIT = 3
+DAILY_CONTEST_LIMIT = 5            # [v2.9.1] 하루 3회 → 5회 (적토마 +1/+2회는 contest_daily_limit이 자동 가산)
 CONTEST_ENTRY_COST = 10_000_000    # 참전비 1,000만 G (시도 시 차감)
 CONTEST_MIN_TROOPS = 10            # 최소 병력 10명 (소모 없음)
 CONTEST_SHIELD_SECONDS = 3600      # 쟁탈로 주인이 바뀐 영지 1시간 재쟁탈 보호
@@ -760,6 +766,7 @@ CONTEST_FORTIFY_PER_LEVEL = 3.0    # 수비 영지 (Lv-1)×3%p 차감
 CONTEST_FINAL_MIN = 20.0           # 최종 승률 20% ~ 80%
 CONTEST_FINAL_MAX = 80.0
 CONTEST_WIN_WEEK_SCORE = 20        # 승리 시 주간 3국 점수 +20
+CONTEST_WIN_GOLD = 20_000_000      # [v2.9.1] 승리 상금 +2,000만 G (참전비 1,000만 차감 후 순익 +1,000만 · 수비자 골드 차감 없음)
 
 # ── [v2.6.0] ⚔️ 모병 일일 한도 · 🐴 명마 10필 (1필 1버프 · 소환 군량 30석 · 하루 10회) ──
 DAILY_DRAFT_LIMIT = 5              # [v2.7.0] 호환용 기본값(랭킹 1~4위 한도) — 실제 한도 계산은 반드시 draft_daily_limit(db, player)
@@ -3823,7 +3830,7 @@ def horse_contest_daily_bonus(player: dict) -> int:
 
 
 def contest_daily_limit(player: dict) -> int:
-    """오늘 영지쟁탈 한도 = 기본 3회 + 적토마(+1/+2회)."""
+    """오늘 영지쟁탈 한도 = 기본 5회 + 적토마(+1/+2회)."""
     return DAILY_CONTEST_LIMIT + horse_contest_daily_bonus(player)
 
 
@@ -5570,6 +5577,9 @@ def health():
         # [v2.9.0] ⏳ 녹봉 상수(개인정보 0)
         "stipend_per_hour": STIPEND_GOLD_PER_HOUR,
         "stipend_max_hours": STIPEND_MAX_HOURS,
+        # [v2.9.1] ⚔️ 영지쟁탈 상수(개인정보 0)
+        "contest_daily_limit": DAILY_CONTEST_LIMIT,
+        "contest_win_gold": CONTEST_WIN_GOLD,
     }
     return jsonify(payload), 200
 
@@ -7492,7 +7502,7 @@ def build_rates_bubbles(player=None) -> list:
         + "※ +19→+20: 성공 5% / 유지 75% / 파괴 20%\n"
         "※ 판매가(1티어): 19강 4,500만 → 20강 2억 골드 (2티어 ×2.5)\n"
         "※ 영지 강화: 1회 1,000만 골드 고정 · 최대 +10강\n"
-        "※ 영지쟁탈 하루 3회 / 출석 하루 1회 / 천하비무 하루 10회 / 둔전 하루 3회"
+        "※ 영지쟁탈 하루 5회 / 출석 하루 1회 / 천하비무 하루 10회 / 둔전 하루 3회"
     )
     b2 = "\n".join(rows_hi) + "\n\n" + foot
     return [b1, b2]
@@ -8704,7 +8714,7 @@ def _cmd_contest_list(db, player, uid, now):
     if daily_limit > DAILY_CONTEST_LIMIT:
         lines.append(f"• 🐎 적토마: 영지쟁탈 +{daily_limit - DAILY_CONTEST_LIMIT}회 (하루 {daily_limit}회)")
     lines += [
-        f"• 승리: 해당 영지 획득(+Lv 유지) + 3국 점수 +{CONTEST_WIN_WEEK_SCORE} · 패배: 참전비만 소모(검·영지·병력 손실 없음)",
+        f"• 승리: 해당 영지 획득(+Lv 유지) + 상금 {fmt_gold(CONTEST_WIN_GOLD)} + 3국 점수 +{CONTEST_WIN_WEEK_SCORE} · 패배: 참전비만 소모(검·영지·병력 손실 없음)",
         f"• 쟁탈로 주인이 바뀐 영지는 {CONTEST_SHIELD_SECONDS // 60}분간 재쟁탈 보호",
         "",
     ]
@@ -8812,6 +8822,8 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
         lv_now = int(old_ters.pop(ter_name, lv))
         player.setdefault("territories", {})[ter_name] = lv_now
         _add_week_points(player, CONTEST_WIN_WEEK_SCORE, now)
+        # [v2.9.1] 승리 상금 +2,000만 G (참전비 차감 후 순익 +1,000만 G · 수비자 골드 차감 없음)
+        player["gold"] = _safe_int(player.get("gold", 0), 0) + CONTEST_WIN_GOLD
         shields = db.get(TERRITORY_SHIELDS_KEY)
         if not isinstance(shields, dict):
             shields = {}
@@ -8826,6 +8838,7 @@ def _cmd_contest(db, player, uid, now, ter_name: str):
             f"· 승률 {chance:.1f}% (전투력 {calc_power(player):,} vs {calc_power(old_owner):,} · 수비 +{lv_now}강 보정 -{fort:g}%p{horse_chance_txt})\n"
             f"{gen_line}"
             f"· 참전비 {fmt_gold(CONTEST_ENTRY_COST)} 차감 · 3국 미션 점수 +{CONTEST_WIN_WEEK_SCORE}점\n"
+            f"· 💰 승리 상금 +{fmt_gold(CONTEST_WIN_GOLD)} (순익 +{fmt_gold(CONTEST_WIN_GOLD - CONTEST_ENTRY_COST)})\n"
             f"· 🛡️ {ter_name}은(는) {CONTEST_SHIELD_SECONDS // 60}분간 재쟁탈 보호됩니다.\n"
             f"· 오늘 남은 쟁탈: {left_after}/{daily_limit}회 · 보유 자금: {fmt_gold(player['gold'])}"
         )
@@ -14494,7 +14507,7 @@ ARENA_PAGE_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 
-  <footer>천하의 전장 · 삼국의 서막 v2.9.0 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
+  <footer>천하의 전장 · 삼국의 서막 v2.9.1 — 카카오톡과 같은 판을 이어서 두실 수 있습니다.<br>군령 로그인은 거래소와 공유됩니다.</footer>
 </div>
 
 <script>
